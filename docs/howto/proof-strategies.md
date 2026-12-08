@@ -291,6 +291,16 @@ rules are `MagicFormulaDefinition` (Cartan's formula $L_X = \iota_X d + d\iota_X
 `DSquaredZeroDefinition` ($d^2 = 0$). Each has the literature citation "none
 recorded".
 
+The same fact is visible in the default mode too: a result whose chain fires one of
+them (or one of seven other rules that state a theorem, see
+[the trust model](../explanation/trust-model.md)) lists an `accepted` requirement,
+`accepted: <rule> (a theorem the library accepts; not derived in this chain)`. For the
+three cited rules the entry also names the library prover of the case at hand when
+there is one ("this case is proved separately by
+jacopy.central.tangent.cartan.prove_cartan_magic_on_one_forms" for a 1-form); at
+another degree it names nothing. In foundational mode both lines appear (the
+provenance entry and the requirement): the same information twice.
+
 ```python
 def all_steps(steps):
     return sum(1 + all_steps(s.children) for s in steps)

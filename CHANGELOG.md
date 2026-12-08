@@ -11,6 +11,25 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG F26 labelling round: theorems the library accepts are listed)
+
+- **A theorem written as a rule is visible in the result** (the owner's decision: labelling now, derivation
+  later). Ten library rules of role `definition` state a theorem: `SNBivectorExactEvalDefinition`,
+  `SNBivectorGeneralEvalDefinition`, `DWedgeLeibnizDefinition`, `SNOrientationDefinition`,
+  `InteriorAnticommuteDefinition`, `TildeInteriorAnticommuteDefinition`,
+  `ThetaEvalOfContractionInteriorDefinition` (new class flag `accepted_theorem`) and the three cited Cartan
+  theorems `MagicFormulaDefinition`, `LieIotaCommutatorDefinition`, `DSquaredZeroDefinition` (`cited_theorem`).
+  A result whose chain fires one now lists a requirement of the new kind `accepted`:
+  `accepted: <rule> (a theorem the library accepts; not derived in this chain)`, recognised by the step's sealed
+  rule key, listed only where the rule fired and carried through a citation. Before, the seven read as
+  definitions (`via definition`) and the three cited ones said "not derived" in foundational mode only. For the
+  three cited ones the entry names the library prover of the case at hand (`accepted_case`; the 1-form case, and
+  functions for `d² = 0`). No verdict changes: the step's tag and role, the kernel, the citation check and the
+  oracle do not read the kind. The summary's first line names accepted theorems apart from the caller's
+  assumptions: "no assumptions of the caller; rests on N accepted library theorem(s), not derived in this chain"
+  where it read "assumption-free"; "under the assumptions below" gains the same addition. The texts are kept in
+  one place (`jacopy.proof.expansion.ACCEPTED_*_TEXT`).
+
 ### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
 
 - **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable

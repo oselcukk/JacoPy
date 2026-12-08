@@ -162,6 +162,14 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 | `legacy` | Recorded but not structurally verified (a step whose rule has no role, an unverified citation, a chain that does not prove its claim). | "the source says it is proved" |
 | `unreplayed` | The requirements were derived, but the chain does not replay into $\text{lhs}=\text{rhs}$. | a lemma that cannot be checked line by line |
 | `index` | A free index name was taken to be an index of a frame ("c is an index of the frame e"): the free-index convention, stated. It is asked again wherever the result is used: a citation under a sum over that name needs the sum's range to lie inside the frame. The same kind records a position beyond the first of a frame whose rank is not declared ("2 is an index of the frame e: its rank is at least 2"); the first position of a frame, and every position of a frame of declared rank, is decided and nothing is recorded. Two such requirements that no label meets together are named in the result (the statement then holds vacuously). | "for $c = 1,\dots,n$"; "for $n \ge 2$" |
+| `accepted` | A theorem the library states as a rewrite rule and accepts without deriving it. The result relies on it; this chain does not prove it. It is listed so that the dependency is never hidden; it is not a verification input and never changes a verdict. Listed only where the rule fired, and carried through a citation. For a theorem the library proves for some cases, the entry names the prover of the case at hand ("this case is proved separately by …"). | a textbook theorem quoted without proof |
+
+An `accepted` entry is not an assumption of the caller: the caller
+declared nothing. A `CLOSED` result whose only entries are `accepted`
+reads "no assumptions of the caller; rests on N accepted library
+theorem(s), not derived in this chain" (not "assumption-free"); one
+with other entries reads "under the assumptions below" with the same
+addition.
 
 **Rule roles.** A rule's `role` decides how a fired step is classified:
 `definition` produces no assumption; `assumption` (a declared axiom)
@@ -172,6 +180,15 @@ whatever role it claims. The role of each rule class in the library
 (200 at commit `0ee257a`: 145 definitions, 49 assumptions, 6 theorems)
 is recorded in
 `tests/rule_roles_inventory.json` and checked by the test suite.
+Ten library rules of role `definition` state a theorem rather than a
+definition (the SN evaluations of $[\pi,\pi]$, the graded Leibniz rule of
+$d$ over $\wedge$, the SN orientation, the interior and twisted-interior
+anticommutation, the $\theta$ evaluation of a contraction interior, and
+the cited Cartan theorems: magic formula, $\iota_{[X,Y]}$ commutator,
+$d^2=0$). They are marked `accepted_theorem` (the three Cartan ones by
+`cited_theorem`); their role, step tag and citation checks are unchanged,
+and a result that fires one lists an `accepted` entry naming it. The
+marked classes are pinned by `tests/test_contract_accepted_theorems.py`.
 
 **Declarations.** In a general algebroid the bracket is only
 $\mathbb{R}$-bilinear; every further property (right or left Leibniz
