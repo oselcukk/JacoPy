@@ -61,6 +61,12 @@ of commit `0b00e1b` (2026-09-30).
   is without a word, while the table budget's overflow (the same outcome) warns. Both now raise a
   `RuntimeWarning` "slot canonicalization skipped: …"; the node is still left as it is and no equality is
   concluded from it.
+- **An unused oracle exemption fails the run** (mk-A7). Under `--oracle`, a test marked
+  `@pytest.mark.oracle_exempt` that refuted nothing was only listed under `exempt_unused` in the report; the
+  run passed and dead exemptions could pile up. Such a test now fails at its teardown ("oracle_exempt is
+  unused …") and is still listed. The one dead exemption of the suite is removed:
+  `tests/test_oracle_hook.py::test_show_equal_uses_the_strategy_engine` asserts that the kernel refuses the
+  bogus chain before any oracle runs, so it refutes nothing.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

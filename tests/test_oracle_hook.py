@@ -187,7 +187,8 @@ def test_no_dedup_without_context():
     assert a is not b and not hook._seen
 
 
-@pytest.mark.oracle_exempt(reason="oracle self-test: a bogus strategy 'closes' Jacobi = 0 for a generic π on purpose (expected DISAGREE)")
+# no oracle_exempt marker (K-SAG F26 core round, mk-A7): the kernel refuses the bogus chain before any oracle runs
+# (asserted below), so the test refutes nothing and an exemption here would be a dead one
 def test_show_equal_uses_the_strategy_engine():
     pytest.importorskip("sympy")
     from jacopy.packages.poisson.core import poisson_structure
