@@ -13,7 +13,7 @@ of commit `0b00e1b` (2026-09-30).
 
 ### Changed (K-SAG F26, item K5-c: the zero table reads the classes' linear-edge declarations)
 
-- **A plain linear zero closes with the ordinary `prove`** (K6-sıfır). The zero table behind the simplifier's zero
+- **A plain linear zero closes with the ordinary `prove`** (zero table). The zero table behind the simplifier's zero
   absorption (`extensionality._zero_operands`) knew the multilinear zero ("a node linear in an edge is zero when that
   edge is zero and the other operands are typed") for fifteen classes, listed by hand; every other linear class
   waited for its family's rule. With no engine, `prove(g(0, Y), 0)`, `{0, g}`, `[0, η]_π`, `X_0`, `Π₃♯(α ∧ α)`,
@@ -24,7 +24,7 @@ of commit `0b00e1b` (2026-09-30).
   so `[0, μ_E]_π` with an E-form stays open). The table generates a row from the declaration (the node's own slot is
   the typing's, a mismatch is no zero); the hand rows stay as they are; a caller's subclass declares nothing. An edge
   the node is not linear in is never declared and must be a defined, non-zero value: `⋆_(g:=0)(0)` is no zero (the
-  Hodge star declares its form only). Declared: 36 classes of the core, central, algebroid, Poisson, metric-affine
+  Hodge star declares its form only). Declared: 35 classes of the core, central, algebroid, Poisson, metric-affine
   (`MetricValue`, `Curvature`) and generalized-geometry families. On the round's inventory (114 rows: one zero per
   edge of every catalogue node, plus applied operators and the ledger's forms) the engineless `prove` closes 101
   rows (was 33); `expand` with the family engine 109 (was 95), `search` 111 (was 94); no row closed before is lost.

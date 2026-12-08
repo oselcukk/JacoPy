@@ -96,7 +96,6 @@ class CourantD(Derivation):
     section_value = True
 
     __slots__ = ("_algebroid_name", "_function", "_carrier")
-    linear_edges = ((0, "any"),)
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).

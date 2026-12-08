@@ -49,7 +49,7 @@ LINEARITY = {
     ("EndoForm", 0): ("any", "the transpose endomorphism A~(w) = w o A is linear in w"),
     ("CoboundaryForm", 0): ("any", "D f = d_E f: the algebroid differential is linear in f"),
     ("MetricSharp", 0): ("any", "g^{-1}(mu): the inverse metric's musical map is linear in mu"),
-    ("Derivator", 0): ("any", "D_Phi(u, v) = Phi[u, v] - [Phi u, Phi v] (Phi linear) is bilinear: linear in u"),
+    ("Derivator", 0): ("any", "D_Phi(u, v) = Phi[u, v] - [Phi u, v] - [u, Phi v] (Phi linear): bilinear, linear in u"),
     ("Derivator", 1): ("any", "D_Phi(u, v) is bilinear: linear in v"),
     ("Jacobiator", 0): ("any", "J(u, v, w), the cyclic sum of [[u, v], w], is trilinear: linear in u"),
     ("Jacobiator", 1): ("any", "J(u, v, w) is trilinear: linear in v"),
@@ -69,7 +69,6 @@ LINEARITY = {
     ("Curvature", 0): ("any", "R(X, Y)Z is a tensor: linear in X"),
     ("Curvature", 1): ("any", "R(X, Y)Z is a tensor: linear in Y"),
     ("Curvature", 2): ("any", "R(X, Y)Z is a tensor: linear in Z"),
-    ("CourantD", 0): ("any", "D f, the Courant algebroid's differential of a function, is linear in f"),
     ("PsiSec", 0): ("any", "Psi(u) for the twist's bundle map Psi is linear in u"),
     ("PsiInvSec", 0): ("any", "Psi^{-1}(u) for the inverse bundle map is linear in u"),
     ("BD", 0): ("any", "d(r): the precalculus differential is linear in r"),
@@ -101,6 +100,7 @@ NOT_IN_TABLE = {
     "Torsion": "linear (a tensor); NOT declared: the metric-affine package belongs to another round (two lines)",
     "NonMetricity": "linear (a tensor); NOT declared: the metric-affine package belongs to another round",
     "InverseMetric": "not linear in the metric (an inverse)",
+    "CourantD": "its module grants only the Leibniz law (L); linearity is a separate declared assumption",
     "Metric": "an atom", "Tensor": "an atom", "VectorField": "an atom", "Form": "an atom", "PVector": "an atom",
     "FrameField": "an atom", "CoframeField": "an atom", "FrameIndex": "an index", "KroneckerDelta": "a constant",
     "AnholonomyCoefficient": "a frame function of labels", "TildeAnholonomyCoefficient": "a frame function of labels",
@@ -378,6 +378,9 @@ def test_a_linear_zero_closes_with_the_ordinary_prove(label):
     if cls in ("Torsion", "NonMetricity"):
         pytest.skip(NOT_IN_TABLE[cls])
     W = _world("plain")
+    if cls == "CourantD":  # not declared linear: D(0) = 0 needs the module's separate assumption
+        assert prove(rows[label], Z, registry=W["reg"]).status != CLOSED, label
+        return
     assert prove(rows[label], Z, registry=W["reg"]).status == CLOSED, label
 
 
@@ -631,6 +634,48 @@ def test_the_definedness_judgment_reads_a_declared_class():
     W = _world("plain")
     why = _zero_why(W["PS"].bracket(Z, W["g"]), W["reg"])
     assert why is not None and why[1] is True
+
+
+# --------------------------------------------------------------------- #
+# CourantD: its module grants only the Leibniz law (L)                    #
+# --------------------------------------------------------------------- #
+
+
+@functools.lru_cache(maxsize=None)
+def _courant(names):
+    from jacopy.packages.generalized.courant_axioms import courant_context, courant_engine
+
+    C = courant_context("C")
+    return C, courant_engine(C, _world(names)["reg"])
+
+
+def _courant_d_forms(names):
+    from jacopy.packages.generalized.courant_axioms import CourantD
+
+    f = _world(names)["f"]
+    C, _ = _courant(names)
+    return [
+        ("D(0) = 0", CourantD(C, Z), Z),
+        ("D(f - f) = 0", CourantD(C, Sum(f, Neg(f))), Z),
+        ("D(f) + D(0) = D(f)", Sum(CourantD(C, f), CourantD(C, Z)), CourantD(C, f)),
+    ]
+
+
+@pytest.mark.parametrize("names", sorted(NAMES))
+def test_courant_d_of_zero_is_no_closed_theorem_without_a_recorded_assumption(names):
+    """``D`` is R-linear only under a separately declared assumption (``DNumericHomogeneityDeclaration``), so
+    ``D(0) = 0`` and its relatives stay open on every path with nothing recorded, as before the zero table read the
+    declarations."""
+    reg = _world(names)["reg"]
+    _, eng = _courant(names)
+    for label, lhs, rhs in _courant_d_forms(names):
+        for path, r in (
+            ("plain", prove(lhs, rhs, registry=reg)),
+            ("engine", prove(lhs, rhs, engine=eng, registry=reg)),
+            ("search", prove(lhs, rhs, engine=eng, registry=reg, method="search")),
+        ):
+            assert not (r.status == CLOSED and not r.requires), (names, label, path)
+            assert r.status == "RESIDUAL", (names, label, path, r.status)
 
 
 def test_zero_node_reads_a_declared_class():
