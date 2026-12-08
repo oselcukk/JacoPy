@@ -1850,10 +1850,16 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     package (``site-packages``: SymPy under the oracle, a numeric library) is
     not the caller's either (K-SAG F26 C, K4 A-2): a third-party error under
     library code is the library's and propagates; one under a caller's hook
-    still has the caller's frame above it."""
+    still has the caller's frame above it. A caller's code also took part
+    when the value the library refused was RETURNED by it: a caller's rule
+    whose rewrite is no expression (:func:`_callers_rewrite`), a caller's
+    strategy whose proposal is no chain (:class:`CallerResultError`;
+    K-SAG F26 core fix 1, the caller's returned value)."""
     import os
     import sysconfig
 
+    if isinstance(exc, CallerResultError) or _callers_rewrite(exc) is not None:
+        return True
     roots = _library_roots()
     paths = sysconfig.get_paths()
     third = tuple(os.path.abspath(p).rstrip(os.sep) + os.sep
@@ -1867,6 +1873,39 @@ def raised_in_callers_code(exc: BaseException) -> bool:
             return True
         tb = tb.tb_next
     return False
+
+
+class CallerResultError(TypeError):
+    """The library refused a value a CALLER's code returned (a caller's strategy whose ``prove`` proposes no
+    :class:`~jacopy.proof.chain.ProofChain`): raised by the library, but the caller's code is what failed, so
+    :func:`raised_in_callers_code` reads it as the caller's (a ``RESIDUAL`` naming it, never ``ERROR``)."""
+
+
+def _callers_rewrite(exc: BaseException):
+    """``(rule, value)`` when ``exc`` was raised while THE firing gate of the expansion engine
+    (:meth:`~jacopy.proof.expansion.ExpansionEngine._firings`) handled the rewrite of a CALLER's rule (not one of
+    the library's rule classes, :func:`~jacopy.proof.expansion.is_library_rule`) that is no
+    :class:`~jacopy.core.expr.Expr` (a ``str``, ``None``): the library refused the caller's returned value, no
+    frame of the caller's code is on the traceback. Else ``None``. Read from the gate frame's ``d`` (the rule)
+    and ``after`` (its rewrite); a library rule's value that is no expression stays the library's. The gate's
+    frame is known by its function and its module's file (a wrapper installed around the method, as the test
+    suite's typing ratchet does, leaves the gate's own frame below it)."""
+    import os
+
+    from jacopy.proof import expansion as _expansion  # noqa: WPS433
+
+    gate_file = os.path.abspath(_expansion.__file__)
+    tb = exc.__traceback__
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code.co_name == "_firings" and os.path.abspath(frame.f_code.co_filename) == gate_file:
+            seen = frame.f_locals
+            if "d" in seen and "after" in seen:
+                rule, value = seen["d"], seen["after"]
+                if not isinstance(value, Expr) and not _expansion.is_library_rule(rule):
+                    return rule, value
+        tb = tb.tb_next
+    return None
 
 
 def _exc_text(exc: BaseException) -> str:
@@ -2734,8 +2773,15 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
                            budget=Budget(0, max_steps), **common)
     text = str(inner).splitlines()[0][:300] if str(inner) else ""
     if raised_in_callers_code(inner) or documented_refusal(inner):
+        returned = _callers_rewrite(inner)
+        where = ""
+        if returned is not None:
+            # a caller's rule whose rewrite the library refused is named with the value it returned
+            rule, value = returned
+            where = (f" (the rule {getattr(rule, 'name', type(rule).__name__)} returned a {type(value).__name__}, "
+                     "not an expression)")
         return ProofResult(status="RESIDUAL", residual=residual, budget=Budget(0, max_steps),
-                           reason=f"the engine raised {type(inner).__name__}: {text}", **common)
+                           reason=f"the engine raised {type(inner).__name__}: {text}{where}", **common)
     if isinstance(inner, OracleDisagreement):
         # the model oracle refuted the closure in strict mode: named as such, never "did not close"
         reason = f"the model oracle refuted the closure (oracle='strict'): {type(inner).__name__}: {text}"
@@ -2763,7 +2809,11 @@ def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, or
         kwargs["max_steps"] = max_steps  # the strategy's own step budget (ExpandAndSimplify)
     chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine, **kwargs)
     if not isinstance(chain, ProofChain):
-        raise TypeError(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
+        from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+        # a caller's strategy that proposes no chain is the caller's failure; the library's own is a library bug
+        refused = TypeError if is_library_class(type(strategy)) else CallerResultError
+        raise refused(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
     # no max_steps on the kernel's record: the bound above is the strategy's own (ExpandAndSimplify reads it per
     # expansion pass), not a count of the proposed chain's steps (Budget; K-SAG F26 core round, mk-A3)
     return certify(goal, chain, registry=registry, generality=generality, owner=owner,

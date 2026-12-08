@@ -125,6 +125,75 @@ def test_a_callers_strategy_that_raises_stays_a_residual(setting):
     assert r.status == "RESIDUAL" and "the engine raised ValueError: no degree today" in r.reason
 
 
+# a value the CALLER's code returned that the library refused (no frame of the caller's code on the traceback) is
+# the caller's failure, a RESIDUAL naming it; the same value returned by the library's own code is ERROR
+# (K-SAG F26 core fix 1, audit finding on the caller's returned value)
+
+
+@pytest.fixture()
+def bare_firing_gate(monkeypatch):
+    """The engine's firing gate as outside the suite: the suite wraps it (``tests/_positive_typing.py``) in a
+    function of a test file, a non-library frame on every traceback through the gate, which would make any
+    exception escaping it read as the caller's."""
+    gate = E.ExpansionEngine.__dict__["_firings"]
+    while gate.__qualname__ != "ExpansionEngine._firings":
+        gate = next(c.cell_contents for c in (gate.__closure__ or ())
+                    if callable(c.cell_contents) and getattr(c.cell_contents, "__qualname__", "").endswith("_firings"))
+    monkeypatch.setattr(E.ExpansionEngine, "_firings", gate)
+
+
+def test_a_callers_rule_that_returns_no_expression_stays_a_residual(setting, bare_firing_gate):
+    reg, f, _ = setting
+
+    class ReturnsText(E.Definition):
+        name, anchor = "caller: returns text", type(f)
+
+        def matches(self, e):
+            return e == f
+
+        def rewrite(self, e):
+            return "oops"
+
+    eng = E.default_engine(registry=reg)
+    eng.register(ReturnsText())
+    r = j.prove(f, Integer(0), engine=eng, registry=reg)
+    assert r.status == "RESIDUAL" and getattr(r, "error", None) is None, (r.status, r.reason)
+    assert "the library raised" not in r.reason
+    assert "caller: returns text" in r.reason and "returned a str" in r.reason
+
+
+def test_a_library_rule_that_returns_no_expression_is_error(setting, monkeypatch, bare_firing_gate):
+    reg, f, _ = setting
+    X, Y = j.vector_fields("X Y")
+    monkeypatch.setattr(E.ActOverSumOpDefinition, "rewrite", lambda self, e: "oops")
+    r = j.prove(Act(j.Sum(X, Y), f), X(f), registry=reg)
+    assert r.status == "ERROR" and r.reason.startswith("the library raised"), (r.status, r.reason)
+
+
+def test_a_callers_strategy_that_returns_no_chain_stays_a_residual(setting):
+    reg, f, h = setting
+
+    class ReturnsNone(Strategy):
+        name = "returns none"
+
+        def prove(self, lhs, rhs, *, registry=None, engine=None, **kw):
+            return None
+
+    r = j.prove(f, h, registry=reg, method=ReturnsNone())
+    assert r.status == "RESIDUAL" and getattr(r, "error", None) is None, (r.status, r.reason)
+    assert "the library raised" not in r.reason
+    assert "ReturnsNone.prove must return a ProofChain, got NoneType" in r.reason
+
+
+def test_a_library_strategy_that_returns_no_chain_is_error(setting, monkeypatch):
+    from jacopy.proof.strategies import ExpandAndSimplify
+
+    reg, f, h = setting
+    monkeypatch.setattr(ExpandAndSimplify, "prove", lambda self, lhs, rhs, **kw: None)
+    r = j.prove(f, h, registry=reg, method=ExpandAndSimplify())
+    assert r.status == "ERROR" and "must return a ProofChain" in r.reason, (r.status, r.reason)
+
+
 def test_budget_and_gave_up_keep_their_status(setting):
     _, f, h = setting
     goal = Goal(f, h)
