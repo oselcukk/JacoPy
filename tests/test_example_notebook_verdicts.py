@@ -217,8 +217,8 @@ class TestAlgebroidDeclarationsDemo:
         assert [s.provenance_tag for s in chain2.steps] == ["theorem", "axiom", "axiom", None]
 
         out = prove_with_requirements(lhs, rhs, engine=eng, registry=reg)
-        # the stored notebook output says CLOSED; the executed cell (and the library) say
-        # UNVERIFIED because the cited theorem's chain does not replay -- the honest verdict
+        # the stored notebook output, the executed cell and the library all say UNVERIFIED:
+        # the cited theorem's chain does not replay -- the honest verdict
         assert out.status == "UNVERIFIED"
         listed = [(a.kind, a.name) for a in out.requires if a.kind in ("declared", "unreplayed")]
         assert [k for k, _ in listed] == ["declared", "declared", "unreplayed"]
