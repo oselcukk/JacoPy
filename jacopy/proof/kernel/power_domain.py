@@ -66,6 +66,15 @@ enumerated are judged one by one (``c = 2: δ^1_2 is zero``), a family over
 any other range carries one condition on all its members. A name no
 enclosing binder binds is a parameter: the power is judged as written, and
 its condition is the caller's.
+
+Conditions together (K-SAG F26 round 10g). Each condition of a power that
+carries a free name is the caller's, but the conditions of ONE claim are
+conditions on one value of the name. :func:`conditions_together` reads the
+powers that share free index names at the members of the names' range (the
+positions of the frames of declared rank whose objects a name labels): when
+at every member one of them is undefined, no value of the names lets the
+claim be about an object — ``(γ^1_n1)^(−1)`` and ``(γ^1_n2)^(−1)`` on a
+frame of rank 2.
 """
 from __future__ import annotations
 
@@ -80,7 +89,7 @@ from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
 __all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
            "negative_exponent", "INSTANCE_BUDGET", "PointVerdict", "family_of", "family_power", "member_text",
-           "power_conditions", "scoped_powers"]
+           "power_conditions", "scoped_powers", "Together", "conditions_together"]
 
 
 def plain_base(b) -> bool:
@@ -608,3 +617,227 @@ def expression_conditions(e: Expr, registry, *, mode: Mode, visited: Optional[se
     THE definedness of the powers of an expression, each judged where it stands (K-SAG F26 round 10e):
     :func:`power_conditions` of :func:`scoped_powers` (``visited``: the walk's marks)."""
     return power_conditions(scoped_powers(e, visited), registry, mode=mode, judged=judged, stood=stood)
+
+
+@dataclass(frozen=True)
+class Together:
+    """What :func:`conditions_together` read of ONE set of conditional powers that share free index names
+    (``powers``: the subjects the conditions are recorded about; ``names``: the names the set was read at —
+    for a set that was not read, the names it shares — in the order they are met).
+
+    ``witnesses`` — the set is REFUTED: no value of the names lets every power of it be defined. One entry for
+    every member of the names' ranges, ``(at, power, member, verdict, why)``: ``at`` the ``(name, label)`` texts
+    of the member, ``power`` the subject that falls there, ``member`` what that power is there, ``verdict`` THE
+    power judgment's verdict on the member, and ``why`` the proving engine's reason when the zero is the
+    engine's (else ``None``).
+
+    ``untested`` — the set was not read, and why (a sentence): the range of no shared name is known, or the
+    members are more than :data:`INSTANCE_BUDGET`. Its verdict is the one it had."""
+
+    powers: Tuple[Expr, ...]
+    names: Tuple[str, ...]
+    witnesses: tuple = ()
+    untested: Optional[str] = None
+
+    @property
+    def refuted(self) -> bool:
+        return bool(self.witnesses)
+
+
+def _free_label_sites(e: Expr):
+    """``(name, node)`` for every index NAME a node of ``e`` carries as a label of its own and no binder of ``e``
+    binds there, in walk order (children and slots; the body of a binder stands under it, its other edges do
+    not): the occurrences :func:`jacopy.core.binding.free_vars` counts for the indexed atoms."""
+    from jacopy.core.binding import _index_labels, binder_var, is_binder  # noqa: WPS450 - THE reading of labels
+    from jacopy.core.fields import edges
+    from jacopy.core.index import name_texts
+
+    out, stack = [], [(e, ())]
+    while stack:
+        n, bound = stack.pop()
+        if not isinstance(n, Expr):
+            continue
+        out.extend((name, n) for name in name_texts(_index_labels(n)) if name not in bound)
+        try:
+            own = edges(n)
+        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            continue
+        if is_binder(n):
+            var = binder_var(n.dummy)
+            inner = bound + (var.key,) if var.sort == "index" else bound
+            body = n.body
+            stack.extend((x, inner if x is body else bound) for x in reversed(own))
+        else:
+            stack.extend((x, bound) for x in reversed(own))
+    return out
+
+
+def _parameter_frames(powers) -> dict:
+    """``{name: frames}`` for the index names free in ``powers``, in the order they are met: the frames of the
+    nodes that carry the name as a label of their own (THE reading of a node's frame,
+    :func:`jacopy.central.objects.frame.frame_of`). A name no binder binds is an index of the frame of the
+    object it labels (the free-index convention), so its values are among that frame's positions. A name only
+    nodes of no frame carry (``δ^1_n``) has no frame."""
+    from jacopy.central.objects.frame import frame_of  # noqa: WPS433 - the frames sit above the kernel
+
+    out: dict = {}
+    for p in powers:
+        for name, node in _free_label_sites(p):
+            fr = frame_of(node)
+            out.setdefault(name, []).extend(() if fr is None else (fr,))
+    return out
+
+
+def _parameter_members(frames):
+    """``(labels, why)``: the positions a name takes when it is an index of every frame of ``frames`` — those
+    common to the frames whose positions are all known (:func:`jacopy.core.index.members`: a declared rank; a
+    frame that declares none bounds nothing) — or ``None`` and why they are not known."""
+    from jacopy.core.index import members
+
+    common, unread = None, []
+    for fr in frames:
+        labels, complete = members(fr, INSTANCE_BUDGET + 1)
+        if complete:
+            common = labels if common is None else tuple(x for x in common if any(x == y for y in labels))
+        else:
+            unread.append(fr)
+    if common is not None:
+        return common, None
+    if unread:
+        fr = unread[0]
+        return None, (f"{fr.describe()} declares no rank" if fr.rank is None
+                      else f"{fr.describe()} has more than {INSTANCE_BUDGET} positions")
+    return None, "no object of a frame carries it"
+
+
+def _components(powers):
+    """The different powers of ``powers`` grouped by the free index names they share (transitively):
+    ``[(powers, names)]``, each group and the groups in the order of ``powers``; a power with no free index
+    name is in none (it is one object, judged as it stands)."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.trust import identity_key
+
+    seen: set = set()
+    groups: list = []  # ([(place, power), …], names)
+    for place, p in enumerate(powers):
+        k = identity_key(p)  # never a caller's __eq__ / __hash__
+        if k in seen:
+            continue
+        seen.add(k)
+        try:
+            names = {v.key for v in free_vars(p) if v.sort == "index"}
+        except JacoPyError:  # names that cannot be read (an expression too deep to walk): in no group
+            names = set()
+        if names:
+            joined = [g for g in groups if not g[1].isdisjoint(names)]
+            merged = (sorted([(place, p)] + [x for g in joined for x in g[0]], key=lambda x: x[0]),
+                      names.union(*(g[1] for g in joined)))
+            groups = [g for g in groups if all(g is not j for j in joined)] + [merged]
+    groups.sort(key=lambda g: g[0][0][0])
+    return [(tuple(p for _place, p in g[0]), g[1]) for g in groups]
+
+
+def _member_fall(p: Expr, assignment, registry, mode: Mode, zero_by_engine):
+    """``(member, verdict, why)`` when the power ``p`` is shown UNDEFINED at ``assignment`` (``(name, label)``
+    pairs; the member of ``p`` there is ``p`` with each name replaced by its label, a capture-avoiding
+    substitution, as a binder's member is) — by THE power judgment, or by the proving engine's zero query
+    (``zero_by_engine``, asked of a CONDITIONAL member) — else ``None``: nothing shows the member undefined.
+    Raises :class:`~jacopy.errors.JacoPyError` when the member cannot be written."""
+    from jacopy.central.objects.frame import FrameIndex  # noqa: WPS433 - the index atom sits above the kernel
+    from jacopy.core.binding import substitute
+
+    q = p
+    for name, label in assignment:
+        q = substitute(q, FrameIndex(name), FrameIndex(label.text))
+    verdicts = ((q, power_domain(q, registry, mode=mode)),) if isinstance(q, Power) \
+        else expression_conditions(q, registry, mode=mode)
+    for member, verdict in verdicts:
+        if verdict.status is Status.UNDEFINED:
+            return member, verdict, None
+        if verdict.status is Status.CONDITIONAL and zero_by_engine is not None:
+            why = zero_by_engine(member)
+            if why is not None:
+                return member, verdict, why
+    return None
+
+
+def _refutation(group, known, registry, mode: Mode, zero_by_engine) -> tuple:
+    """The witnesses that refute ``group`` over the members of ``known`` (``(name, labels)`` pairs): one per
+    member, the first power of the group that falls there; ``()`` when at some member no power falls, or a
+    member cannot be written (nothing is refuted)."""
+    from itertools import product
+
+    witnesses = []
+    names = tuple(name for name, _ in known)
+    for labels in product(*(labels for _, labels in known)):
+        assignment = tuple(zip(names, labels))
+        fall = None
+        try:
+            for p in group:
+                fall = _member_fall(p, assignment, registry, mode, zero_by_engine)
+                if fall is not None:
+                    break
+        except JacoPyError:
+            return ()
+        if fall is None:
+            return ()
+        witnesses.append((tuple((name, label.text) for name, label in assignment), p) + fall)
+    return tuple(witnesses)
+
+
+def conditions_together(powers, registry, *, mode: Mode, zero_by_engine=None) -> Tuple[Together, ...]:
+    """THE judgment of a SET of conditions (K-SAG F26 round 10g; Oğuzhan's decision of 2026-12-08).
+
+    ``powers`` are the subjects of the CONDITIONAL verdicts of one claim (:func:`power_conditions`: powers as
+    written, members, families). A name free in them is a parameter, and each condition alone is the caller's
+    (``γ^1_n1 ≠ 0``). Together they are conditions on ONE value of the name. Where the name's range is known
+    and finite, the powers that share names are read at every member of it — as a power under a binder is read
+    at the members of the binder's range — and a set no member satisfies is REFUTED: with ``n`` an index of a
+    frame of rank 2, ``(γ^1_n1)^(−1)`` is ``0^(−1)`` at ``n = 1`` and ``(γ^1_n2)^(−1)`` is at ``n = 2``, so a
+    claim that holds both is about no object, whatever ``n``.
+
+    * The powers are grouped by the names they share (:func:`_components`); a power with no free index name
+      is one object and is not read here.
+    * The range of a name: the positions common to the frames of declared rank whose objects it labels
+      (:func:`_parameter_frames`, :func:`_parameter_members`). A name with no such frame stays a free name: a
+      member is judged with it free (THE zero judgment reads a base for every value of a free name).
+    * A group is read when at least one of its names has a known range and the members — the product of the
+      known ranges — are at most :data:`INSTANCE_BUDGET`.
+    * At a member a power falls when THE power judgment shows it UNDEFINED there, or ``zero_by_engine`` (the
+      proving engine's zero query) gives a reason for a CONDITIONAL member. Nothing else refutes.
+    * A group with a member at which no power falls is not reported: its conditions can hold together, and
+      each stays the caller's. A group of ONE power is refuted the same way (no value of the name lets it be
+      defined) and is never reported as untested: its own record is the whole condition.
+
+    Returns the refuted groups and the untested groups of two or more powers, in the order of ``powers``. The
+    reading is of the structure only — frames, ranks, labels — never of the text of a name."""
+    out = []
+    for group, shared in _components(tuple(powers)):
+        try:
+            frames = _parameter_frames(group)
+        except JacoPyError:
+            continue
+        known, unknown = [], []
+        for name, where in frames.items():
+            labels, why = _parameter_members(where)
+            if labels is None:
+                unknown.append(f"the range of {name} is not known: {why}")
+            else:
+                known.append((name, labels))
+        size = 1
+        for _name, labels in known:
+            size *= len(labels)
+        untested = None
+        if not known:
+            untested = "; ".join(unknown) or "no node carries them as its labels"
+        elif size > INSTANCE_BUDGET:
+            untested = (f"{', '.join(name for name, _ in known)} take {size} values together, more than the "
+                        f"{INSTANCE_BUDGET} that are read")
+        if untested is not None:
+            if len(group) > 1:
+                out.append(Together(group, tuple(frames) or tuple(sorted(shared)), untested=untested))
+            continue
+        witnesses = _refutation(group, known, registry, mode, zero_by_engine) if size else ()
+        if witnesses:
+            out.append(Together(group, tuple(name for name, _ in known), witnesses=witnesses))
+    return tuple(out)

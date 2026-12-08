@@ -1462,6 +1462,11 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
       0`` needs nothing), ``b > 0`` for a negative root or a symbolic
       exponent, ``e > 0`` for a symbolic power of a zero.
 
+    Before the conditions are recorded they are read TOGETHER (:func:`conditions_refuted`, K-SAG F26 round 10g):
+    those that share a free index name are conditions on one value of it, and when no value of the name's range
+    satisfies them all — ``(γ^1_n1)^(−1)`` and ``(γ^1_n2)^(−1)`` on a frame of rank 2 — the goal is about no
+    object: ``("INVALID", reason)``, the reason naming the power that falls at each member.
+
     A base of UNKNOWN kind is not judged here: the power is then untyped
     (:func:`untyped_goal`). Asked before any method runs, inside
     :func:`goal_gate`: one verdict for every method and every entry,
@@ -1502,9 +1507,66 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
                 # the records the zero rests on ride with the reason (K-SAG F26-MEK item 5d, K3)
                 return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}{member_text(v)}, which is "
                                               f"undefined: {why}", gate_requires(why)))
+    # THE set judgment (K-SAG F26 round 10g; Oğuzhan's decision of 2026-12-08): each condition alone is the
+    # caller's, but the conditions that share a free index name are conditions on ONE value of it. They are read
+    # together at the members of the name's range: a set no member satisfies refuses the goal, and a set that
+    # could not be read (a range that is not known, more members than the budget) is recorded as such
+    untested: list = []
+    together = conditions_refuted(tuple(p for _side, p, _v in pending), registry, engine, untested,
+                                  lambda member, v: undefined_power_reason(member, v.code, registry))
+    if together is not None:
+        return ("INVALID", together)
     for side, p, v in pending:
         note_user_assumption(p, v.condition)
+    for found in untested:
+        note_user_assumption(found.powers, f"are defined together for some value of {', '.join(found.names)}: "
+                                           f"not tested ({found.untested})")
     return None
+
+
+#: how many members the reason of a refuted set of conditions names (the rest are counted)
+TOGETHER_SHOWN = 4
+
+
+def conditions_refuted(powers, registry, engine, untested: list, reason_of) -> Optional["GateReason"]:
+    """THE set judgment of the conditions a goal's powers carry (K-SAG F26 round 10g;
+    :func:`~jacopy.proof.kernel.power_domain.conditions_together`, FULL mode, the proving engine's zero query
+    asked of a member as :func:`undefined_goal` asks it of a power as written): the reason of the first set of
+    ``powers`` that no value of the free index names they share satisfies — at every member of the names' range
+    one of them is undefined, and the reason names it member by member (the first :data:`TOGETHER_SHOWN`) — or
+    ``None``. A :class:`GateReason`: it carries the records an engine's zero rests on. ``reason_of(member,
+    verdict)`` words why a member is undefined. ``untested`` is filled with the sets that were not read: their
+    verdict stays, and the gate records why.
+
+    Only the goal's own powers are read together. A condition born in the chain, or inherited from a cited
+    theorem, is a record of the result and is judged alone (:func:`_refuted_requirement`): the names of an
+    inherited record are the cited statement's."""
+    from jacopy.core.numeral import written
+    from jacopy.proof.judgment import FULL
+    from jacopy.proof.kernel.power_domain import conditions_together
+
+    by_engine = None if engine is None else (lambda member: engine_zero_reason(member, registry, engine))
+    refuted = None
+    for found in conditions_together(powers, registry, mode=FULL, zero_by_engine=by_engine):
+        if found.refuted:
+            refuted = refuted or found
+        else:
+            untested.append(found)
+    if refuted is None:
+        return None
+    parts, rests = [], []
+    for at, power, member, verdict, why in refuted.witnesses:
+        rests.extend(gate_requires(why))
+        if len(parts) < TOGETHER_SHOWN:
+            where = ", ".join(f"{name} = {label}" for name, label in at)
+            parts.append(f"at {where}, {written(power)} is {written(member)}: "
+                         + (why if why is not None else reason_of(member, verdict)))
+    if len(refuted.witnesses) > len(parts):
+        parts.append(f"… ({len(refuted.witnesses)} members in all, a power undefined at each)")
+    held = " and ".join(dict.fromkeys(written(p) for p in refuted.powers))
+    defined = "are defined together" if len(refuted.powers) > 1 else "is defined"
+    return GateReason(f"the goal holds {held}, which {defined} for no value of {', '.join(refuted.names)}: "
+                      f"{'; '.join(parts)}", tuple(dict.fromkeys(rests)))
 
 
 def undefined_power_reason(p, code: str, registry=None) -> str:

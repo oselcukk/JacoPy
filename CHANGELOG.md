@@ -11,6 +11,32 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
+
+- **A goal whose denominator conditions hold together for no value of a free index name is `INVALID`.** A name
+  a goal leaves free is a parameter, and the condition of a power that carries it is the caller's record:
+  `γ^1_n1·(γ^1_n1)⁻¹ = 1` closes under "γ^1_n1 is nonzero". Two such records were never read together. On a frame
+  of rank 2, `γ^1_n1·(γ^1_n1)⁻¹·γ^1_n2·(γ^1_n2)⁻¹ = 1` closed with the records "γ^1_n1 is nonzero" and "γ^1_n2
+  is nonzero", although the first is false at `n = 1` and the second at `n = 2` (two equal alternating labels are
+  the value 0): the goal is about no object, whatever `n`. The same held for `Σ_{b∈e} γ^1_nb·(γ^1_nb)⁻¹ = Σ 1`,
+  for `Σ_{b∈e} δ^b_n·γ^1_nb·(γ^1_nb)⁻¹ = 1`, for `γ̃`, and for a caller's own indexed atom with a zero diagonal.
+  The goal gate now reads the conditional powers that share free index names at every member of the names' range
+  — the positions of the frames of declared rank whose objects a name labels — before it records their
+  conditions. When at every member one of the powers is undefined the goal is `INVALID`, on every entry and
+  with every method, and the reason names the power that falls at each member (`at n = 1, (γ^1_n1**-1) is
+  (0**-1): …`). The zero at a member is the library's zero judgment or the proving engine's (a caller's rule
+  counts where its engine proves the goal; the records that zero rests on are in `requires`).
+- One condition is read the same way: `γ^1_n1·(γ^1_n1)⁻¹ = 1` on a frame of rank 2 still closes under its record
+  (it holds at `n = 2`); on a frame of rank 1, or with a caller's rule `γ^1_12 = 0` in the proving engine, no
+  value of `n` is left and the goal is `INVALID`.
+- Nothing changes where some member lets every power stand (`γ^1_n1` and `γ^1_n2` on a frame of rank 3: `n = 3`),
+  and where the range is not read: a frame of undeclared rank, a name only a `δ` carries, or more members than the
+  64 the member judgment reads. Two or more conditions that share a name and were not read together add one
+  `caller` record that says so and why ("… are defined together for some value of n: not tested (…)").
+- Only the goal's own powers are read together; a condition born in the chain or inherited from a cited theorem
+  is judged alone, as before.
+- New: `jacopy.proof.kernel.power_domain.conditions_together` (and its result type `Together`).
+
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 
 - **Changed return form of `anholonomy_coefficient` and `tilde_anholonomy_coefficient` for names.** The factories
