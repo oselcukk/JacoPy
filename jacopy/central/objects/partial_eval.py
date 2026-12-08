@@ -65,6 +65,7 @@ class PartialEval(Expr):
     """
 
     __slots__ = ("_head", "_arity", "_fixed", "_slot_kind")
+    linear_edges = ((0, "any"), ("*", "any"))
 
     def __init__(
         self,

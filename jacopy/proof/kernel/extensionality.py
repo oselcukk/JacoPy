@@ -1310,17 +1310,14 @@ def _zero_why(e, reg):
         # a zero FOR CERTAIN only where the node is the library's own (THE predicate
         # jacopy.core.trust.library_node: a caller's subclass may mean anything) and LINEAR in
         # that operand: THE table _zero_operands (its hand rows and the classes' linear-edge
-        # declarations: the Hodge star in its FORM only, …; K-SAG F26 K5-c), or a multilinear
-        # library node outside the table (the wedge, an operator of the library acting; an
-        # evaluation, a pairing and a partial evaluation until they declare). A zero in an edge
-        # the node is NOT linear in (the Hodge star's metric: ⋆_0 is undefined) leaves only MAY. Anything else
+        # declarations: an evaluation, a pairing, a partial evaluation, the Hodge star in its
+        # FORM only, …; K-SAG F26 K5-c), or the two multilinear library nodes outside the table
+        # (the wedge, an operator of the library acting). A zero in an edge the node is NOT
+        # linear in (the Hodge star's metric: ⋆_0 is undefined) leaves only MAY. Anything else
         # over a zero operand only MAY be a zero (the cautious side of definedness; K-SAG F26 C,
         # K3a K-2: "every library operation is linear" was said of caller nodes and of nodes not
         # linear in that operand)
         from jacopy.algebra.derivation import Act
-        from jacopy.central.objects.partial_eval import PartialEval
-        from jacopy.core.multi_eval import MultiEval
-        from jacopy.core.pairing import Pairing
         from jacopy.core.trust import library_node
         from jacopy.core.wedge import Wedge
 
@@ -1329,7 +1326,7 @@ def _zero_why(e, reg):
             flags = _zero_operands().linear_flags(e, every)
             if flags is not None:
                 linear = flags
-            elif t in (Wedge, MultiEval, Pairing, PartialEval) or (t is Act and library_node(e.op)):
+            elif t is Wedge or (t is Act and library_node(e.op)):
                 linear = (True,) * len(every)
         sure = [w for i, w in whys if w[1] and linear[i]]
         if sure and all(linear[i] for i, _ in whys):

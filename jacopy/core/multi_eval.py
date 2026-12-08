@@ -98,6 +98,7 @@ class MultiEval(Expr):
     """
 
     __slots__ = ("_head", "_args", "_slot_kind")
+    linear_edges = ((0, "any"), ("*", "any"))
 
     def __init__(
         self,

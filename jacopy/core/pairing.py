@@ -37,6 +37,7 @@ class Pairing(Expr):
     """
 
     __slots__ = ("_alpha", "_X")
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, alpha: Expr, X: Expr) -> None:
         if not isinstance(alpha, Expr):
