@@ -27,6 +27,11 @@ lane E) when a caller node
   binder binds, or is of an opaque identity there (:func:`_hides_bound`: the
   placeholder would show the rule a body free of the bound variable, and the
   variable would leave its binder, ``Σ_{s∈(1,2)} N(s) → 2·N(s)``);
+* stands anywhere else in a site that holds a binder and holds, free, the
+  variable that binder binds, or is of an opaque identity
+  (:func:`_captured_beside`: a rule that moves it into the binder would not
+  rename the binder apart, and the free name would be captured,
+  ``⟨Σ_s ω_s, E_s⟩ → Σ_s ⟨ω_s, E_s⟩``);
 * holds a caller's numeral (phase 2);
 * is typed outside phase 1 (:data:`ABSTRACTED_KINDS`: a function, a form or a
   multivector of a concrete degree, a vector; never a zero, never a value
@@ -133,6 +138,22 @@ def _hides_bound(binder, callers) -> bool:
     return any(opaque_identity(c) is not None or _mentions_bound(c, dummy) for c in callers)
 
 
+def _captured_beside(binders, callers) -> bool:
+    """Would a binder of the site CAPTURE a caller node of the site? ``binders`` are the binders the site
+    holds, ``callers`` its caller nodes, wherever they stand. One that holds, free, the variable a binder of
+    the site binds reads as free of it behind its placeholder: a rule that moves it into that binder (the
+    evaluation push-in, ``⟨Σ_s ω_s, E_s⟩ → Σ_s ⟨ω_s, E_s⟩``) does not rename the binder apart, as it does for
+    the library's own ``e_s``, and the free name becomes a bound one. (In the binder's own body the same node
+    is :func:`_hides_bound`'s.) One of an opaque identity is not walked: it cannot be said to be free of the
+    variable."""
+    from jacopy.core.trust import opaque_identity
+
+    if not binders:
+        return False
+    dummies = tuple(b.dummy for b in binders)
+    return any(opaque_identity(c) is not None or _mentions_bound(c, dummies) for c in callers)
+
+
 def _placeholder_for(node, registry, bound, count):
     """THE placeholder of the caller node ``node`` (raises on a refusal).
 
@@ -220,12 +241,15 @@ def _abstract(expr, registry, bound):
     done: dict = {}
     keep = []
     held: dict = {}  # id(node) -> the caller nodes at or below it (what a binder of the site asks of its body)
+    binders = []  # the binders of the site (what a caller node beside one must not hold: _captured_beside)
     while stack:
         node, expanded = stack.pop()
         if expanded:
             kids = _edges_or_none(node)
             new = tuple(done[id(k)] if isinstance(k, Expr) else k for k in kids)
             done[id(node)] = node if all(a is b for a, b in zip(new, kids)) else rebuild(node, new)
+            if is_binder(node):
+                binders.append(node)
             below = {id(c): c for k in kids if isinstance(k, Expr) for c in held.get(id(k), ())}
             if below:
                 # asked on the way up, of the node's own edges: one answer in every order of the walk, and
@@ -262,6 +286,8 @@ def _abstract(expr, registry, bound):
             keep.append(k)
             done[id(k)] = ph
             held[id(k)] = (k,)
+    if _captured_beside(binders, table.values()):
+        raise _refused()
     return done[id(expr)], table
 
 

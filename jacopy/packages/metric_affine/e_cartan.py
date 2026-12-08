@@ -113,7 +113,6 @@ def e_cartan_engine(
     )
     from jacopy.central.algebroid.calculus import algebroid_calculus
     from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
-    from jacopy.central.tangent.definitions import FrameDualityDefinition
     from jacopy.packages.metric_affine.decomposition import (
         ConnectionFrameDecompositionDefinition,
     )
@@ -141,7 +140,7 @@ def e_cartan_engine(
         engine.register(ConnectionFrameDecompositionDefinition(conn, fr))
     engine.register(ConnectionFormEvaluationDefinition(conn, fr))
     engine.register(WedgeEvalDefinition(registry))
-    engine.register(FrameDualityDefinition())
+    # (frame duality is the algebroid engine's own)
     engine.register(FramePairingSplitDefinition())
     engine.register(FrameConnectionCoefficientDefinition())
     engine.register(FramePairingScalarDefinition(registry))

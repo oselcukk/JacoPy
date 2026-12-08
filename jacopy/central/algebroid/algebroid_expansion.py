@@ -41,7 +41,7 @@ from jacopy.central.calculus.interior_rules import (
     InteriorActDefinition,
     InteriorEvalDefinition,
 )
-from jacopy.central.calculus.indexed_rules import KroneckerDeltaValueDefinition
+from jacopy.central.calculus.indexed_rules import index_object_rules
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
 from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.declarations import declaration_rules
@@ -93,6 +93,8 @@ def algebroid_engine(
         LieBracketActionDefinition,
         ScalarActAsMultiplicationDefinition,
     )
+    # the duality of a frame with its own coframe is the definition of the coframe, on any bundle
+    from jacopy.central.tangent.definitions import FrameDualityDefinition
     from jacopy.central.algebroid.calculus import algebroid_calculus
 
     calc = algebroid_calculus(alg)
@@ -131,7 +133,9 @@ def algebroid_engine(
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),
-            KroneckerDeltaValueDefinition(),
+            FrameDualityDefinition(),
+            # the Kronecker delta and the indexed sum as objects (one list, held by every root engine)
+            *index_object_rules(registry),
             AnchorLinearityDefinition(registry),
             SectionCoefficientOrderDefinition(registry),
             BracketBilinearityDefinition(registry),

@@ -602,9 +602,12 @@ def count(range_) -> Optional[int]:
       position and two otherwise, ``(c, 1)`` one where ``c`` is 1; nothing here says two labels differ, so
       such a range is not counted (``(c, c)`` cannot be written: the second ``c`` is the same label).
 
-    The unrestricted range and an opaque range hold an unknown number of labels, and a frame is not counted
-    here (its index set is known when its rank is declared; no rule asks)."""
+    A frame of DECLARED rank holds the positions ``base … base+rank−1``: rank labels (the trace
+    ``Σ_{a∈e} δ^a_a = n``, ``Σ_{a∈e} f = n·f``). A frame whose rank is not declared, the unrestricted range and
+    an opaque range hold an unknown number of labels."""
     listed = index_range(range_)
+    if isinstance(listed, FrameRange):
+        return listed.rank
     if type(listed) is not LabelSet:
         return None
     if len(listed) <= 1 or listed.all_positions:

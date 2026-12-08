@@ -361,10 +361,11 @@ def test_free_indices_are_enumerated_exhaustively():
     lhs = Product(d1, d2, Sum(I(1), Neg(d3)), fr.pairing("a", "b"))
     rep = check_equal(lhs, I(0), registry=reg, owners=[], requires=(), seed=0)
     assert _never_agree(rep).verdict == "DISAGREE"
-    # too many labels: UNSUPPORTED, never a sampled AGREE
+    # too many labels: UNSUPPORTED, never a sampled AGREE (the two sides differ in the order of two factors;
+    # δ^a_b and δ^b_a are one object, so a side with the labels of a delta swapped would be the same expression)
     many = Product(*(kronecker_delta(x, y) for x, y in ("ab", "cd", "ef")))
-    rep = check_equal(many, many if False else Product(kronecker_delta("b", "a"), kronecker_delta("c", "d"),
-                                                       kronecker_delta("e", "f")), registry=reg, owners=[], requires=())
+    rep = check_equal(many, Product(kronecker_delta("c", "d"), kronecker_delta("a", "b"),
+                                    kronecker_delta("e", "f")), registry=reg, owners=[], requires=())
     assert rep.verdict == "UNSUPPORTED" and rep.unsupported_type == "index-sampling", str(rep)
 
 

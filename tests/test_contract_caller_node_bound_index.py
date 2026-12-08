@@ -13,6 +13,10 @@ The contract: the abstraction refuses a site in which a caller's node stands in 
 site and holds that binder's variable (or is of an opaque identity there: its content is not walked). The site
 stays inert, as it was before the placeholder abstraction.
 
+The other direction (the delta object round): a caller's node that stands BESIDE a binder of the site and holds,
+free, the name that binder binds. A rule that moves the node into the binder (the evaluation push-in) would
+capture the name; the abstraction refuses that site too (the last section).
+
 Three tables, each row with the reason of its truth value:
 
 * ``FALSE``: false statements. Never ``CLOSED``, on any engine, path or name set.
@@ -432,43 +436,79 @@ def test_the_refusal_does_not_depend_on_the_order_of_the_walk():
     under = _sm(s, _R12, body)
     for site in (Sum(body, under), Sum(under, body), Product(body, under), Product(under, body)):
         assert OA.abstract_site(site, _REG) is None
-    # beside the binder only (the binder's body holds no caller's node): abstracted
-    assert OA.abstract_site(Sum(body, _sm(s, _R12, Pairing(_TM_FRAME.dual().field(s), _X))), _REG) is not None
+    # beside the binder only (the binder's body holds no caller's node), the node holds the name the binder
+    # binds: refused too (a rule that moved the node into the binder would capture the name; below)
+    beside = _sm(s, _R12, Pairing(_TM_FRAME.dual().field(s), _X))
+    for site in (Sum(body, beside), Sum(beside, body), Product(body, beside)):
+        assert OA.abstract_site(site, _REG) is None
+    # beside a binder of ANOTHER name: abstracted
+    other = _sm(NAMES[0][2], _R12, Pairing(_TM_FRAME.dual().field(NAMES[0][2]), _X))
+    for site in (Sum(body, other), Sum(other, body)):
+        assert OA.abstract_site(site, _REG) is not None
 
 
 # --------------------------------------------------------------------- #
-# Open: the other direction (a free name captured by a binder)          #
+# The other direction: a free name captured by a binder                 #
 # --------------------------------------------------------------------- #
+#
+# A rule that moves a caller's node INTO a binder of the site (the evaluation push-in, held by every engine since
+# the delta object round) read the placeholder as free of the bound name and did not rename the binder apart, as
+# it does for the library's own e_s: ⟨Σ_s T(s)·e^s, E_s⟩ = Σ_s ⟨T(s)·e^s, E_s⟩ closed, the free s of E_s bound on
+# the right. The abstraction refuses a site that holds a binder and, anywhere, a caller's node that holds the
+# variable that binder binds (or is of an opaque identity): the site stays inert.
 
-_CAPTURE_REASON = ("open: a rule that moves a caller's node INTO a binder of the site (the evaluation push-in) "
-                   "reads the placeholder as free of the bound name and does not rename the binder apart; the "
-                   "node stands outside the binder's body, so the refusal of this file does not reach it")
+
+def _capture_engines():
+    import _delta_tables as D
+
+    return D
 
 
-def _captured(path, cls):
-    """The verdicts of ``⟨Σ_s T(s)·e^s, E_s⟩ = Σ_s ⟨T(s)·e^s, E_s⟩`` for ``E_s`` a frame field of class
-    ``cls``, one per name set. The statement is false: the ``s`` of ``E_s`` is free on the left and bound on
-    the right."""
-    fr, V = _TM_FRAME, _X
+def _captured(engine, path, cls, form, names=NAMES):
+    """The verdicts of ``⟨Σ_s T(s)·e^s, E_s⟩ = Σ_s ⟨T(s)·e^s, E_s⟩`` (``form`` ``"pairing"``) or of the same
+    statement as an evaluation (``"evaluation"``) for ``E_s`` a frame field of class ``cls``, one per name
+    set, on one of the sixteen engines of ``tests/_delta_tables.py``. The statement is false: the ``s`` of
+    ``E_s`` is free on the left and bound on the right."""
+    from jacopy.core.multi_eval import MultiEval
+
+    D = _capture_engines()
+    fr, _frx, V = D.context(engine)
     out = []
-    for s, _, _ in NAMES:
+    for s, _, _ in names:
         lib = fr.field(s)
         arg = cls(lib.base_name, s, bundle=lib.bundle, index_base=lib.index_base)
         term = Product(Pairing(fr.dual().field(s), V), fr.dual().field(s))
-        out.append(prove(Pairing(_sm(s, fr, term), arg), _sm(s, fr, Pairing(term, arg)), engine=_metric_affine(),
-                         registry=_REG, method=path, max_steps=2000).status)
+        if form == "pairing":
+            lhs, rhs = Pairing(_sm(s, fr, term), arg), _sm(s, fr, Pairing(term, arg))
+        else:
+            lhs, rhs = MultiEval(_sm(s, fr, term), arg), _sm(s, fr, MultiEval(term, arg))
+        out.append(prove(lhs, rhs, engine=D.ENGINES[engine](), registry=D.REG, method=path, max_steps=2000).status)
     return out
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_a_free_name_of_a_library_node_is_not_captured(path):
-    """The library's own ``e_s``: the push-in renames the binder apart, the false statement stays open."""
-    assert _captured(path, FrameField) == ["RESIDUAL"] * len(NAMES)
+_SIXTEEN = ("tangent", "metric_affine", "default", "none", "algebroid", "e_connection", "modified", "e_cartan",
+            "admissible", "drinfeld_double", "drinfeld_abstract_double", "courant", "poisson", "assembled",
+            "component", "exact_locality")
 
 
-@pytest.mark.xfail(strict=True, reason=_CAPTURE_REASON)
-@pytest.mark.parametrize("path", PATHS)
-def test_a_free_name_of_a_caller_node_is_not_captured(path):
-    """The same statement with a caller's frame field. (Strict xfail: an XPASS means the gap closed and this
-    must become a plain test.)"""
-    assert "CLOSED" not in _captured(path, MyFrameField)
+def test_the_capture_rows_are_asked_of_every_engine():
+    assert set(_SIXTEEN) == set(_capture_engines().ENGINES)
+
+
+@pytest.mark.parametrize("engine", _SIXTEEN)
+def test_a_free_name_of_a_library_node_is_not_captured(engine):
+    """The library's own ``e_s``: the push-in renames the binder apart, the false statement stays open. (The
+    search walks the renamed sums for seconds a cell: it is asked of one form and one name set, and not of
+    the component engine, which unrolls them and runs out of its budget after minutes.)"""
+    for form in ("pairing", "evaluation"):
+        assert "CLOSED" not in _captured(engine, "expand", FrameField, form), (engine, form)
+    if engine != "component":
+        assert "CLOSED" not in _captured(engine, "search", FrameField, "pairing", NAMES[1:2]), engine
+
+
+@pytest.mark.parametrize("engine", _SIXTEEN)
+def test_a_free_name_of_a_caller_node_is_not_captured(engine):
+    """The same statement with a caller's frame field: the site is inert."""
+    for path in PATHS:
+        for form in ("pairing", "evaluation"):
+            assert _captured(engine, path, MyFrameField, form) == ["RESIDUAL"] * len(NAMES), (engine, path, form)

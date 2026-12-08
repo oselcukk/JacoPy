@@ -484,6 +484,11 @@ class KroneckerDelta(Atom):
     honours via the ``is_constant`` protocol. This is what makes frame
     identities like ``de^c(e_a, e_b) = −γ^c_ab`` close — the
     ``e_a(δ^c_b)`` terms of the Palais unroll must die.
+
+    ``δ^a_b = [a = b]`` is the delta of the UNORDERED pair of its labels:
+    ``δ^a_b`` and ``δ^b_a`` are ONE object (equal, one hash, one key). Each
+    is shown as it was written; no rule turns one into the other and no
+    proof step states their equality.
     """
 
     __slots__ = ("_upper", "_lower")
@@ -510,7 +515,8 @@ class KroneckerDelta(Atom):
         return Degree.const(0)
 
     def _key(self):
-        return (self._upper, self._lower)
+        # the unordered pair of the two labels (a label's stored text is canonical: one text per label)
+        return tuple(sorted((self._upper, self._lower)))
 
     def _restored(self) -> None:
         # the constructor's judgment of the two saved labels (THE reader of a label's text)
@@ -532,6 +538,10 @@ class KroneckerDelta(Atom):
         )
         if renamed is None:
             return self
+        if self._upper == self._lower:
+            # the atom built past the constructor (``KroneckerDelta(a, a)``) renamed: the same atom of the
+            # new name, not its value (a renaming of a bound name must give the site it renames)
+            return KroneckerDelta(renamed[0], renamed[1])
         return kronecker_delta(renamed[0], renamed[1])
 
 

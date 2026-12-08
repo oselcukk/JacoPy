@@ -46,8 +46,6 @@ ALLOWED = {
     "jacopy.central.algebroid.rules.OwnerResolutionDefinition": (
         "a BARE-NAME node has no identity and so no type by design (decision D4); the rule resolves it to its "
         "owner's node only when THE typing types the RESOLVED node (resolve_bare_name: kind_of(...).known)"),
-    "jacopy.central.calculus.indexed_rules.KroneckerContractionDefinition": _STRUCTURAL,
-    "jacopy.central.calculus.indexed_rules.IndexedSumLinearityDefinition": _STRUCTURAL,
     "jacopy.central.calculus.slot_rules.TrivialZeroSumDefinition": _STRUCTURAL,
     "jacopy.central.calculus.slot_rules.WedgeZeroNegDefinition": _STRUCTURAL,
     "jacopy.packages.generalized.courant_axioms.DNumericHomogeneityDeclaration": (

@@ -317,8 +317,24 @@ class ComponentInput:
         The caller's ``engine`` is NEVER mutated: a fresh engine is
         layered per call, so data-set rules cannot accumulate in a
         shared engine and leak between evaluations (the result must depend on the expression
-        and THIS data set only, not on prior calls)."""
+        and THIS data set only, not on prior calls).
+
+        The order of the layered engine: what the delta and a contracted
+        sum ARE whatever the data set says — the base engine's value rule
+        of the delta, its Kronecker contraction and its inverse-metric
+        contraction — then the data set's three rules (unroll a sum over
+        the declared frame, substitute the components, "both labels are
+        concrete basis positions": the last two are assumptions of the
+        data set and are recorded as such), then the rest of the base
+        engine in its own order. So ``δ^1_2 = 0`` needs no assumption, and
+        a sum that contracts (``Σ_s δ^s_a·t(s)``, ``Σ_s g^{as} g(e_s,
+        e_b)``) is contracted, not unrolled."""
+        from jacopy.central.calculus.indexed_rules import (
+            KroneckerContractionDefinition,
+            KroneckerDeltaValueDefinition,
+        )
         from jacopy.proof.expansion import ExpansionEngine
+        from jacopy.packages.metric_affine.metric import MetricInverseContractionDefinition
         from jacopy.packages.metric_affine.metric_affine_expansion import (
             metric_affine_engine,
         )
@@ -331,8 +347,12 @@ class ComponentInput:
             if engine is not None
             else metric_affine_engine(registry=registry)
         )
+        definitional = (KroneckerDeltaValueDefinition, KroneckerContractionDefinition,
+                        MetricInverseContractionDefinition)
+        first = [d_ for d_ in base.definitions if type(d_) in definitional]
         eng = ExpansionEngine(
             [
+                *first,
                 IndexedSumUnrollDefinition(self),
                 SubstituteComponentsDefinition(self),
                 ConcreteDeltaDefinition(self),
@@ -340,7 +360,8 @@ class ComponentInput:
             registry=registry,
         )
         for d_ in base.definitions:
-            eng.register(d_)
+            if not any(d_ is f for f in first):
+                eng.register(d_)
         return normalized_by(eng, expr, registry)
 
 

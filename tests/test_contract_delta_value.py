@@ -13,8 +13,9 @@ of the fields of two frames is no delta at all (frame duality holds between a fr
 One exception, decided at the site (fix round 10d, second part): a name a sum binds over an EXPLICIT range that
 does not hold the position. Under ``Σ_{c∈(2,3)}`` every value of ``c`` differs from ``1``, so ``δ^1_c = 0`` there;
 the firing gate records the step for the values of that range ("c is in the range (2,3)"), so the step is used
-nowhere a sum gives ``c`` other values. A range that holds the position, a frame, the unrestricted range, a
-range that lists a name, and a free name decide nothing.
+nowhere a sum gives ``c`` other values. A range that holds the position, the unrestricted range, a range that
+lists a name, and a free name decide nothing. (The delta object round widened the reading to a frame the position
+is outside of, and to two names bound over disjoint ranges of positions: ``test_contract_delta_object``.)
 
 Before this round the library could not prove ``δ^1_2 = 0``; the typing gate then read ``δ^1_2`` as a bare symbol
 that may be nonzero, and ``0·(δ^1_2)⁻¹ = 0`` closed under the hypothesis "δ^1_2 is nonzero".
@@ -63,8 +64,8 @@ _FRAMES = tuple(frame(name, bundle=_TM3) for name in ("e", "h", "w"))
 #: three sets of names
 _NAMES = (("a", "b"), ("i", "j"), ("mu", "nu"))
 #: the name a step of the rule carries (written out: the test reads the chain, not the class)
-_RULE = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, or a position "
-         "outside the explicit range of a bound name)")
+_RULE = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, a position "
+         "outside the range of a bound name, or two bound names over disjoint ranges of positions)")
 
 
 def _rule_class():
@@ -249,6 +250,9 @@ BOUND_TRUE = {
     "Σ_{c∈(1)} Σ_{c∈(2)} δ^1_c = 0 (the inner binder binds c)": (
         _sum("c", (1,), _sum("c", (2,), kronecker_delta(1, "c"))), _ZERO),
     "Σ_{c∈(1,2)} δ^1_c = 1 (the contraction, as before)": (_sum("c", (1, 2), kronecker_delta(1, "c")), _ONE),
+    # two names two sums bind over disjoint ranges of positions (the delta object round; the row stood among
+    # the false twins: the statement is true, a = 1 and c = 2)
+    "Σ_{a∈(1)} Σ_{c∈(2)} δ^a_c = 0 (two names)": (_sum("a", (1,), _sum("c", (2,), kronecker_delta("a", "c"))), _ZERO),
 }
 BOUND_FALSE = {
     "Σ_{c∈(2)} δ^1_c = 1": (_sum("c", (2,), kronecker_delta(1, "c")), _ONE),
@@ -264,7 +268,9 @@ BOUND_FALSE = {
         _sum("c", (2,), _sum("c", (1,), kronecker_delta(1, "c"))), _ZERO),
     "Σ_{c∈(2)} δ^1_c + δ^1_c = 0 (one bound, one free)": (
         Sum(_sum("c", (2,), kronecker_delta(1, "c")), kronecker_delta(1, "c")), _ZERO),
-    "Σ_{a∈(1)} Σ_{c∈(2)} δ^a_c = 0 (two names)": (_sum("a", (1,), _sum("c", (2,), kronecker_delta("a", "c"))), _ZERO),
+    "Σ_{a∈(1,2)} Σ_{c∈(2)} δ^a_c = 0 (two names, the ranges share 2)": (
+        _sum("a", (1, 2), _sum("c", (2,), kronecker_delta("a", "c"))), _ZERO),
+    "Σ_{a∈(1)} Σ_{c∈(2)} δ^a_c = 1 (two names)": (_sum("a", (1,), _sum("c", (2,), kronecker_delta("a", "c"))), _ONE),
 }
 
 

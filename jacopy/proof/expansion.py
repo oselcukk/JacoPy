@@ -1949,8 +1949,15 @@ def default_engine(
 ) -> ExpansionEngine:
     """Minimal, calculus-independent default engine.
 
-    Contains only the degree-independent structural rule
-    ``ActOverSumOpDefinition`` (``Act(op, Sum(...)) -> Sum(Act(op, ...))``).
+    Contains the degree-independent structural rule
+    ``ActOverSumOpDefinition`` (``Act(op, Sum(...)) -> Sum(Act(op, ...))``)
+    and what the index objects ARE, whatever calculus an expression is
+    about: the rules of the Kronecker delta and of the indexed sum
+    (:func:`jacopy.central.calculus.indexed_rules.index_object_rules`:
+    the delta's value and idempotence, the sum's linearity, the
+    contraction ``Σ_s δ^s_c·t(s) = t(c)``, the evaluation of a sum) and
+    the duality of a frame with its own coframe (``⟨e^a, e_b⟩ = δ^a_b``:
+    the definition of the coframe).
     In this architecture the Cartan-calculus rules (``d² = 0``,
     ``ι² = 0``, Cartan magic, ``ι(df) = X(f)`` …) are supplied by the
     **central code** (``jacopy.central.tangent``); each
@@ -1961,11 +1968,16 @@ def default_engine(
     ``registry`` is the engine's registry (:attr:`ExpansionEngine.registry`):
     the context of its expansions outside a proof.
     """
-    # the value of a Kronecker delta of fixed labels is part of the object, not a calculus (late import: the
-    # central layer imports this module)
-    from jacopy.central.calculus.indexed_rules import KroneckerDeltaValueDefinition  # noqa: WPS433
+    # the index objects' own rules are part of the objects, not a calculus (late imports: the central layer
+    # imports this module)
+    from jacopy.central.calculus.indexed_rules import index_object_rules  # noqa: WPS433
+    from jacopy.central.tangent.definitions import FrameDualityDefinition  # noqa: WPS433
 
-    return ExpansionEngine([ActOverSumOpDefinition(), KroneckerDeltaValueDefinition()], mode=mode, registry=registry)
+    return ExpansionEngine(
+        [ActOverSumOpDefinition(), *index_object_rules(registry), FrameDualityDefinition()],
+        mode=mode,
+        registry=registry,
+    )
 
 
 # the declaration licence builds on Definition (imported last: circular by design)
