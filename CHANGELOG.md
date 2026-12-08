@@ -45,7 +45,7 @@ of commit `0b00e1b` (2026-09-30).
   applied (the rule boundary's incident) is `ERROR` too. Unchanged: an exception a caller's code raised (a
   caller's rule, strategy or node class) is a `RESIDUAL` naming it, and so is the library's refusal of a value
   the caller's code returned (a caller's rule whose rewrite is no expression, a caller's strategy whose `prove`
-  proposes no chain: `jacopy.proof.result.CallerResultError`); a budget exception is `BUDGET`; a strategy
+  proposes no chain); a budget exception is `BUDGET`; a strategy
   that gave up (`ProofFailure`) is a `RESIDUAL`; a documented refusal about the caller's declarations or the
   goal's depth (`ConflictingDeclarationError`, `MultiEvalSlotError`, `ScalarContractError`,
   `UnknownDeclarationError`, `AmbiguousOwnerError`, `UngradedFactorError`, `RecursionError` /

@@ -69,7 +69,7 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
-from jacopy.proof.expansion import caller_interrupt, is_library_engine
+from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, is_library_engine, is_library_rule
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
@@ -1852,13 +1852,12 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     library code is the library's and propagates; one under a caller's hook
     still has the caller's frame above it. A caller's code also took part
     when the value the library refused was RETURNED by it: a caller's rule
-    whose rewrite is no expression (:func:`_callers_rewrite`), a caller's
-    strategy whose proposal is no chain (:class:`CallerResultError`;
-    K-SAG F26 core fix 1, the caller's returned value)."""
+    whose rewrite is no expression (:func:`_callers_rewrite`; K-SAG F26 core
+    fix 1, the caller's returned value)."""
     import os
     import sysconfig
 
-    if isinstance(exc, CallerResultError) or _callers_rewrite(exc) is not None:
+    if _callers_rewrite(exc) is not None:
         return True
     roots = _library_roots()
     paths = sysconfig.get_paths()
@@ -1875,10 +1874,9 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     return False
 
 
-class CallerResultError(TypeError):
-    """The library refused a value a CALLER's code returned (a caller's strategy whose ``prove`` proposes no
-    :class:`~jacopy.proof.chain.ProofChain`): raised by the library, but the caller's code is what failed, so
-    :func:`raised_in_callers_code` reads it as the caller's (a ``RESIDUAL`` naming it, never ``ERROR``)."""
+#: the code of THE firing gate of the expansion engine, read when this module is imported: a wrapper installed
+#: around the method later (the test suite's typing ratchet) leaves this code's frame below its own
+_FIRING_GATE = ExpansionEngine._firings.__code__
 
 
 def _callers_rewrite(exc: BaseException):
@@ -1887,22 +1885,15 @@ def _callers_rewrite(exc: BaseException):
     the library's rule classes, :func:`~jacopy.proof.expansion.is_library_rule`) that is no
     :class:`~jacopy.core.expr.Expr` (a ``str``, ``None``): the library refused the caller's returned value, no
     frame of the caller's code is on the traceback. Else ``None``. Read from the gate frame's ``d`` (the rule)
-    and ``after`` (its rewrite); a library rule's value that is no expression stays the library's. The gate's
-    frame is known by its function and its module's file (a wrapper installed around the method, as the test
-    suite's typing ratchet does, leaves the gate's own frame below it)."""
-    import os
-
-    from jacopy.proof import expansion as _expansion  # noqa: WPS433
-
-    gate_file = os.path.abspath(_expansion.__file__)
+    and ``after`` (its rewrite); a library rule's value that is no expression stays the library's."""
     tb = exc.__traceback__
     while tb is not None:
         frame = tb.tb_frame
-        if frame.f_code.co_name == "_firings" and os.path.abspath(frame.f_code.co_filename) == gate_file:
+        if frame.f_code is _FIRING_GATE:
             seen = frame.f_locals
             if "d" in seen and "after" in seen:
                 rule, value = seen["d"], seen["after"]
-                if not isinstance(value, Expr) and not _expansion.is_library_rule(rule):
+                if not isinstance(value, Expr) and not is_library_rule(rule):
                     return rule, value
         tb = tb.tb_next
     return None
@@ -2811,9 +2802,14 @@ def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, or
     if not isinstance(chain, ProofChain):
         from jacopy.core.trust import is_library_class  # noqa: WPS433
 
-        # a caller's strategy that proposes no chain is the caller's failure; the library's own is a library bug
-        refused = TypeError if is_library_class(type(strategy)) else CallerResultError
-        raise refused(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
+        text = f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}"
+        if is_library_class(type(strategy)):
+            raise TypeError(text)  # the library's own strategy: a library bug (ERROR)
+        # a caller's strategy that proposes no chain: the caller's code failed, a RESIDUAL naming it, as an
+        # exception the caller's strategy raised is (K-SAG F26 core fix 1, the caller's returned value)
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(goal.lhs, goal.rhs),
+                           reason=f"the caller's strategy proposed no chain: {text}", chain=ProofChain([]),
+                           budget=Budget(0, max_steps), generality=generality, owner=owner)
     # no max_steps on the kernel's record: the bound above is the strategy's own (ExpandAndSimplify reads it per
     # expansion pass), not a count of the proposed chain's steps (Budget; K-SAG F26 core round, mk-A3)
     return certify(goal, chain, registry=registry, generality=generality, owner=owner,
