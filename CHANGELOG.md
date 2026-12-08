@@ -26,6 +26,11 @@ of commit `0b00e1b` (2026-09-30).
 - Equation numbers of an unpublished manuscript in the exceptional-twist modules are written "manuscript Eq. (…)"
   and the manuscript is named "unpublished manuscript (in preparation)".
 - The tangent calculus-identity tests now live in `tests/test_tangent_calculus_identities.py` (file renamed).
+- The Cannas da Silva (2006) entry says in its APA and biblatex forms that 2006 is the year of the author's
+  revision and that the printed edition's year is not in the source (listed in `missing`); the two bracket-twist
+  notebooks write the manuscript numbers "manuscript Eq. (…)"; with `cite_style="biblatex"` /
+  `references="biblatex"` a citation whose user reference is no longer registered is shown by its key and
+  `[no longer registered]` (no `.bib` entry) instead of raising `KeyError`. No verdict changes.
 
 ### Added (K-SAG side lane: a caller's own references)
 
