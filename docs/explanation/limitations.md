@@ -83,7 +83,6 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
 | Core | Proof of the graded Jacobi identity for the Schouten–Nijenhuis bracket. |
 | Core | On an algebroid, $d_E^2=0$ only for $p=0,1$; $[\mathcal{L}_u,\mathcal{L}_v]=\mathcal{L}_{[u,v]}$ only in defect form. |
 | Core | The Hodge star is structural only: no $\star\star=\pm1$, no component computation, codifferential or Laplacian. |
-| Core | Wedge evaluation is not registered in the $TM$ engine: $(\alpha\wedge\beta)(X,Y)$ stays unexpanded there (the rule exists only in some package engines). |
 | Metric-affine | The projected $E$-torsion $\hat T$ and ADM Prop. 3.10–3.11; non-metricity forms $Q_{ab}$ on $E$. |
 | Metric-affine | The full form of MC Prop. 4.2 ($\mathcal{P}=\mathrm{pr}_2\circ\tau$ on an exact almost-Courant algebroid); today only the part showing that two projectors agree on coboundary values exists. |
 | Metric-affine | MC Prop. 3.5–3.6 (connection shift, $E$-contortion) and MC Prop. 4.3–4.5 (orthonormal frames). |
@@ -113,16 +112,16 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
 
 ## The code base
 
-* **Layering.** 29 deferred import statements point upward, and the
-  packages form cycles that close only through deferred imports (see
-  [Architecture](architecture.md)). There is no automated layering test
-  yet.
-* **Large modules.** Eight modules exceed 1,000 lines
-  (`generalized/courant_axioms.py` 1,789, `display/latex.py` 1,659,
-  `central/calculus/bracket_calculus.py` 1,287, `drinfeld/twist.py`
-  1,190, `central/algebroid/theorems.py` 1,081,
-  `drinfeld/tilde_calculus.py` 1,078, `poisson/tilde.py` 1,059,
-  `poisson/koszul_jacobi.py` 1,031; measured at `9a11e9b`). Splitting
-  them is planned.
+* **Layering.** At commit `0ee257a` two module-level imports point
+  upward (`proof` → `central`), 284 deferred import statements point
+  upward, and the packages form cycles that close only through deferred
+  imports (see [Architecture](architecture.md)). There is no automated
+  layering test yet.
+* **Large modules.** Twenty-three modules exceed 1,000 lines at commit
+  `0ee257a`; the largest are `central/objects/kind.py` (4,948),
+  `proof/result.py` (2,778), `core/trust.py` (2,481),
+  `proof/kernel/extensionality.py` (2,261) and
+  `central/calculus/bracket_calculus.py` (2,141). Splitting them is
+  planned.
 * **Private imports.** Some modules still import `_`-prefixed names
   from other subpackages; the example notebooks use none.

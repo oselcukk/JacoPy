@@ -15,7 +15,9 @@ The oracle uses [SymPy](https://www.sympy.org) and needs the optional `oracle` e
   every chain that reaches its goal). The environment
   variable `JACOPY_ORACLE=off|warn|strict` sets the default (the library default is `off`).
 - **In the test suite:** `pytest --oracle=warn` or `--oracle=strict` (see the
-  [testing guide](../development/testing.md)).
+  [testing guide](../development/testing.md)). These options are defined by the
+  repository's `tests/conftest.py`, not by the installed package or the `oracle` extra:
+  they are available when the JacoPy test suite itself is run.
 
 ## Example
 

@@ -1,9 +1,17 @@
 """
 Full simplification pipeline.
 
-Composes the canonicalization passes into a single fix-point driver:
+Composes the canonicalization passes into a single fix-point driver.
+One round runs, in this order:
 
-    flatten → distribute → canonicalize → sort_product → collect_terms
+    flatten → canonicalize → normalize_alternating → distribute → flatten
+    → vanishing_commutators* → absorb_zero_products → sort_product*
+    → collect_terms
+
+(* only when a registry is given). Rounds repeat until one makes no
+change. Afterwards two collecting phases run outside the loop,
+``factor_common`` and then ``collect_pairings``; each result is kept
+only when it makes the tree smaller.
 
 The canonicalize step handles per-node normalizations that the other
 passes skip: Neg folding (``−(−x) → x``, ``−(a + b) → (−a) + (−b)``),
@@ -15,7 +23,8 @@ close even after full expansion.
 
 The Koszul sort step requires a :class:`PropertyRegistry`, pass one
 to enable it, or leave ``registry=None`` to skip sorting entirely (the
-rest of the pipeline is registry-free). Skipping sort is useful when
+vanishing-commutator step is skipped as well; the other passes run
+without one). Skipping sort is useful when
 factors are intentionally left in non-canonical order or when grading
 hasn't been declared yet.
 
@@ -68,7 +77,8 @@ def simplify(
     of ``distribute``, so it runs outside the loop and its result is
     kept only when strictly smaller (or structurally zero). This
     catches residuals of the shape ``f·A + f·B`` without ever
-    ping-ponging against ``distribute``.
+    ping-ponging against ``distribute``. A pairing-collecting phase
+    (:func:`collect_pairings`) follows under the same rule.
 
     An expression nested too deeply for the recursive passes raises
     :class:`~jacopy.errors.ExpressionDepthError` (a ``RecursionError``

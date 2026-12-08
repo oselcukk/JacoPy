@@ -42,8 +42,10 @@ composite node is typed from its operands — kind, degree, arity, bundle):
 * a **known type error** anywhere — a 1-form in a vector slot, a 2-form
   where a 1-form belongs, a section of $E$ where a vector field on $M$
   belongs, three arguments for a 2-form, a sum of a vector and a form
-  — makes the goal **`INVALID`**: there is positive evidence that the
-  statement is ill-typed;
+  put in a slot ($\iota_{X+a}$, $(X+a)(f)$) — makes the goal
+  **`INVALID`**: there is positive evidence that the statement is
+  ill-typed. A bare sum of a vector and a form outside any typed slot
+  is not refused: $X + a = a + X$ closes as free algebra;
 * an operand with **no shown type** — an undeclared symbol in a typed
   slot ($\rho(T)$, $\langle T, X\rangle$), an undefined value
   ($0^{-1}$, $(0\cdot g)^{-1}$) anywhere — makes the goal **`RESIDUAL`**
@@ -165,8 +167,9 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 produces `declared` and `structure` entries; `theorem` (a citation)
 folds in the requirements of the cited theorem, transitively. A rule
 class written outside the library counts as an assumption by default,
-whatever role it claims. The role of each of the 194 rule classes in the
-library (144 definitions, 44 assumptions, 6 theorems) is recorded in
+whatever role it claims. The role of each rule class in the library
+(200 at commit `0ee257a`: 145 definitions, 49 assumptions, 6 theorems)
+is recorded in
 `tests/rule_roles_inventory.json` and checked by the test suite.
 
 **Declarations.** In a general algebroid the bracket is only
@@ -241,14 +244,19 @@ proved with, see below), never of the method:
   the central tangent calculus and a fixed budget, whatever engine the
   caller proves with. The normal form keeps natural powers as written
   (`f**2` next to `f·f`), so it is read by the scalar polynomial judge
-  (`jacopy.proof.kernel.scalar_polynomial`): every natural power is bound
-  to its product, the polynomial is expanded and its monomials collected,
-  with the atoms (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose
-  normal form is the zero polynomial is zero (`f**2 - f*f`,
-  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge reads only a product of
-  defined functions (never an operator composition or a wedge), uses the
-  free associative algebra when an atom is `NonCommuting`, never calls a
-  polynomial "nonzero", and gives no answer over its monomial budget.
+  (`jacopy.proof.kernel.scalar_polynomial`): every natural power with an
+  exponent up to `EXPONENT_BUDGET` (64) is bound to its product, the
+  polynomial is expanded and its monomials collected, with the atoms
+  (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose normal form
+  is the zero polynomial is zero (`f**2 - f*f`,
+  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge is complete only within
+  its budgets: a power with a larger exponent stays an opaque atom, so
+  `f**64 - f**63*f` is read as zero (`prove(..., 0)` is `CLOSED`) but
+  `f**65 - f**64*f` is not (`RESIDUAL`), and an expansion with more than
+  `MONOMIAL_BUDGET` (4,096) monomials gives no answer. The judge reads
+  only a product of defined functions (never an operator composition or
+  a wedge), uses the free associative algebra when an atom is
+  `NonCommuting`, and never calls a polynomial "nonzero".
   `prove`'s final comparison of two normal forms asks the same judge, so
   a base the zero judgment reads as 0 is also proved 0 (`f**2 = f*f`
   closes by a `scalar polynomial` step);
@@ -328,8 +336,18 @@ and the structure that fails to provide it.
 
 `Jacobiator("E", u, v, w)` is built from the algebroid's name only, so the
 node has no identity of its own. The engine of `E` resolves the name to
-`E`, because an engine binds one structure per name and two structures
-of one name in one engine are refused. The resolution is recorded as a
+`E`, because an engine holds one owner per name. Defining a second
+structure of the same name is not refused (`algebroid("E", ...)` twice,
+with other declarations or another bundle, builds both, and each gets
+its own engine). The refusal comes only when two different structures
+of one name meet in one context: registering in `E`'s engine a rule of
+a same-named structure on another bundle, or with a declaration set
+neither contains the other's, raises `AmbiguousOwnerError`
+(`jacopy.proof.ownership.check_owners`). A rule of the same structure
+with fewer or more declarations is accepted: the larger one becomes the
+name's owner. An explicit `OwnerScope.bind` is stricter: it refuses any
+second structure under a bound name that is not equal to the first,
+even one that only adds declarations. The resolution is recorded as a
 step of the chain. `jacobiator(E, u, v, w)` or `Jacobiator(E, u, v, w)`
 records `E`'s identity (name, bundle, anchor) in the node directly.
 A proof that resolved a name-only node lists the resolution in
@@ -872,8 +890,8 @@ dimension cap.
   proposition and definition numbers) were checked against the cited
   works; labels that could not be verified are marked as such. See the
   [bibliography](../reference/bibliography.md).
-* **Automated tests.** 122 test files run on every change on Python
-  3.10–3.14, and again with the oracle in strict mode as a separate
+* **Automated tests.** The test files under `tests/` (307 at commit
+  `0ee257a`) run on every change on Python 3.10–3.15, and again with the oracle in strict mode as a separate
   job; slow tests and the example notebooks run weekly.
 
 ## References

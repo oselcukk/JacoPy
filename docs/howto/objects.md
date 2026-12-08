@@ -157,7 +157,11 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   algebra, not a property of one element. Declaring it is refused on every route with
   `ConflictingDeclarationError`, naming what to declare instead (the degree of a value, the
   relation of two operators). Declared on a 1-form and a 3-vector it used to sign their
-  mixed product, `a * V = -(V * a)`, against the library's own evaluation of it.
+  mixed product, `a * V = -(V * a)`, against the library's own evaluation of it. The
+  class itself still exists so that the refusal can name it: it can be imported
+  (`from jacopy.core import GradedCommutative`; it is still listed in
+  `jacopy.core.__all__`, not in `jacopy.__all__`) and constructed, and only a declaration
+  of it (`declare`, `declare_for_class`, `declare_for_predicate`) is refused.
 - An operator product is a composition, and two operators trade places only by a relation
   of the two that you state, your axiom: `reg.declare(AntiCommute(D, E))` for
   $D\circ E=-E\circ D$, `reg.declare(AntiCommute(D, D))` for $D\circ D=0$,
@@ -233,7 +237,7 @@ never rewrites.
 | $B(a,b)=-(-1)^{\lvert a\rvert\lvert b\rvert}B(b,a)$ | `reg.declare(T, GradedAntisymmetric())` | graded antisymmetry | recorded only |
 | $D\circ E=-E\circ D$ | `reg.declare(AntiCommute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
 | $D\circ E=E\circ D$ | `reg.declare(Commute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
-| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | no declaration: `Graded` degrees give it (`GradedCommutative` is removed and refused) | the Koszul law of two values | yes: Koszul signs |
+| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | no declaration: `Graded` degrees give it (declaring `GradedCommutative` is refused; the class stays importable only for that refusal) | the Koszul law of two values | yes: Koszul signs |
 | Is $\omega$ closed? | `reg.has(omega, Closed)` | declaration query (returns `True` after the declaration above) | |
 | The declaration itself | `reg.get(omega, Closed)` | the property object, with provenance `AXIOM` | |
 

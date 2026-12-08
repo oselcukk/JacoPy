@@ -114,6 +114,16 @@ steps record it, and registering another same-named algebroid's calculus rule in
 `section_map("Phi", source, target)` takes **bundles** (`A.bundle`, `jacopy.TM`), not
 algebroids.
 
+**Sign of the Predator.** The `Predator` node is
+$P^E_\Phi(u,v)=\Phi[u,v]_E-[\Phi u,\Phi v]_{\text{Lie}}$, so
+`anchor_predator(A, a1, a2)` applied to $f$ equals $\rho([u,v])f-[\rho u,\rho v]f$
+(this closes on an algebroid with no axioms; the opposite sign stays `RESIDUAL`). The
+defect formulas in `jacopy.central.algebroid.defect_formulas` follow the opposite
+convention, $\mathcal P_\rho(u,v)=[\rho u,\rho v]_{\text{Lie}}-\rho([u,v])=-P^E_\rho(u,v)$,
+which the module's own comment gives as the convention of its source (according to the
+source's definition as recorded there). When you compare a formula from that source with
+the library's node, change the sign of $P^E_\rho$.
+
 ## Locality
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
