@@ -141,6 +141,7 @@ def test_a_plain_text_structure_source_is_refused():
     S = MyStructure(source="Doe, 2026")
     with pytest.raises(TypeError, match="register_reference"):
         require_provider(S)
-    engine = ExpansionEngine([AtoB(owner=S)])                # built by hand: refused at the step
-    with pytest.raises(TypeError, match="register_reference"):
-        engine.expand(A)
+    # built by hand (no declaration): the plain text is not a citation, so the step
+    # ignores it and shows no source (side lane fix round 1, B1)
+    out, steps = ExpansionEngine([AtoB(owner=S)]).expand(A)
+    assert out == B and [s.source for s in steps] == [None]
