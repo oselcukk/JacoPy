@@ -347,6 +347,7 @@ class _DirectedAtom(_SlotAtom):
 
 class BIota(_DirectedAtom):
     """``ι_U z ∈ 𝔛(R)`` — the quintet's interior."""
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, U: Expr, z: Expr, *, base=None) -> None:
         super().__init__(
@@ -381,6 +382,7 @@ class BIota(_DirectedAtom):
 
 class BD(_SlotAtom):
     """``d r ∈ 𝔛(Z)`` — the quintet's first-order differential."""
+    linear_edges = ((0, "any"),)
 
     def __init__(self, r: Expr) -> None:
         super().__init__(f"d({r._repr_inner()})", r)
@@ -405,6 +407,7 @@ class BD(_SlotAtom):
 class BSymbol(_SlotAtom):
     """``l_{df} r ∈ 𝔛(Z)`` — the symbol leg of ``d`` (recorded with
     the generating scalar ``f``); C∞-bilinear."""
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, f: Expr, r: Expr) -> None:
         super().__init__(
@@ -435,6 +438,7 @@ class BSymbol(_SlotAtom):
 class BLieR(_DirectedAtom):
     """``ℒ^R_U r ∈ 𝔛(R)`` — ℝ-bilinear ONLY (no C∞ laws; that is
     the point of the abstract layer)."""
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, U: Expr, r: Expr, *, base=None) -> None:
         super().__init__(
@@ -467,6 +471,7 @@ class BLieR(_DirectedAtom):
 
 class BLieZ(_DirectedAtom):
     """``ℒ^Z_V z ∈ 𝔛(Z)`` — first-order, laws (1)-(2) of Def 9.1."""
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, V: Expr, z: Expr, *, base=None) -> None:
         super().__init__(
