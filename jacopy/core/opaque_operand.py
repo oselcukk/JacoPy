@@ -194,7 +194,7 @@ def holds_placeholder(root) -> bool:
             if is_binder(n) and is_library_class(type(n)):
                 stack.append(n.dummy)  # a binder's key is its body's canonical image: its dummy is read here
         except Exception as exc:  # noqa: BLE001 - an unreadable node: default-deny
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise

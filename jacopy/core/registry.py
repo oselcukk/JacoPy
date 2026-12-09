@@ -186,7 +186,7 @@ def _predicate_matches(pred, prop, expr, *, note: bool = False) -> bool:
     try:
         return bool(pred(expr))
     except Exception as exc:  # noqa: BLE001 - a CALLER's predicate that fails on a node does not match it
-        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
         if str(getattr(pred, "__module__", "") or "").startswith("jacopy.") or caller_interrupt(exc):
             raise
@@ -1098,7 +1098,7 @@ class PropertyRegistry:
         try:
             return not edges(expr)
         except Exception as exc:  # noqa: BLE001 - edges that cannot be read: no leaf
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
@@ -1166,7 +1166,7 @@ class PropertyRegistry:
         try:
             symbolic = declared.as_int() is None
         except Exception as exc:  # noqa: BLE001 - an unreadable degree is no concrete one
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
@@ -1185,7 +1185,7 @@ class PropertyRegistry:
             gap = declared - own
             fixed, parity = gap.as_int(), gap.parity()
         except Exception as exc:  # noqa: BLE001 - a gap that cannot be read is no agreement
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
@@ -1213,7 +1213,7 @@ class PropertyRegistry:
         try:
             why = degree_declaration_conflict(self, expr=expr, cls=cls)
         except Exception as exc:  # noqa: BLE001 - only a CALLER's code that raised while read (re-raised otherwise)
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
             from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433 - THE caller-code boundary
 
             if not raised_in_callers_code(exc) or caller_interrupt(exc):
@@ -1836,7 +1836,7 @@ class PropertyRegistry:
             try:
                 pred(expr)
             except Exception as exc:  # noqa: BLE001 - the caller's predicate failing on this node is the report
-                from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+                from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
                 if caller_interrupt(exc):
                     raise

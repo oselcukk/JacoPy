@@ -30,6 +30,7 @@ tests/test_oracle_independence.py).
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of
 
@@ -233,13 +234,13 @@ def on_closed(lhs, rhs, *, registry=None, source: str = "", engine=None, owners=
                 source=source, nodeid=_context["nodeid"],
             )
         except Exception as exc:  # noqa: BLE001
-            if m == "strict" or isinstance(exc, TimeoutError):
-                raise  # an oracle bug must be loud in strict mode; the caller's time limit passes
+            if m == "strict" or caller_interrupt(exc):
+                raise  # an oracle bug must be loud in strict mode; the caller's interrupt passes
             try:
                 lt, rt = lhs._repr_inner(), rhs._repr_inner()
             except Exception as inner:  # noqa: BLE001
-                if isinstance(inner, TimeoutError):
-                    raise  # the caller's time limit passes (no engine import in the oracle)
+                if caller_interrupt(inner):
+                    raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
                 lt = rt = "?"
             report = OracleReport(UNSUPPORTED, lhs=lt, rhs=rt, unsupported_type=f"oracle-error:{type(exc).__name__}",
                                   unsupported_path=(), detail=str(exc)[:300], source=source, nodeid=_context["nodeid"])

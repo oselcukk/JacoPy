@@ -154,7 +154,7 @@ def _slot_class(x: Expr) -> Optional[str]:
     try:
         k = kind_of(x)
     except Exception as exc:  # noqa: BLE001 - THE engine boundary: only a caller's code is absorbed
-        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
         from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433
 
         if raised_in_callers_code(exc) and not caller_interrupt(exc):
