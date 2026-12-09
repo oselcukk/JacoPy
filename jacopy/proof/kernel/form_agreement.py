@@ -35,6 +35,7 @@ from __future__ import annotations
 from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Integer
+from jacopy.core.interrupt import caller_interrupt
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint
@@ -292,6 +293,8 @@ def with_form_agreement(result, goal, engine, registry, max_steps, generality, o
     except (RecursionError, JacoPyError):
         return result  # a documented refusal / budget, a goal too deep: the proposal changes nothing
     except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433
 
         if not raised_in_callers_code(exc):

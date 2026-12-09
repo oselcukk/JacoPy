@@ -51,6 +51,7 @@ from contextlib import contextmanager
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Rational
+from jacopy.core.interrupt import caller_interrupt
 from jacopy.core.opaque_operand import OpaqueOperand, abstraction_open, abstraction_scope
 
 __all__ = ["ABSTRACTION_BUDGET", "ABSTRACTED_KINDS", "Abstraction", "abstract_site", "abstraction_open",
@@ -210,7 +211,9 @@ def abstract_site(expr: Expr, registry, *, bound=()) -> Optional[Abstraction]:
         try:
             try:
                 site, table = _abstract(expr, registry, tuple(bound))
-            except Exception:  # noqa: BLE001 - a refusal, a budget, a caller's accessor that fails: inert
+            except Exception as exc:  # noqa: BLE001 - a refusal, a budget, a caller's accessor that fails: inert
+                if caller_interrupt(exc):
+                    raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
                 return None
             if not table or not library_rewrite_allowed(site, deep=True):
                 return None
@@ -330,7 +333,9 @@ def restore(after, abstraction: Abstraction):
         if _identity_holds_placeholder(out):
             return None
         return out
-    except Exception:  # noqa: BLE001 - a result the library cannot map back is no firing
+    except Exception as exc:  # noqa: BLE001 - a result the library cannot map back is no firing
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         return None
 
 
@@ -361,7 +366,9 @@ def leaks_into_step(x) -> bool:
         return _identity_holds_placeholder(x)
     try:
         return type(x) is OpaqueOperand or any(type(e) is OpaqueOperand for e in edges(x))
-    except Exception:  # noqa: BLE001 - a caller's accessor that fails: no placeholder is read there
+    except Exception as exc:  # noqa: BLE001 - a caller's accessor that fails: no placeholder is read there
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         return False
 
 
@@ -373,7 +380,9 @@ def holds_placeholder(x) -> bool:
     try:
         roots = [x] if isinstance(x, Expr) else [v for v in iter_payload(x, strict=False) if isinstance(v, Expr)]
         return any(_identity_holds_placeholder(r) for r in roots)
-    except Exception:  # noqa: BLE001 - an unreadable value is treated as holding one (no firing)
+    except Exception as exc:  # noqa: BLE001 - an unreadable value is treated as holding one (no firing)
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         return True
 
 

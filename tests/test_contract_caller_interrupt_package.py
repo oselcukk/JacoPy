@@ -37,23 +37,11 @@ ROOT = pathlib.Path(jacopy.__file__).parent
 #: what a guarded handler calls: the interrupt test itself, or a kernel boundary helper that re-raises it
 GUARDS = frozenset({"caller_interrupt", "_rule_raised", "engine_failure"})
 
-_NEXT_ROUND = "a file another branch changes in this round: listed, changed in the next round (K-SAG F26 package " \
-              "follow-up round, step 0)"
-
-#: (file, enclosing function) -> (number of unguarded broad handlers there, reason)
-ALLOWED = {
-    ("proof/operand_abstraction.py", "abstract_site"): (1, _NEXT_ROUND),
-    ("proof/operand_abstraction.py", "holds_placeholder"): (1, _NEXT_ROUND),
-    ("proof/operand_abstraction.py", "leaks_into_step"): (1, _NEXT_ROUND),
-    ("proof/operand_abstraction.py", "restore"): (1, _NEXT_ROUND),
-    ("proof/kernel/extensionality.py", "linear_flags"): (1, _NEXT_ROUND),
-    ("proof/kernel/extensionality.py", "generic_pairing_factor_cancel_conditions"): (2, _NEXT_ROUND),
-    ("proof/kernel/form_agreement.py", "with_form_agreement"): (1, _NEXT_ROUND),
-    ("proof/kernel/power_domain.py", "_free_label_sites"): (1, _NEXT_ROUND),
-    ("proof/kernel/power_domain.py", "non_natural_powers"): (1, _NEXT_ROUND),
-    ("proof/kernel/power_domain.py", "plain_base"): (1, _NEXT_ROUND),
-    ("proof/kernel/power_domain.py", "scoped_powers"): (1, _NEXT_ROUND),
-}
+#: (file, enclosing function) -> (number of unguarded broad handlers there, reason). Empty: the twelve handlers
+#: listed in the first round (operand_abstraction.py 4, kernel/extensionality.py 3, kernel/form_agreement.py 1,
+#: kernel/power_domain.py 4) let the interrupt through since K-SAG F26 package follow-up round 2, item 2
+#: (behaviour: tests/test_contract_caller_interrupt_kernel.py)
+ALLOWED: dict = {}
 
 BROAD = frozenset({"Exception", "BaseException"})
 
