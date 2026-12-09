@@ -2219,10 +2219,16 @@ def _caller_code_boundary(fn):
     return wrapper
 
 
-def _typing_run(fn):
+def _typing_run(fn=None, *, fresh: bool = False):
     """The entry runs as ONE typing run (:class:`~jacopy.central.objects.kind.typing_run`, K-SAG F26-T
-    T0.2): a node keeps its typing for this run only."""
+    T0.2): a node keeps its typing for this run only. ``fresh=True`` (:func:`certify`): always a run of its
+    own, also inside another entry's run — THE kernel re-walks a chain independently and reads no typing
+    the producer's search left (the enclosing run is resumed afterwards; K-SAG F26 speed phase 2,
+    correction 1)."""
     import functools
+
+    if fn is None:
+        return functools.partial(_typing_run, fresh=fresh)
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
@@ -2232,7 +2238,7 @@ def _typing_run(fn):
         # the step definedness of one entry ask one engine once per base
         token = _ENGINE_ZERO_RUN.set({}) if _ENGINE_ZERO_RUN.get() is None else None
         try:
-            with typing_run():
+            with typing_run(fresh=fresh):
                 return fn(*args, **kwargs)
         finally:
             if token is not None:
@@ -2241,7 +2247,7 @@ def _typing_run(fn):
     return wrapper
 
 
-@_typing_run
+@_typing_run(fresh=True)
 @_caller_code_boundary
 def certify(
     goal: Goal,

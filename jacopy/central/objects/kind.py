@@ -1293,16 +1293,31 @@ class typing_run:  # noqa: N801 - used as a context manager
     ``certify``). A node keeps its typing for the run that computed it only —
     a later run (another proof, after any change to the library's code a test
     makes between two proofs) types afresh; outside a run nothing is kept. A
-    run inside a run is the same run."""
+    run inside a run is the same run (a ``prove`` a strategy calls inside
+    another ``prove`` shares its typings), except a ``fresh`` one:
+    ``certify`` re-walks a chain independently, so it types in a run of its
+    own, with no call's memo open, even inside a ``prove`` — it never reads
+    a typing the producer's search left; the enclosing run and memo are
+    resumed afterwards (K-SAG F26 speed phase 2, correction 1)."""
+
+    def __init__(self, *, fresh: bool = False) -> None:
+        self._fresh = fresh
 
     def __enter__(self):
         self._outer = getattr(_RUN_STATE, "token", None)
-        if self._outer is None:
+        self._memo = _active_memo()
+        if self._fresh:
+            _RUN_STATE.token = _RunToken()
+            _MEMO_STATE.active = None
+        elif self._outer is None:
             _RUN_STATE.token = _RunToken()
         return self
 
     def __exit__(self, *exc) -> None:
-        if self._outer is None:
+        if self._fresh:
+            _RUN_STATE.token = self._outer
+            _MEMO_STATE.active = self._memo
+        elif self._outer is None:
             _RUN_STATE.token = None
 
 
@@ -1327,6 +1342,28 @@ def _typing_mode() -> frozenset:
     return _REAL_BRANCHES[0]()
 
 
+#: :data:`jacopy.proof.result._IN_ZERO_JUDGMENT`, bound on first use (the judgment sits above the typing)
+_ZERO_JUDGMENT = []
+
+
+def _in_zero_judgment() -> bool:
+    """Is THE library zero judgment's own normalization open (:data:`jacopy.proof.result._IN_ZERO_JUDGMENT`)?
+    There a power's definedness does not read the library's normal form, so a power types differently
+    (``((2^(1/2))^2 - 2)^(-1)``: a mismatch outside, unknown inside; K-SAG F26 speed phase 2, correction 1).
+    While it is open no memory that outlives one call is read or written (the node cache, the context
+    cache, the run's shared table), and a call's memo is that of the judgment only (:class:`kind_cache`)."""
+    if not _ZERO_JUDGMENT:
+        from jacopy.proof.result import _IN_ZERO_JUDGMENT  # noqa: WPS433
+
+        _ZERO_JUDGMENT.append(_IN_ZERO_JUDGMENT)
+    return _ZERO_JUDGMENT[0].get()
+
+
+def _memo_mode():
+    """The mode a call's memo is kept for: the typing mode and whether THE zero judgment is open."""
+    return _typing_mode(), _in_zero_judgment()
+
+
 def _pure_meta(node):
     """The PERF-2 mark of ``node`` (a pure library tree), or ``None``."""
     from jacopy.core.expr import NodeMeta  # noqa: WPS433
@@ -1340,8 +1377,8 @@ def _pure_meta(node):
 
 def _node_cache_get(node, registry, version):
     token = _run_token()
-    if registry is None or token is None:
-        return None  # registry-free (a calculus hook reads the proof context) or outside a run: not kept
+    if registry is None or token is None or _in_zero_judgment():
+        return None  # registry-free (a calculus hook reads the proof context), outside a run, in THE zero judgment
     meta = _pure_meta(node)
     if meta is None or not meta.kinds:
         return None
@@ -1415,7 +1452,7 @@ def _context_cache_get(node, ck):
     from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
 
     token = _run_token()
-    if token is None or ck is None or abstraction_open():
+    if token is None or ck is None or abstraction_open() or _in_zero_judgment():
         return None
     meta = _plain_meta(node)
     if meta is None or not meta.kinds:
@@ -1436,7 +1473,7 @@ def _context_cache_put(node, ck, value, reads) -> None:
     from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
 
     token = _run_token()
-    if token is None or ck is None or abstraction_open():
+    if token is None or ck is None or abstraction_open() or _in_zero_judgment():
         return
     slot = _context_slot(ck)
     meta = None if slot is None else _plain_meta(node)
@@ -1455,13 +1492,17 @@ def _context_cache_put(node, ck, value, reads) -> None:
 # The run's shared typing table (K-SAG F26 speed phase 2, item B). A matching pass
 # (``ExpansionEngine._firings``) opens its own memo; the passes of one proof ask the
 # same atoms again and again. A ``kind_cache(registry, run=True)`` block reads and
-# writes a table of the TYPING RUN (one proof entry; nothing between two proofs),
-# keyed by :func:`_run_key` (the registry, held weakly, its version, the typing mode:
-# every declaration, mode change or other registry reads another table). Only a
-# library node whose whole payload is library-plain is kept (:func:`_shared_node`),
-# with library reads only (:func:`_keepable_reads`); never while an abstraction is
-# open (a placeholder tree; the abstraction keeps its own memo); an error is never
-# kept. A hit replays the recorded reads, as a memo hit does.
+# writes a table of the TYPING RUN (the outermost proof entry: nothing between two
+# proofs run one after the other; a ``prove`` nested in another, a strategy's or the
+# proving engine's zero query, shares the enclosing run's table; ``certify`` never
+# does, it opens a run of its own: :class:`typing_run`), keyed by :func:`_run_key`
+# (the registry, held weakly, its version, the typing mode: every declaration, mode
+# change or other registry reads another table). Only a library node whose whole
+# payload is library-plain is kept (:func:`_shared_node`), with library reads only
+# (:func:`_keepable_reads`); never while an abstraction is open (a placeholder tree;
+# the abstraction keeps its own memo) nor while THE library zero judgment is
+# (:func:`_in_zero_judgment`); an error is never kept. A hit replays the recorded
+# reads, as a memo hit does.
 
 #: the most entries one shared table keeps (cleared when it grows large)
 _RUN_TABLE_MAX = 200_000
@@ -1479,12 +1520,13 @@ def _run_key(registry, version):
 
 def _run_table(registry, version):
     """``[table, plain atoms]`` of this run for ``registry`` at ``version`` in this mode, or ``None`` (outside
-    a run, no registry, a caller's registry class, an abstraction open)."""
+    a run, no registry, a caller's registry class, an abstraction open, THE zero judgment open)."""
     from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
     from jacopy.core.trust import is_library_class  # noqa: WPS433
 
     token = _run_token()
-    if token is None or registry is None or abstraction_open() or not is_library_class(type(registry)):
+    if token is None or registry is None or abstraction_open() or not is_library_class(type(registry)) \
+            or _in_zero_judgment():
         return None
     key = _run_key(registry, version)
     tables = token.tables
@@ -1556,7 +1598,7 @@ def _unique_slice(log: list, start: int) -> tuple:
 
 def _node_cache_put(node, registry, version, value, reads) -> None:
     token = _run_token()
-    if registry is None or token is None:
+    if registry is None or token is None or _in_zero_judgment():
         return
     meta = _pure_meta(node)
     if meta is None or not _keepable_reads(reads):
@@ -1612,14 +1654,16 @@ class kind_cache:  # noqa: N801 - used as a context manager
             self._thread = self._ident()
             self._reads = {}
             self._open = []
-            self._mode = _typing_mode()
+            self._mode = _memo_mode()
             self._shared = False  # reads and writes the run's shared table (``kind_cache(run=True)``, item B)
 
         def _current(self) -> bool:
             if self._ident() != self._thread:
                 return False
             reg = self._registry
-            mode = _typing_mode()  # the typing mode is part of the key (K-SAG F26-T T0 gate r2, ruling 5)
+            # the typing mode is part of the key (K-SAG F26-T T0 gate r2, ruling 5), and so is THE zero judgment
+            # being open (a power types differently there: speed phase 2, correction 1)
+            mode = _memo_mode()
             if (reg is not None and reg.version != self._version) or mode != self._mode:
                 dict.clear(self)
                 self._reads.clear()
