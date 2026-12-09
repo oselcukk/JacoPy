@@ -11,6 +11,31 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6 and F26 since `bbd67e6`: collected from the entries below)
+
+- **`tilde_calculus.FISharpPairingSwapDefinition` is removed.** The FI pairing swap is a derived record
+  (`tilde_calculus.fi_pairing_swap`, `pairing_swap_record`). See "Changed (K-SAG F26 MEK-instance)".
+- **`tilde_calculus.instance_candidate` lost its `chain` and `owner` parameters.** The signature is now
+  `instance_candidate(engine, registry, label, seed, zeros, *, extra=(), source=None, seen=None)`: the fifth
+  positional argument is the derived zero records where it was the chain. See "Changed (K-SAG F26
+  MEK-instance)".
+- **New status `ERROR`.** `STATUSES` has six values: an exception raised in the library's own code is `ERROR`
+  where it was a 0-step `RESIDUAL`; code that enumerates or counts the five old statuses sees the new one. See
+  "Fixed (K-SAG Phase 2.6, core round)", "New status `ERROR`".
+- **The library's strategy boundary raises `ProofFailure("ERROR: …")`** for the library's own exception, where it
+  raised `ProofFailure("RESIDUAL: the engine raised …")`; code that reads the message's status (`show_equal`, a
+  direct `strategy.prove` call) sees `ERROR`. See "Fixed (K-SAG Phase 2.6, package follow-up round)" and
+  "Fixed (K-SAG Phase 2.6, package follow-up round 2)".
+- **Verdicts changed.** The builders listed under "Changed (K-SAG F26 MEK-instance)" are `CLOSED` where they were
+  `UNVERIFIED` (their `unverified=` declarations are removed; for example `prove_poisson_jacobi`). The engineless
+  `prove` closes linear zeros it left `RESIDUAL` (the K5-c inventory: 106 of 114 rows where 33 closed; no row
+  closed before is lost). See "Changed (K-SAG F26, item K5-c)" and "Changed (K-SAG Phase 2.6, package follow-up
+  round 2: two linear-edge declarations)".
+- **A `Closed` declaration is read.** The de Rham `d(omega)` of a form of `TM` declared `Closed` reduces to `0`
+  in every root engine and in the engineless `prove`, with the declaration in `requires`; a proof that stayed open
+  on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
+  Phase 2.6, Closed round)".
+
 ### Changed (K-SAG Phase 2.6, Closed round)
 
 - **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no
