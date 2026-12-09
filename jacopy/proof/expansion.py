@@ -1766,16 +1766,23 @@ class ExpansionEngine:
         out, step, _scope = self.expand_site(expr)
         return out, step
 
-    def expand_site(self, expr: Expr):
+    def expand_site(self, expr: Expr, *, _memo=None):
         """:meth:`expand_once`, with the scope of the site the rule fired at:
         ``(rewritten expression, step, scope)``. The step is the LOCAL one
         (``site → rewritten site``) with the requirements it was established
         under; the scope (:class:`~jacopy.core.index.Scope`: the binders
         enclosing the site) is what a caller that restates the step of the
         whole expression needs to know which of them those binders meet
-        (:func:`jacopy.proof.result._whole_step`)."""
+        (:func:`jacopy.proof.result._whole_step`).
+
+        ``_memo`` — the pass memo of the expansion pass this call belongs to
+        (:func:`jacopy.proof.empty_memo.open_memo`, K-SAG F26 I3): a site it
+        knows as a pure refusal under the same key and stamp is not asked
+        again. ``None`` (default): every site is asked."""
         from jacopy.core.index import scope_under
 
+        if _memo is not None:
+            return self._expand_site_memo(expr, _memo)
         with self._context():
             for site, rebuild, binders in iter_sites(expr, binders=True):
                 # the site's scope: what a rule asks of a label bound outside its site, and what a firing
@@ -1786,8 +1793,40 @@ class ExpansionEngine:
                     return rebuild(step.after), step, scope
         return expr, None, scope_under(())
 
-    def _fire_and_build(self, expr: Expr, candidates=None, scope=None) -> Optional[ProofStep]:
-        fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
+    def _expand_site_memo(self, expr: Expr, memo):
+        """:meth:`expand_site` with the pass memo: the same walk and the same
+        calls; a site the memo answers is skipped (it was a pure refusal
+        under the same key and stamp). The stamp is read at the start and
+        after every query the memo did not answer (the memo empties itself
+        when it moved)."""
+        from jacopy.core.index import scope_under
+
+        with self._context():
+            memo.refresh()
+            for site, rebuild, binders in iter_sites(expr, binders=True):
+                scope = scope_under(binders)
+                key = memo.key(site, scope)
+                if memo.skips(key):
+                    continue
+                obs = memo.observation(key)
+                try:
+                    if binders:
+                        step = self._fire_and_build(site, scope=scope, _observe=obs)
+                    else:
+                        step = self._fire_and_build(site, _observe=obs)
+                except BaseException as exc:
+                    memo.failed(site, scope, key, exc)
+                    raise
+                memo.after(site, scope, key, obs, step)
+                if step is not None:
+                    return rebuild(step.after), step, scope
+        return expr, None, scope_under(())
+
+    def _fire_and_build(self, expr: Expr, candidates=None, scope=None, _observe=None) -> Optional[ProofStep]:
+        if _observe is not None:
+            fired = self._fire(expr, candidates, scope=scope, _observe=_observe)
+        else:
+            fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
         if fired is None:
             return None
         d, after, facts, label = fired
@@ -1832,9 +1871,14 @@ class ExpansionEngine:
         later.)"""
         steps: List[ProofStep] = []
         current = expr
+        # the pass memo of this loop (K-SAG F26 I3; off unless enabled, never for an engine subclass)
+        memo = _empty_memo_open(self)
         with self._context():
             for _ in range(max_steps):
-                nxt, step = self.expand_once(current)
+                if memo is not None:
+                    nxt, step, _scope = self.expand_site(current, _memo=memo)
+                else:
+                    nxt, step = self.expand_once(current)
                 if step is None:
                     return current, steps
                 steps.append(step)
