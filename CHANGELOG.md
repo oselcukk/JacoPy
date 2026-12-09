@@ -36,6 +36,24 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 speed phase 1: the read log is not copied over and over)
+
+- **The read log holds each entry once per slice.** A `kind_of` computation kept every read its slice of the log
+  held, and each nested memo hit had replayed its whole record into that slice, so the records grew with the
+  nesting: in one entry gate of a Nambu `prove` the gate's log held 2,217,606 entries of 6 objects. The typing
+  memo now keeps its slice with each entry object once (first-seen order; keyed by `id`, no `__eq__` /
+  `__hash__` asked) and leaves the live slice the same; a closing `track_reads` / `begin_reads` log hands its
+  entries to the enclosing log with each object once within the handed block (the closed log itself is left as
+  it was). The same gate log now holds 206 entries. The key is per slice: an entry an earlier candidate rule or
+  an earlier sibling typing read is kept again in a later slice, so every step records the reads it rests on
+  (`tests/test_contract_read_log_slices.py`). No chain, `requires` or verdict changes. A caller that counted the
+  entries of a `track_reads` log sees fewer duplicates of the same entry object; the set of entries and their
+  first-seen order are unchanged.
+- **The gate steps convert only what they pass on.** `gate_declarations_step` and the step-definedness step
+  turned every entry of their log into a fact and then kept only the caller's and the structures'
+  declarations; a library registry read is no longer converted when its conversion runs no caller code. A read
+  of a caller's node (or with a caller's value in its payload) is converted as before.
+
 ### Changed (K-SAG Phase 2.6, Closed round)
 
 - **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no
