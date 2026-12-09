@@ -88,7 +88,7 @@ def show_equal(
     from jacopy.proof.result import Goal, certify
 
     from jacopy.proof.expansion import rule_incidents
-    from jacopy.proof.result import incidents_text
+    from jacopy.proof.result import engine_failure, incidents_text, with_incidents
 
     from jacopy.central.objects.kind import typing_run
     from jacopy.proof.strategies import check_strategy
@@ -106,12 +106,17 @@ def show_equal(
             inner = strategy_cause(exc)
             if caller_interrupt(inner):
                 raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
+            # a library rule that raised makes prove's verdict ERROR (with_incidents): the same verdict and reason
+            # here (K-SAG F26 package follow-up round 2, item 5)
+            failed = with_incidents(engine_failure(Goal(lhs, rhs), exc), incidents)
+            if failed.status == "ERROR":
+                raise ProofFailure(f"ERROR: {failed.reason}", report=exc.report, residual=exc.residual) from exc
             text = incidents_text(incidents)
             if text:
                 raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc
             raise
-        result = certify(Goal(lhs, rhs), chain, registry=registry, engine=engine, oracle=oracle,
-                         oracle_kw={"source": f"show_equal:{type(strat).__name__}"})
+        result = with_incidents(certify(Goal(lhs, rhs), chain, registry=registry, engine=engine, oracle=oracle,
+                                        oracle_kw={"source": f"show_equal:{type(strat).__name__}"}), incidents)
     if not result.closed:
         raise ProofFailure(f"{result.status}: {result.reason or 'the chain does not close the goal'}",
                            residual=result.residual)
