@@ -1278,7 +1278,10 @@ _NODE_CACHE_LIMIT = 4
 class _RunToken:
     """The identity of one TYPING RUN (:func:`typing_run`: one proof entry's run)."""
 
-    __slots__ = ("__weakref__",)
+    __slots__ = ("__weakref__", "tables")
+
+    def __init__(self) -> None:
+        self.tables = None  # the run's shared typing tables (:func:`_run_table`), made on first use
 
 
 #: this thread's typing run in progress: ``.token`` is a :class:`_RunToken` or absent
@@ -1351,6 +1354,170 @@ def _node_cache_get(node, registry, version):
     return value, reads
 
 
+def _context_key():
+    """The context a REGISTRY-FREE typing reads (K-SAG F26 speed phase 2, item A): ``(weak reference to
+    the proof context's registry or None, its version, the typing mode)``, or ``None`` when no answer may
+    be kept (a caller's registry class: its code would answer). A calculus hook reads the context's
+    registry (:func:`_in_registry`), so an answer holds only in the same registry at the same version."""
+    import weakref
+
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if reg is None:
+        return (None, None, _typing_mode())
+    if not is_library_class(type(reg)):
+        return None
+    try:
+        return (weakref.ref(reg), reg.version, _typing_mode())
+    except (TypeError, AttributeError):
+        return None
+
+
+def _context_slot(ck):
+    """The node cache's key of the registry-free context ``ck`` (never equal to a registry's key,
+    :func:`_cache_key`), or ``None`` when its registry is gone."""
+    ref = ck[0]
+    if ref is None:
+        return ("context", None, ck[1], ck[2])
+    reg = ref()
+    return None if reg is None else ("context", id(reg), ck[1], ck[2])
+
+
+def _same_context(kept, now) -> bool:
+    """Are the registry-free contexts ``kept`` and ``now`` one (the same registry object, version, mode)?"""
+    if kept is None or now is None or kept[1:] != now[1:]:
+        return False
+    if kept[0] is None or now[0] is None:
+        return kept[0] is None and now[0] is None
+    reg = kept[0]()
+    return reg is not None and reg is now[0]()
+
+
+def _plain_meta(node):
+    """The PERF-2 mark of ``node`` when its whole payload is library-plain too
+    (:func:`jacopy.core.trust.hash_keepable`, recorded by its hash: no caller's calculus, hook or
+    callable anywhere in the tree, whose code a typing would run), else ``None``."""
+    meta = _pure_meta(node)
+    if meta is None:
+        return None
+    if meta.hash is None:
+        hash(node)  # a pure tree's hash is the library's code; it records whether the key is plain
+    return meta if type(meta.hash) is int else None
+
+
+def _context_cache_get(node, ck):
+    """:func:`_node_cache_get` for a REGISTRY-FREE typing in the context ``ck`` (:func:`_context_key`):
+    only in a typing run, never while an abstraction is open (a placeholder tree), only for a pure tree
+    whose payload is library-plain (:func:`_plain_meta`)."""
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    token = _run_token()
+    if token is None or ck is None or abstraction_open():
+        return None
+    meta = _plain_meta(node)
+    if meta is None or not meta.kinds:
+        return None
+    slot = _context_slot(ck)
+    entry = None if slot is None else meta.kinds.get(slot)
+    if entry is None:
+        return None
+    kept, run, value, reads = entry
+    if run() is not token or not _same_context(kept, ck):
+        return None  # another registry that reused the id, or another run: never its answer
+    return value, reads
+
+
+def _context_cache_put(node, ck, value, reads) -> None:
+    """:func:`_node_cache_put` for a REGISTRY-FREE typing in the context ``ck`` (the same conditions as
+    :func:`_context_cache_get`; the reads library objects only)."""
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    token = _run_token()
+    if token is None or ck is None or abstraction_open():
+        return
+    slot = _context_slot(ck)
+    meta = None if slot is None else _plain_meta(node)
+    if meta is None or not _keepable_reads(reads):
+        return
+    import weakref
+
+    kinds = meta.kinds
+    if kinds is None:
+        kinds = meta.kinds = {}
+    elif len(kinds) >= _NODE_CACHE_LIMIT:
+        kinds.pop(next(iter(kinds)))
+    kinds[slot] = (ck, weakref.ref(token), value, reads)
+
+
+# The run's shared typing table (K-SAG F26 speed phase 2, item B). A matching pass
+# (``ExpansionEngine._firings``) opens its own memo; the passes of one proof ask the
+# same atoms again and again. A ``kind_cache(registry, run=True)`` block reads and
+# writes a table of the TYPING RUN (one proof entry; nothing between two proofs),
+# keyed by :func:`_run_key` (the registry, held weakly, its version, the typing mode:
+# every declaration, mode change or other registry reads another table). Only a
+# library node whose whole payload is library-plain is kept (:func:`_shared_node`),
+# with library reads only (:func:`_keepable_reads`); never while an abstraction is
+# open (a placeholder tree; the abstraction keeps its own memo); an error is never
+# kept. A hit replays the recorded reads, as a memo hit does.
+
+#: the most entries one shared table keeps (cleared when it grows large)
+_RUN_TABLE_MAX = 200_000
+#: the most tables one run keeps (one per registry / version / mode in use; the oldest dropped)
+_RUN_TABLES = 4
+
+
+def _run_key(registry, version):
+    """The key of the run's shared typing table: ``(weak reference to the registry, its version, the
+    typing mode)``."""
+    import weakref
+
+    return (weakref.ref(registry), version, _typing_mode())
+
+
+def _run_table(registry, version):
+    """``[table, plain atoms]`` of this run for ``registry`` at ``version`` in this mode, or ``None`` (outside
+    a run, no registry, a caller's registry class, an abstraction open)."""
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    token = _run_token()
+    if token is None or registry is None or abstraction_open() or not is_library_class(type(registry)):
+        return None
+    key = _run_key(registry, version)
+    tables = token.tables
+    if tables is None:
+        tables = token.tables = []
+    for kept, entry in tables:
+        if _same_context(kept, key):
+            return entry
+    if len(tables) >= _RUN_TABLES:
+        tables.pop(0)
+    entry = [{}, {}]
+    tables.append((key, entry))
+    return entry
+
+
+def _shared_node(node, entry) -> bool:
+    """May the run's shared table keep or answer ``node``? A plain library atom class's node (no slots)
+    or a pure library tree (:func:`jacopy.core.trust.pure_library_tree`), whose whole payload is
+    library-plain (:func:`jacopy.core.trust.hash_keepable`: no caller's calculus, hook or callable). The
+    answer for an atom is remembered in the table (``entry[1]``, by object: the atom is immutable)."""
+    from jacopy.core import trust  # noqa: WPS433
+
+    t = type(node)
+    if trust._HONEST_PLAIN_LEAF.get(id(t)) is t:
+        hit = entry[1].get(id(node))
+        if hit is not None and hit[0] is node:
+            return hit[1]
+        ok = trust.hash_keepable(node, node._key())
+        entry[1][id(node)] = (node, ok)  # the node held: its id is not reused while the table lives
+        return ok
+    return _plain_meta(node) is not None
+
+
 def _keepable_reads(reads) -> bool:
     """Do the reads hold library objects only (no caller node, property or statement: PERF D3)?"""
     from jacopy.core.registry import RAW_READ  # noqa: WPS433
@@ -1365,6 +1532,26 @@ def _keepable_reads(reads) -> bool:
         if prop is not None and not is_library_class(type(prop)):
             return False
     return True
+
+
+def _unique_slice(log: list, start: int) -> tuple:
+    """THE reads one typing computation rests on: its own slice ``log[start:]``
+    with each entry object once, first-seen order
+    (:func:`~jacopy.core.registry.unique_reads`; K-SAG F26 speed phase 1,
+    item 2). The live slice is rewritten to the same sequence, so a memo hit
+    replays exactly what the computation left in the log. Never keyed
+    against the entries before ``start``: an earlier slice (a sibling's
+    computation, an earlier candidate rule) reading the same answer does not
+    take it out of this one. Every slice still open on ``log`` starts at or
+    before ``start`` (the computations inside this one are closed), so it
+    keeps each entry it held."""
+    from jacopy.core.registry import unique_reads  # noqa: WPS433
+
+    part = log[start:]
+    reads = unique_reads(part)
+    if len(reads) != len(part):
+        log[start:] = reads
+    return tuple(reads)
 
 
 def _node_cache_put(node, registry, version, value, reads) -> None:
@@ -1403,7 +1590,12 @@ class kind_cache:  # noqa: N801 - used as a context manager
       that computed it (one rule's ``matches`` never borrows another's
       reads);
     * it is confined to the thread that opened it (another thread
-      computes afresh and stores nothing)."""
+      computes afresh and stores nothing).
+
+    ``run=True`` (a matching pass, K-SAG F26 speed phase 2, item B): a new
+    memo also reads and writes the typing run's shared table
+    (:func:`_run_table`) for a plain library node (:func:`_shared_node`),
+    so a later pass of the same proof does not type it again."""
 
     class _Memo(dict):
         import threading as _threading
@@ -1411,7 +1603,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
         from jacopy.core.registry import _READS as _READS  # noqa: WPS433 - the registry's own read log
 
         _ident = staticmethod(_threading.get_ident)
-        __slots__ = ("_registry", "_version", "_thread", "_reads", "_open", "_mode")
+        __slots__ = ("_registry", "_version", "_thread", "_reads", "_open", "_mode", "_shared")
 
         def __init__(self, registry) -> None:
             super().__init__()
@@ -1421,6 +1613,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
             self._reads = {}
             self._open = []
             self._mode = _typing_mode()
+            self._shared = False  # reads and writes the run's shared table (``kind_cache(run=True)``, item B)
 
         def _current(self) -> bool:
             if self._ident() != self._thread:
@@ -1455,8 +1648,26 @@ class kind_cache:  # noqa: N801 - used as a context manager
             if dict.__contains__(self, key):
                 self._replay(self._reads.get(key))
                 return dict.__getitem__(self, key)
+            ck = shared = None
+            if node is not None and self._shared and self._registry is not None:
+                shared = _run_table(self._registry, self._version)  # the run's shared table (speed phase 2, B)
+                if shared is not None and _shared_node(node, shared):
+                    hit = shared[0].get(key)
+                    if hit is not None:
+                        value, reads = hit
+                        self._replay(reads)
+                        dict.__setitem__(self, key, value)
+                        if reads:
+                            self._reads[key] = reads
+                        return value
+                else:
+                    shared = None
             if node is not None:
-                cached = _node_cache_get(node, self._registry, self._version)
+                if self._registry is None:  # registry-free: keyed by the context it reads (speed phase 2, A)
+                    ck = _context_key()
+                    cached = _context_cache_get(node, ck)
+                else:
+                    cached = _node_cache_get(node, self._registry, self._version)
                 if cached is not None:
                     value, reads = cached
                     self._replay(reads)
@@ -1473,7 +1684,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
                     self._READS.stack = [private]
                 else:
                     stack.append(private)
-            self._open.append((key, log, len(log), self._version, private))
+            self._open.append((key, log, len(log), self._version, private, ck, shared))
             return None
 
         def _replay(self, reads) -> None:
@@ -1517,13 +1728,23 @@ class kind_cache:  # noqa: N801 - used as a context manager
             entry = self._close_open(key)
             if entry is None or entry[3] != self._version:
                 return  # computed across a registry change (or not opened here): not stored
-            _, log, start, _, _ = entry
-            reads = tuple(log[start:])
+            _, log, start, _, _, ck, shared = entry
+            reads = _unique_slice(log, start)  # each read once (a nested memo hit replays its reads every time)
             dict.__setitem__(self, key, value)
             if reads:
                 self._reads[key] = reads
             if node is not None:
-                _node_cache_put(node, self._registry, self._version, value, reads)
+                if self._registry is None:
+                    if _same_context(ck, _context_key()):  # a context that moved meanwhile: not kept
+                        _context_cache_put(node, ck, value, reads)
+                else:
+                    _node_cache_put(node, self._registry, self._version, value, reads)
+                    if shared is not None and shared is _run_table(self._registry, self._version) \
+                            and _keepable_reads(reads):  # the same table as when it opened (mode, version)
+                        if len(shared[0]) + len(shared[1]) >= _RUN_TABLE_MAX:
+                            shared[0].clear()
+                            shared[1].clear()
+                        shared[0][key] = (value, reads)
 
         def reset(self) -> None:
             dict.clear(self)
@@ -1532,14 +1753,17 @@ class kind_cache:  # noqa: N801 - used as a context manager
         def __setitem__(self, key, value) -> None:
             self.store(key, None, value)
 
-    def __init__(self, registry=None) -> None:
+    def __init__(self, registry=None, *, run: bool = False) -> None:
         self._registry = registry
+        self._run = run
         self._prev = None
 
     def __enter__(self):
         self._prev = _active_memo()
         if not (self._prev is not None and self._prev[0] is self._registry):
-            _MEMO_STATE.active = (self._registry, kind_cache._Memo(self._registry))
+            memo = kind_cache._Memo(self._registry)
+            memo._shared = self._run
+            _MEMO_STATE.active = (self._registry, memo)
         return self
 
     def __exit__(self, *exc) -> None:

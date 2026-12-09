@@ -1445,9 +1445,10 @@ class ExpansionEngine:
         # one kind_of memo for this matching pass (the candidates' shape
         # tests, degree reads and typed-site gates ask the same nodes): it
         # replays each answer's registry reads into the asking rule's log,
-        # and drops itself when a rewrite declares (registry version)
+        # and drops itself when a rewrite declares (registry version); a plain library
+        # node's typing is shared with the run's later passes (K-SAG F26 speed phase 2, B)
         ctx = current_context()
-        memo = kind_cache(ctx[0] if ctx else None)
+        memo = kind_cache(ctx[0] if ctx else None, run=True)
         memo.__enter__()
         # the convention requirements the candidates' membership judgments rest on (a free name taken for an
         # index of a frame), collected like the reads: a firing's own are those from its ``claimed`` mark on.

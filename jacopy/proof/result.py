@@ -3084,6 +3084,71 @@ def _is_user_fact(f) -> bool:
     return type(f) is UserDeclaration or is_structure_declaration(f)
 
 
+def _plain_payload(value) -> bool:
+    """Is ``value`` (a field of a declaration's payload) plain data whose hash runs no caller code: ``None``,
+    a ``bool`` / ``int`` / ``str``, a :class:`~jacopy.core.symbolic_degree.Degree` of named monomials, or a
+    tuple of such?"""
+    from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+
+    t = type(value)
+    if value is None or t is bool or t is int or t is str:
+        return True
+    if t is tuple:
+        return all(_plain_payload(v) for v in value)
+    if t is Degree:
+        return all(type(c) is int and type(m) is tuple
+                   and all(type(p) is tuple and len(p) == 2 and type(p[0]) is str and type(p[1]) is int for p in m)
+                   for m, c in value._terms)
+    return False
+
+
+def _library_read(entry) -> bool:
+    """Is ``entry`` a registry read (the registry's own entry shape) whose
+    conversion to a :class:`~jacopy.proof.registry_facts.RegistryFact` runs
+    no caller code and raises nothing — a subject KNOWN to be a pure library
+    tree (no walk is run here), a library property class, and no visible
+    property or a library one with a plain payload (K-SAG F26 speed phase 1,
+    item 1)? Such a read only ever becomes a ``RegistryFact``, which
+    :func:`_is_user_fact` never passes on, so the gate steps skip it. Any
+    other entry is converted as before (a caller's accessor or ``__hash__``
+    may run there)."""
+    from jacopy.central.objects.kind import declaration_payload  # noqa: WPS433
+    from jacopy.core.registry import RAW_READ  # noqa: WPS433
+    from jacopy.core.trust import _known_pure, is_library_class  # noqa: WPS433
+
+    if type(entry) is not tuple:
+        return False
+    if len(entry) == 4:
+        if type(entry[3]) is not str or entry[3] != RAW_READ:
+            return False
+    elif len(entry) != 3:
+        return False
+    subject, prop_cls, visible = entry[:3]
+    if not (isinstance(prop_cls, type) and is_library_class(prop_cls)):
+        return False
+    if not (is_library_class(type(subject)) and _known_pure(subject)):
+        return False
+    if visible is None:
+        return True
+    return is_library_class(type(visible)) and all(_plain_payload(v) for _, v in declaration_payload(visible))
+
+
+def _passed_on_declarations(log) -> tuple:
+    """The declarations of ``log`` a gate step passes on (:func:`_is_user_fact`), in first-seen order:
+    ``tuple(f for f in facts_from_log(log) if _is_user_fact(f))``, the library reads that could only
+    become registry facts left unconverted (:func:`_library_read`; asked once per entry object, the log
+    holding it meanwhile)."""
+    known: dict = {}
+    kept = []
+    for entry in log:
+        skip = known.get(id(entry))
+        if skip is None:
+            skip = known[id(entry)] = _library_read(entry)
+        if not skip:
+            kept.append(entry)
+    return tuple(f for f in facts_from_log(kept) if _is_user_fact(f))
+
+
 def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     """THE gate step (K-SAG F25-R, MERGE25 §8.1): the caller-class
     declarations the prove gate (:func:`goal_gate`) typed the goal by — read
@@ -3097,7 +3162,7 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     mentions, and the step says so (:func:`~jacopy.proof.registry_facts.schema_records`):
     without the record every claim sealed through it would read as a fact
     about those names."""
-    facts = tuple(f for f in facts_from_log(gate_log) if _is_user_fact(f))
+    facts = _passed_on_declarations(gate_log)
     if not facts:
         return None
     whose = ("the caller's", "the caller-class") if not all(is_structure_declaration(f) for f in facts) \
@@ -3468,7 +3533,7 @@ def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ())
     A fact a step of the chain already carries (the gate step's record of
     the same power, an earlier step-definedness step) is not repeated;
     ``None`` when nothing new was read."""
-    facts = tuple(f for f in facts_from_log(step_log) if _is_user_fact(f))
+    facts = _passed_on_declarations(step_log)
     carried = set()
     for s in steps:
         if _is_gate_step(s) or _is_step_conditions_step(s):
