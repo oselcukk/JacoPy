@@ -35,8 +35,12 @@ side gives zero.
 - A commutator node applied to a function, `jacopy.Act(commutator(L_X, L_Y), f)`, is left
   as it is. Write $\mathcal L_X\mathcal L_Yf-\mathcal L_Y\mathcal L_Xf$ explicitly (this is
   what `tg.prove_L_L_commutator_on_functions` does).
-- Registry declarations other than `Scalar`, `Graded` and the order
-  relations of operators (`AntiCommute`, `Commute`) are recorded but not used by the engines. Declaring `Closed` on
+- Not every registry declaration is read. `Scalar`, `Graded`, the order relations of
+  operators (`AntiCommute`, `Commute`) and the slot symmetries of an untyped evaluated head
+  (`Symmetric`, `Antisymmetric`, `SlotSymmetries`, `GradedAntisymmetric`) have readers;
+  `NonDegenerate` is read by the proof kernel's extensionality step; `Closed` and `Poisson`
+  are annotations, recorded but not used by the engines. The table of readers is
+  `jacopy.core.registry.declaration_readers()`. Declaring `Closed` on
   $\omega$ does not reduce $d\omega$ to zero; to use such a fact in a proof, add it as an
   `ExplicitAssumption` or use the package structure that declares it (for example
   `symplectic_engine(..., declare_closed=True)` on the [Poisson](poisson.md) page).
