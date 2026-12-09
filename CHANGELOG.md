@@ -188,8 +188,9 @@ of commit `0b00e1b` (2026-09-30).
   the node is not linear in is never declared and must be a defined, non-zero value: `⋆_(g:=0)(0)` is no zero (the
   Hodge star declares its form only). Declared: 35 classes of the core, central, algebroid, Poisson, metric-affine
   (`MetricValue`, `Curvature`) and generalized-geometry families. On the round's inventory (114 rows: one zero per
-  edge of every catalogue node, plus applied operators and the ledger's forms) the engineless `prove` closes 101
-  of the 114 rows (was 33; `expand` with the family engine closed 95 before, `search` 94); no row closed before is
+  edge of every catalogue node, plus applied operators and the ledger's forms) the engineless `prove` closes 106
+  of the 114 rows (101 with these 35 classes, five more once `Torsion` and `NonMetricity` declare theirs, see
+  package follow-up round 2; was 33; `expand` with the family engine closed 95 before, `search` 94); no row closed before is
   lost.
   No wrong twin closes (a zero in a denominator, a power base or exponent, the Hodge star's metric, beside an
   undefined neighbour or a foreign-bundle operand, an ill-typed zero, a caller's subclass).
