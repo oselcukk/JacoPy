@@ -713,6 +713,7 @@ class NonMetricity(Atom):
     and the metric (name, ``metric_bundle``; default: the connection's)."""
 
     __slots__ = ("_connection_name", "_bundle", "_metric_name", "_X", "_Y", "_Z", "_structure", "_metric_bundle")
+    linear_edges = ((0, "any"), (1, "any"), (2, "any"))  # Q(X, Y, Z) = (∇_X g)(Y, Z) is a tensor: linear in X, Y, Z
 
     def __init__(
         self,

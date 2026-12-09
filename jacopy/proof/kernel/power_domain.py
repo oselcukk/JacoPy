@@ -83,6 +83,7 @@ from fractions import Fraction
 from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Power, Product
+from jacopy.core.interrupt import caller_interrupt
 from jacopy.core.numeral import Reading, numeral_value, writable, written
 from jacopy.errors import JacoPyError
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
@@ -109,7 +110,9 @@ def plain_base(b) -> bool:
         return False
     try:
         return not edges(b)
-    except Exception:  # noqa: BLE001 - a node whose edges cannot be read is no plain base
+    except Exception as exc:  # noqa: BLE001 - a node whose edges cannot be read is no plain base
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         return False
 
 
@@ -359,7 +362,9 @@ def non_natural_powers(e: Expr, visited: Optional[set] = None):
         stack.append((n, True))
         try:
             stack.extend((x, False) for x in reversed(edges(n)))
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
             continue
     return iter(order)
 
@@ -556,7 +561,9 @@ def scoped_powers(e: Expr, visited: Optional[set] = None):
         seen.add(mark)
         try:
             own = edges(n)
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
             continue
         stack.append((n, binders, own))
         if is_binder(n):
@@ -660,7 +667,9 @@ def _free_label_sites(e: Expr):
         out.extend((name, n) for name in name_texts(_index_labels(n)) if name not in bound)
         try:
             own = edges(n)
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
             continue
         if is_binder(n):
             var = binder_var(n.dummy)

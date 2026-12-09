@@ -24,6 +24,7 @@ readers (:mod:`jacopy.core.trust`; ratchet tests/test_oracle_independence.py).
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
 from jacopy.core.trust import BundleMap, BundleSet
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
@@ -258,8 +259,8 @@ def _children(e):
         try:
             s = getattr(e, attr, None)
         except Exception as exc:  # noqa: BLE001
-            if isinstance(exc, TimeoutError):
-                raise  # the caller's time limit passes (no engine import in the oracle)
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
             s = None
         if isinstance(s, Expr):
             yield s

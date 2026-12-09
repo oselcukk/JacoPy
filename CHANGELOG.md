@@ -206,6 +206,31 @@ of commit `0b00e1b` (2026-09-30).
   where it read "assumption-free"; "under the assumptions below" gains the same addition. The texts are kept in
   one place (`jacopy.proof.expansion.ACCEPTED_*_TEXT`).
 
+### Fixed (K-SAG Phase 2.6, package follow-up round 2: what the first round left open)
+
+- **The caller's interrupt is asked below the engine.** `caller_interrupt` is now defined in the new module
+  `jacopy.core.interrupt` (it imports nothing of the library); `jacopy.proof.expansion.caller_interrupt` is the
+  same function, re-exported. The core modules no longer import it from the engine. The model oracle and the
+  trust readers it calls (13 handlers) re-raised only a `TimeoutError`: a caller's alarm of its own exception type
+  was swallowed there; they now ask `caller_interrupt`.
+- **The last 12 broad handlers pass the caller's interrupt** (`proof/operand_abstraction.py` 4,
+  `proof/kernel/extensionality.py` 3, `proof/kernel/form_agreement.py` 1, `proof/kernel/power_domain.py` 4). In
+  the form agreement a caller's alarm counted as "a caller's code raised" and was read as "the proposal did not
+  close". The ratchet in `tests/test_contract_caller_interrupt_package.py` lists no handler now.
+- **An `ERROR` attempt of a tilde-calculus condition is its verdict.** At `p = 1` with the declared FI,
+  `tilde_calculus._prove_condition` went on to the zero-combination fallback after an `ERROR` attempt, and a
+  fallback that closed hid the library's exception. The `ERROR` result is now returned with its `error`.
+- **The top-slot Jacobi builder's `ERROR` carries its Dorfman leg's `error`** (`prove_top_slot_jacobi`), as
+  `leg_failed` does.
+- **`show_equal` says `ERROR` where `prove` does when a library rule raised.** It raises
+  `ProofFailure("ERROR: " + prove's reason)` ("the library raised … in the rule …, which was not applied"), where it
+  gave the strategy's "left residual" message with the event appended.
+
+### Changed (K-SAG Phase 2.6, package follow-up round 2: two linear-edge declarations)
+
+- `Torsion` (`T(X, Y)`, both edges) and `NonMetricity` (`Q(X, Y, Z)`, all three) declare their linear edges, as
+  `MetricValue` and `Curvature` do: `T(0, Y) = 0`, `Q(X, 0, Z) = 0` close with the ordinary `prove` and no engine.
+
 ### Fixed (K-SAG Phase 2.6, package follow-up round: the core round's interrupt and `ERROR` outside the kernel)
 
 - **The caller's interrupt passes the rest of the library.** The core round made the proof kernel re-raise the

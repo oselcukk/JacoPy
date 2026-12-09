@@ -47,6 +47,7 @@ from typing import Iterable, Optional, Tuple
 
 from jacopy.central.objects.probe import ProbeFunction
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.interrupt import caller_interrupt
 from jacopy.core.fields import edges, identity_neighbours, iter_identity_nodes
 from jacopy.core.fresh import atom_name, fresh_unclaimed_name, names_in
 from jacopy.core.registry import track_reads
@@ -1843,7 +1844,9 @@ class _ZeroTable:
             return tuple(i in named or rest is not None for i in range(len(every)))
         try:
             ops = tuple(row[0](node))
-        except Exception:  # noqa: BLE001 - an operand accessor that fails grants nothing
+        except Exception as exc:  # noqa: BLE001 - an operand accessor that fails grants nothing
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
             return (False,) * len(every)
         return tuple(any(x is y for y in ops) for x in every)
 
@@ -2338,7 +2341,9 @@ def generic_pairing_factor_cancel_conditions(
     u, v = factor.u, factor.v
     try:
         own = owner.metric(u, v)  # the owner's OWN pairing (algebroid and metric name)
-    except Exception:  # noqa: BLE001 - not an algebroid with a fibre metric
+    except Exception as exc:  # noqa: BLE001 - not an algebroid with a fibre metric
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         own = None
     if own is None or factor != own:
         reasons.append(f"the factor {factor!r} is not the E-metric of {owner!r}")
@@ -2370,6 +2375,8 @@ def generic_pairing_factor_cancel_conditions(
     try:
         ranked = declares(owner, POSITIVE_RANK)
     except Exception as exc:  # noqa: BLE001 - a structure without declarations licenses nothing
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (K-SAG F26 package follow-up round 2, item 2)
         reasons.append(f"{owner!r} cannot declare {POSITIVE_RANK!r}: {exc}")
     else:
         if not ranked:

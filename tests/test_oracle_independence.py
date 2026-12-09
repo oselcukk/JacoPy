@@ -56,6 +56,9 @@ ALLOWED_NON_NODES = {
     # THE identity key of an expression (the value memo of realize: a caller's __eq__ / __hash__
     # never hands it another expression's value; K-SAG F26 C, KC S-1): checked by call chain
     ("jacopy.core.trust", "identity_key"),
+    # THE caller's interrupt test (a predicate on an exception and the installed signal handlers; defined below
+    # the engine, K-SAG F26 package follow-up round 2, item 1): checked by call chain
+    ("jacopy.core.interrupt", "caller_interrupt"),
 }
 
 #: engine classes a reader may name as a NOMINAL TYPE MARKER only

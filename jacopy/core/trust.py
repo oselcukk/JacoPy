@@ -347,8 +347,10 @@ def _virtual_library_member(cls) -> bool:
             if issubclass(cls, c):
                 return True
         except Exception as exc:  # noqa: BLE001 - an unanswerable check is a refusal (never a membership)
-            if isinstance(exc, TimeoutError):
-                raise  # a time limit passes (the model oracle reads this module: no engine import here)
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (the model oracle reads this module: no engine import here)
             return True
     return False
 
@@ -426,8 +428,10 @@ def library_twin(x, *, deep: bool = True):
     try:
         return cls(*kids)
     except Exception as exc:  # noqa: BLE001 - edges the library class does not take: no twin
-        if isinstance(exc, TimeoutError):
-            raise  # a time limit passes (the model oracle reads this module: no engine import here)
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (the model oracle reads this module: no engine import here)
         return None
 
 
@@ -592,8 +596,10 @@ def _edges_or_none(node):
     try:
         return fields.edges(node)  # read off the module at each call, as the per-call import did
     except Exception as exc:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
-        if is_library_class(type(node)) or isinstance(exc, TimeoutError):
-            raise  # a library node's accessor that fails is a bug, never hidden; a time limit passes
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if is_library_class(type(node)) or caller_interrupt(exc):
+            raise  # a library node's accessor that fails is a bug, never hidden; the caller's interrupt passes
         return None
 
 

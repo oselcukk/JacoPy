@@ -18,6 +18,7 @@ Conventions (each matched to the library, cited at the realizer):
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
 from jacopy.core.trust import is_tangent_bundle
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import library_declarations
@@ -640,8 +641,8 @@ def free_index_labels(expr, cache) -> frozenset:
             try:
                 v = getattr(expr, attr, None)
             except Exception as exc:  # noqa: BLE001
-                if isinstance(exc, TimeoutError):
-                    raise  # the caller's time limit passes (no engine import in the oracle)
+                if caller_interrupt(exc):
+                    raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
                 v = None
             if isinstance(v, Expr):
                 kids.append(v)

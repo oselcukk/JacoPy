@@ -618,7 +618,10 @@ def _prove_condition(
 
     res = retry_with_pairing_swaps(
         N, attempt, make_engine=lambda: _tilde_engine(N, registry, declare_fi=declare_fi), registry=registry)
-    if res.status in ("CLOSED", "UNVERIFIED", "INVALID"):
+    # ERROR (the library's own exception while the attempt ran) is the verdict, never "did not close": the
+    # fallback below does not run in its place, and the exception stays in ``error`` (K-SAG F26 package follow-up
+    # round 2, item 3; cd1-tilde-547)
+    if res.status in ("CLOSED", "UNVERIFIED", "INVALID", "ERROR"):
         return res
     engine = last["engine"]
     # Fallback (the p = 1 face): THE zero combination

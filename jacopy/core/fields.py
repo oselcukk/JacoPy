@@ -209,8 +209,10 @@ def library_rebuild(node: Expr, new_children):
         try:
             return rebuilt_as(node, method(node, new_children))
         except Exception as exc:  # noqa: BLE001 - the library method on a caller's node: the node stays
-            if isinstance(exc, TimeoutError):
-                raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (the model oracle's readers reach this: no engine import here)
             return node
     lib = next((k for k in type(node).__mro__ if _is_library(k)), None)
     if lib is None or getattr(lib, "__abstractmethods__", None):
@@ -218,8 +220,10 @@ def library_rebuild(node: Expr, new_children):
     try:
         return rebuilt_as(node, lib(*new_children))  # Expr's default rebuild, spelled with the library class
     except Exception as exc:  # noqa: BLE001 - the library class cannot hold these children: the node stays
-        if isinstance(exc, TimeoutError):
-            raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (the model oracle's readers reach this: no engine import here)
         return node
 
 
@@ -237,8 +241,10 @@ def library_with_slots(node: Expr, *new_slots):
     try:
         return rebuilt_as(node, method(node, *new_slots))
     except Exception as exc:  # noqa: BLE001 - the library method on a caller's node: the node stays
-        if isinstance(exc, TimeoutError):
-            raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt passes (the model oracle's readers reach this: no engine import here)
         return node
 
 
@@ -750,7 +756,7 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
             if r != node or repr(r) != shown:
                 out.append(Violation(cls, "rebuild-children", f"{shown} -> {r!r}"))
         except Exception as exc:  # noqa: BLE001 - any failure is a violation
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
@@ -762,7 +768,7 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
             if r != node or repr(r) != shown:
                 out.append(Violation(cls, "rebuild-slots", f"{shown} -> {r!r}"))
         except Exception as exc:  # noqa: BLE001
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
@@ -784,7 +790,7 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
         if back != node or type(back) is not type(node):
             out.append(Violation(cls, "pickle", "round-trip changes the node"))
     except Exception as exc:  # noqa: BLE001
-        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
         if caller_interrupt(exc):
             raise
@@ -796,7 +802,7 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
                 out.append(Violation(cls, "copy", f"{label} changes the node"))
                 break
         except Exception as exc:  # noqa: BLE001
-            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
             if caller_interrupt(exc):
                 raise
