@@ -1351,6 +1351,104 @@ def _node_cache_get(node, registry, version):
     return value, reads
 
 
+def _context_key():
+    """The context a REGISTRY-FREE typing reads (K-SAG F26 speed phase 2, item A): ``(weak reference to
+    the proof context's registry or None, its version, the typing mode)``, or ``None`` when no answer may
+    be kept (a caller's registry class: its code would answer). A calculus hook reads the context's
+    registry (:func:`_in_registry`), so an answer holds only in the same registry at the same version."""
+    import weakref
+
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if reg is None:
+        return (None, None, _typing_mode())
+    if not is_library_class(type(reg)):
+        return None
+    try:
+        return (weakref.ref(reg), reg.version, _typing_mode())
+    except (TypeError, AttributeError):
+        return None
+
+
+def _context_slot(ck):
+    """The node cache's key of the registry-free context ``ck`` (never equal to a registry's key,
+    :func:`_cache_key`), or ``None`` when its registry is gone."""
+    ref = ck[0]
+    if ref is None:
+        return ("context", None, ck[1], ck[2])
+    reg = ref()
+    return None if reg is None else ("context", id(reg), ck[1], ck[2])
+
+
+def _same_context(kept, now) -> bool:
+    """Are the registry-free contexts ``kept`` and ``now`` one (the same registry object, version, mode)?"""
+    if kept is None or now is None or kept[1:] != now[1:]:
+        return False
+    if kept[0] is None or now[0] is None:
+        return kept[0] is None and now[0] is None
+    reg = kept[0]()
+    return reg is not None and reg is now[0]()
+
+
+def _plain_meta(node):
+    """The PERF-2 mark of ``node`` when its whole payload is library-plain too
+    (:func:`jacopy.core.trust.hash_keepable`, recorded by its hash: no caller's calculus, hook or
+    callable anywhere in the tree, whose code a typing would run), else ``None``."""
+    meta = _pure_meta(node)
+    if meta is None:
+        return None
+    if meta.hash is None:
+        hash(node)  # a pure tree's hash is the library's code; it records whether the key is plain
+    return meta if type(meta.hash) is int else None
+
+
+def _context_cache_get(node, ck):
+    """:func:`_node_cache_get` for a REGISTRY-FREE typing in the context ``ck`` (:func:`_context_key`):
+    only in a typing run, never while an abstraction is open (a placeholder tree), only for a pure tree
+    whose payload is library-plain (:func:`_plain_meta`)."""
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    token = _run_token()
+    if token is None or ck is None or abstraction_open():
+        return None
+    meta = _plain_meta(node)
+    if meta is None or not meta.kinds:
+        return None
+    slot = _context_slot(ck)
+    entry = None if slot is None else meta.kinds.get(slot)
+    if entry is None:
+        return None
+    kept, run, value, reads = entry
+    if run() is not token or not _same_context(kept, ck):
+        return None  # another registry that reused the id, or another run: never its answer
+    return value, reads
+
+
+def _context_cache_put(node, ck, value, reads) -> None:
+    """:func:`_node_cache_put` for a REGISTRY-FREE typing in the context ``ck`` (the same conditions as
+    :func:`_context_cache_get`; the reads library objects only)."""
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    token = _run_token()
+    if token is None or ck is None or abstraction_open():
+        return
+    slot = _context_slot(ck)
+    meta = None if slot is None else _plain_meta(node)
+    if meta is None or not _keepable_reads(reads):
+        return
+    import weakref
+
+    kinds = meta.kinds
+    if kinds is None:
+        kinds = meta.kinds = {}
+    elif len(kinds) >= _NODE_CACHE_LIMIT:
+        kinds.pop(next(iter(kinds)))
+    kinds[slot] = (ck, weakref.ref(token), value, reads)
+
+
 def _keepable_reads(reads) -> bool:
     """Do the reads hold library objects only (no caller node, property or statement: PERF D3)?"""
     from jacopy.core.registry import RAW_READ  # noqa: WPS433
@@ -1475,8 +1573,13 @@ class kind_cache:  # noqa: N801 - used as a context manager
             if dict.__contains__(self, key):
                 self._replay(self._reads.get(key))
                 return dict.__getitem__(self, key)
+            ck = None
             if node is not None:
-                cached = _node_cache_get(node, self._registry, self._version)
+                if self._registry is None:  # registry-free: keyed by the context it reads (speed phase 2, A)
+                    ck = _context_key()
+                    cached = _context_cache_get(node, ck)
+                else:
+                    cached = _node_cache_get(node, self._registry, self._version)
                 if cached is not None:
                     value, reads = cached
                     self._replay(reads)
@@ -1493,7 +1596,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
                     self._READS.stack = [private]
                 else:
                     stack.append(private)
-            self._open.append((key, log, len(log), self._version, private))
+            self._open.append((key, log, len(log), self._version, private, ck))
             return None
 
         def _replay(self, reads) -> None:
@@ -1537,13 +1640,17 @@ class kind_cache:  # noqa: N801 - used as a context manager
             entry = self._close_open(key)
             if entry is None or entry[3] != self._version:
                 return  # computed across a registry change (or not opened here): not stored
-            _, log, start, _, _ = entry
+            _, log, start, _, _, ck = entry
             reads = _unique_slice(log, start)  # each read once (a nested memo hit replays its reads every time)
             dict.__setitem__(self, key, value)
             if reads:
                 self._reads[key] = reads
             if node is not None:
-                _node_cache_put(node, self._registry, self._version, value, reads)
+                if self._registry is None:
+                    if _same_context(ck, _context_key()):  # a context that moved meanwhile: not kept
+                        _context_cache_put(node, ck, value, reads)
+                else:
+                    _node_cache_put(node, self._registry, self._version, value, reads)
 
         def reset(self) -> None:
             dict.clear(self)
