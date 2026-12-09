@@ -86,6 +86,30 @@ of commit `0b00e1b` (2026-09-30).
   turned every entry of their log into a fact and then kept only the caller's and the structures'
   declarations; a library registry read is no longer converted when its conversion runs no caller code. A read
   of a caller's node (or with a caller's value in its payload) is converted as before.
+### Fixed (K-SAG F26 ADSIRA: a rule decision never reads a display name)
+
+- `tilde_calculus.InteriorAnticommuteDefinition` ordered `ι_X ι_Y` by the printed text of the subscripts
+  (`_repr_inner()`). A display name is no part of the identity of several nodes (`lie_bracket_vf(X, Y, name="A")
+  == lie_bracket_vf(X, Y, name="Z")`), so two equal terms got two different chains and the name the caller chose
+  changed the proof (the number of steps too). The rule now orders by THE structural order
+  (`jacopy.core.order.precedes`), as its twin `r_twisted.TildeInteriorAnticommuteDefinition` does; a sharp
+  (`NambuSharpVF`) subscript still goes outermost. Chains through the rule may orient the other way (a sign
+  and the order of the two interiors; the verdicts do not change).
+- A ratchet scans every rule's decision path (`matches`, `_matches_shape`, `_parts`, `rewrite`, `apply` and
+  what they call) for a printed text or a display name read outside a message; the remaining reads are listed
+  with their reason.
+
+### Fixed (K-SAG F26 B03: the tilde engine cites the derived FI pairing swap)
+
+- `nambu_tilde_engine(N, reg)` of a structure that declares the fundamental identity (or with `declare_fi=True`)
+  carries the new rule `tilde_calculus.FIPairingSwapConsequence` (role `theorem`). At each pairing-swap site
+  `Π(dι_{Πa}b)` (the old rule's site test, `pairing_swap_site`) it derives the record `fi_pairing_swap` from the
+  declared FI and cites it: the step's `cites` is that record, `requires` names the FI declaration only, and the
+  record's chain replays. A site the derivation does not reach is left alone. Since `FISharpPairingSwapDefinition`
+  was removed only the builders cited the record, so `ExpandAndSimplify` on the engine itself (the paper suite's
+  use, B03 checks 13 and 27, `p = 2, 3`) left `Π(dι_{Πη}ω) + Π(dι_{Πω}η)` as the residual; it closes again.
+  Without the declaration the engine holds no such rule. The engine holds one rule more when the FI is declared
+  (`len(engine.definitions)`).
 
 ### Changed (K-SAG Phase 2.6, Closed round)
 
