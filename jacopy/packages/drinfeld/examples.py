@@ -564,6 +564,9 @@ def prove_top_slot_jacobi(
                 residual=dorf.residual if dorf.residual is not None else J_exc,
                 reason=f"top-slot Jacobi: the Dorfman leg did not close ({dorf.status}: {dorf.reason or dorf.goal})",
                 chain=dorf.chain,
+                # an ERROR leg's exception is the builder's error, as leg_failed carries it (K-SAG F26 package
+                # follow-up round 2, item 4)
+                error=dorf.error if dorf.status == "ERROR" else None,
             ), ()
         steps.extend(dorf.chain.steps)
         assumptions = tuple(t.name for t in dorf.lemmas)
