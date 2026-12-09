@@ -33,8 +33,8 @@ Off by default. Environment (read once, at import):
   computed; where the memo WOULD have answered, its answer is compared with
   the computed one (answer, read count, claim count, rule events, exception
   type). A mismatch is counted, the first ones kept (:data:`MISMATCHES`), and
-  :class:`ShadowMismatch` (a ``BaseException``: no engine boundary swallows
-  it) is raised;
+  :data:`ShadowMismatch` (``SystemExit``: no engine boundary swallows it) is
+  raised;
 * ``JACOPY_EMPTY_MEMO_READS=1`` — stage 2a: a refusal that left registry
   reads (no claim, no event) is kept too, but only when no read log was open
   around the query, and it answers only where none is open either;
@@ -83,10 +83,13 @@ def _count(name: str, n: int = 1) -> None:
     STATS[name] = STATS.get(name, 0) + n
 
 
-class ShadowMismatch(BaseException):
-    """The memo's answer and the computed answer differ (shadow mode). A
-    ``BaseException`` so that no engine boundary (``except Exception``) can
-    hide it from a test run."""
+#: what shadow mode raises when the memo's answer and the computed answer
+#: differ: ``SystemExit`` (with the mismatch as its message), the one
+#: ``BaseException`` every boundary of the library lets through
+#: (:func:`jacopy.core.interrupt.caller_interrupt`) and a test run reports as
+#: a failure. No exception class of its own: every library exception class is
+#: a ``JacoPyError`` (an ``Exception``), which an engine boundary may catch.
+ShadowMismatch = SystemExit
 
 
 # --------------------------------------------------------------------- #
@@ -192,35 +195,44 @@ def _same_stamp(a, b) -> bool:
 # --------------------------------------------------------------------- #
 
 
-class Observation:
-    """What the firing gate saw during ONE query (``_firings(_observe=…)``).
-    ``pure``: no match, no claim, no event, no abstraction, nothing moved;
-    ``reads``: the length of the gate's read log; ``upper_free``: no read
-    log was open around the query (stage 2a)."""
+_PURE, _READS_N, _CLAIMS_N, _RAISED, _UPPER_FREE, _MOVED, _START = range(7)
 
-    __slots__ = ("pure", "reads", "claims", "raised", "upper_free", "moved", "_start")
+
+class Observation:
+    """What the firing gate saw during ONE query (handed to ``_firings``
+    beside its arguments). ``pure``: no match, no claim, no event, no
+    abstraction, nothing moved; ``reads``: the length of the gate's read log;
+    ``upper_free``: no read log was open around the query (stage 2a). One
+    query's record (a fresh object per query, never shared): its fields live
+    in one list."""
+
+    __slots__ = ("_rec",)
 
     def __init__(self) -> None:
-        self.pure = False
-        self.moved = False
-        self.reads = -1
-        self.claims = -1
-        self.raised = False
-        self.upper_free = False
-        self._start = None
+        self._rec = [False, -1, -1, False, False, False, None]
+
+    pure = property(lambda self: self._rec[_PURE])
+    reads = property(lambda self: self._rec[_READS_N])
+    claims = property(lambda self: self._rec[_CLAIMS_N])
+    raised = property(lambda self: self._rec[_RAISED])
+    upper_free = property(lambda self: self._rec[_UPPER_FREE])
+    moved = property(lambda self: self._rec[_MOVED])
 
     def begin(self) -> None:
-        self.upper_free = not getattr(_READS, "stack", None)
-        self._start = (_ENGINE_EPOCH[0], _REGISTRY_EPOCH[0], _PENDING.get())
+        rec = self._rec
+        rec[_UPPER_FREE] = not getattr(_READS, "stack", None)
+        rec[_START] = (_ENGINE_EPOCH[0], _REGISTRY_EPOCH[0], _PENDING.get())
 
     def end(self, out, matched: bool, raised: bool, reads: int, claims: int, foreign) -> None:
-        start = self._start
-        self.reads = reads
-        self.claims = claims
-        self.raised = raised
-        self.moved = not (start is not None and start[0] == _ENGINE_EPOCH[0] and start[1] == _REGISTRY_EPOCH[0]
-                          and start[2] is _PENDING.get())
-        self.pure = not out and not matched and not raised and claims == 0 and foreign is not True and not self.moved
+        rec = self._rec
+        start = rec[_START]
+        moved = not (start is not None and start[0] == _ENGINE_EPOCH[0] and start[1] == _REGISTRY_EPOCH[0]
+                     and start[2] is _PENDING.get())
+        rec[_READS_N] = reads
+        rec[_CLAIMS_N] = claims
+        rec[_RAISED] = raised
+        rec[_MOVED] = moved
+        rec[_PURE] = not out and not matched and not raised and claims == 0 and foreign is not True and not moved
 
 
 # --------------------------------------------------------------------- #
@@ -228,16 +240,10 @@ class Observation:
 # --------------------------------------------------------------------- #
 
 
-class _Bypass(Exception):
-    pass
-
-
-#: ``id(class) -> (class, slot descriptors, has __dict__)`` or ``(class, None, None)`` for a non-library class
-_FIELDS: dict = {}
-#: ``id(class) -> (class, bool)``: library classes of non-Expr values
-_LIBRARY_VALUE: dict = {}
-_UNSET = ("unset",)
-_PLAIN = (str, int, bool, type(None), float, Fraction, bytes, complex)
+#: what the key encoder returns for a value it does not read (a caller's node, value or range): the site bypasses
+_NO = ("no key",)
+#: ``id(class) -> (class, bool)``: is the class the library's own (nodes and values)
+_LIBRARY: dict = {}
 
 
 def _library_rule(d) -> bool:
@@ -254,50 +260,34 @@ def _is_library_class(cls) -> bool:
     return is_library_class(cls)
 
 
-def _fields_of(cls):
-    hit = _FIELDS.get(id(cls))
-    if hit is not None and hit[0] is cls:
-        return hit[1], hit[2]
-    descs = None
-    has_dict = None
-    if _is_library_class(cls):
-        descs = []
-        seen = set()
-        for klass in cls.__mro__:
-            slots = klass.__dict__.get("__slots__", ())
-            if isinstance(slots, str):
-                slots = (slots,)
-            for name in slots:
-                if name in seen or name in ("__dict__", "__weakref__", "_meta"):
-                    continue
-                seen.add(name)
-                desc = klass.__dict__.get(name)
-                if desc is None and name.startswith("__") and not name.endswith("__"):
-                    desc = klass.__dict__.get(f"_{klass.__name__.lstrip('_')}{name}")
-                if desc is None or not hasattr(desc, "__get__"):
-                    descs = None
-                    break
-                descs.append(desc)
-            if descs is None:
-                break
-        has_dict = bool(getattr(cls, "__dictoffset__", 0))
-    _FIELDS[id(cls)] = (cls, None if descs is None else tuple(descs), has_dict)
-    return (None if descs is None else tuple(descs)), has_dict
-
-
-def _library_value_class(cls) -> bool:
-    hit = _LIBRARY_VALUE.get(id(cls))
+def _library(cls) -> bool:
+    hit = _LIBRARY.get(id(cls))
     if hit is not None and hit[0] is cls:
         return hit[1]
     ok = _is_library_class(cls)
-    _LIBRARY_VALUE[id(cls)] = (cls, ok)
+    _LIBRARY[id(cls)] = (cls, ok)
     return ok
+
+
+_FIELD_VALUES = []
+
+
+def _field_values(node):
+    """THE library's reading of a node's stored fields (:func:`jacopy.core.fields.field_values`: every set slot
+    along the MRO and every ``__dict__`` entry; the per-node cache is not a field)."""
+    if not _FIELD_VALUES:
+        from jacopy.core.fields import field_values  # noqa: WPS433
+
+        _FIELD_VALUES.append(field_values)
+    return _FIELD_VALUES[0](node)
 
 
 class EmptyMemo:
     """The memo of ONE expansion pass (see the module docstring)."""
 
-    __slots__ = ("engine", "table", "nodes", "intern", "keep", "stamp", "cands", "inert", "predicted")
+    # the memo is ONE pass's local object (never shared between threads or passes); its changing state lives in
+    # its containers: ``state`` = [stamp, inert, predicted]
+    __slots__ = ("engine", "table", "nodes", "intern", "keep", "cands", "state")
 
     def __init__(self, engine) -> None:
         _bind()
@@ -306,23 +296,22 @@ class EmptyMemo:
         self.nodes: dict = {}
         self.intern: dict = {}
         self.keep: list = []
-        self.stamp = None
         self.cands: dict = {}
-        self.inert = False
-        self.predicted = None
+        self.state = [None, False, None]
 
     # -- the stamp ------------------------------------------------------ #
 
     def refresh(self) -> None:
         """Read the stamp; empty the memo when it moved."""
         now = _stamp()
-        if _same_stamp(now, self.stamp):
+        state = self.state
+        if _same_stamp(now, state[0]):
             return
         if self.table:
             _count("cleared")
         self._clear()
-        self.stamp = now
-        self.inert = not self._usable()
+        state[0] = now
+        state[1] = not self._usable()
 
     def _clear(self) -> None:
         self.table.clear()
@@ -334,8 +323,8 @@ class EmptyMemo:
     def _usable(self) -> bool:
         """Whether the context lets the memo answer at all: no inherited
         claim collector (a nested computation about an outer site), and
-        every registry in reach of the context of the library's exact class
-        without a caller's predicate."""
+        the context's and the engine's registries of the library's exact
+        class."""
         from jacopy.core.index import _STARTS  # noqa: WPS433
         from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
@@ -376,25 +365,21 @@ class EmptyMemo:
         self.cands[t] = ok
         return ok
 
-    def node(self, x) -> int:
+    def node(self, x):
+        """The number of ``x``'s tree in this memo: equal numbers = the same class and the same stored fields, all
+        the way down. :data:`_NO` for a node of a caller's class or holding a value the encoder does not read."""
         hit = self.nodes.get(id(x))
         if hit is not None and hit[0] is x:
             return hit[1]
-        descs, has_dict = _fields_of(type(x))
-        if descs is None:
-            raise _Bypass("node")
         t = type(x)
+        if not _library(t):
+            return _NO
         parts = [t]
-        for desc in descs:
-            try:
-                v = desc.__get__(x, t)
-            except AttributeError:
-                parts.append(_UNSET)
-                continue
-            parts.append(self.enc(v))
-        if has_dict:
-            d = object.__getattribute__(x, "__dict__")
-            parts.append(("dict", tuple((k, self.enc(v)) for k, v in d.items())))
+        for name, v in _field_values(x):
+            e = self.enc(v)
+            if e is _NO:
+                return _NO
+            parts.append((name, e))
         flat = tuple(parts)
         no = self.intern.get(flat)
         if no is None:
@@ -403,14 +388,25 @@ class EmptyMemo:
         self.nodes[id(x)] = (x, no)
         return no
 
+    def _all(self, t, values):
+        out = [t]
+        for x in values:
+            e = self.enc(x)
+            if e is _NO:
+                return _NO
+            out.append(e)
+        return tuple(out)
+
     def enc(self, v):
+        """A plain, hashable encoding of a field value (no caller's ``__eq__`` / ``__hash__`` is asked), or
+        :data:`_NO`."""
         t = type(v)
         if t is str:
             return v
         if isinstance(v, _EXPR):
             return self.node(v)
-        if t is tuple or t is list:
-            return (t, *[self.enc(x) for x in v])
+        if t is tuple or t is list or t is frozenset or t is set:
+            return self._all(t, v)  # a set in iteration order (finer than set equality)
         if t is int or t is bool or t is bytes or t is complex:
             return (t, v)
         if v is None:
@@ -419,33 +415,39 @@ class EmptyMemo:
             return (t, v.hex())
         if t is Fraction:
             return (t, v.numerator, v.denominator)
-        if t is frozenset or t is set:
-            return (t, *[self.enc(x) for x in v])  # in iteration order (finer than set equality)
         if t is dict:
-            return (t, *[(self.enc(k), self.enc(x)) for k, x in v.items()])
+            return self._all(t, [x for item in v.items() for x in item])
         if t is _BOUND_VAR:
-            return ("bound-var", v.sort, self.enc(v.key))
-        if (isinstance(v, type) and _library_value_class(v)) or _library_value_class(t):
+            e = self.enc(v.key)
+            return _NO if e is _NO else ("bound-var", v.sort, e)
+        if (isinstance(v, type) and _library(v)) or _library(t):
             self.keep.append(v)  # its id is not reused while the memo stands
             return ("is", id(v))
-        raise _Bypass("value")
+        return _NO
 
     def key(self, site, scope):
         """The memo key of ``site`` under ``scope``, or ``None`` (bypass)."""
-        if self.inert:
+        if self.state[1]:
             return None
         try:
             if not self._candidates_ok(site):
                 _count("bypass:rule")
                 return None
             n = self.node(site)
+            if n is _NO:
+                _count("bypass:node")
+                return None
             bindings = scope._bindings
             if not bindings:
                 return n
-            return (n, *[(self.enc(var), self.node(dummy), self.enc(range_)) for var, dummy, range_ in bindings])
-        except _Bypass as exc:
-            _count(f"bypass:{exc.args[0]}")
-            return None
+            out = [n]
+            for var, dummy, range_ in bindings:
+                entry = (self.enc(var), self.node(dummy), self.enc(range_))
+                if entry[0] is _NO or entry[1] is _NO or entry[2] is _NO:
+                    _count("bypass:scope")
+                    return None
+                out.append(entry)
+            return tuple(out)
         except RecursionError:
             _count("bypass:depth")
             return None
@@ -456,7 +458,8 @@ class EmptyMemo:
         """Does the memo answer ``key`` ("no rule here")? In shadow mode it
         never does; it remembers what it would have answered."""
         _count("queries")
-        self.predicted = None
+        state = self.state
+        state[2] = None
         if key is None:
             return False
         entry = self.table.get(key)
@@ -468,7 +471,7 @@ class EmptyMemo:
                 _count("not-answered:open-log")
                 return False
         if SHADOW:
-            self.predicted = entry
+            state[2] = entry
             _count("shadow:would-hit")
             return False
         _count("hits")
@@ -480,7 +483,7 @@ class EmptyMemo:
     def after(self, site, scope, key, obs, step) -> None:
         """After a computed query: compare (shadow), keep a pure refusal,
         re-read the stamp."""
-        if self.predicted is not None:
+        if self.state[2] is not None:
             self._compare(site, scope, key, obs, step, None)
         if key is not None:
             if step is None and obs.pure:
@@ -508,7 +511,7 @@ class EmptyMemo:
         """A computed query raised (never kept)."""
         if key is not None:
             _count("unstored:exception")
-        if self.predicted is not None:
+        if self.state[2] is not None:
             self._compare(site, scope, key, None, None, exc)
 
     def _store(self, key, reads) -> None:
@@ -520,8 +523,8 @@ class EmptyMemo:
         _count("stored")
 
     def _compare(self, site, scope, key, obs, step, exc) -> None:
-        predicted = self.predicted
-        self.predicted = None
+        predicted = self.state[2]
+        self.state[2] = None
         diff = []
         if exc is not None:
             diff.append(f"exception {type(exc).__name__}")
@@ -542,7 +545,7 @@ class EmptyMemo:
         _count("shadow:mismatch")
         record = {
             "site": _text(site), "scope": _text(scope), "key": repr(key)[:300], "predicted_reads": predicted,
-            "differs": diff, "stamp": repr(self.stamp)[:300],
+            "differs": diff, "stamp": repr(self.state[0])[:300],
         }
         if len(MISMATCHES) < MISMATCH_KEEP:
             MISMATCHES.append(record)
@@ -554,20 +557,22 @@ def _text(x) -> str:
     try:
         inner = getattr(x, "_repr_inner", None)
         return (inner() if inner is not None else repr(x))[:400]
-    except Exception:  # noqa: BLE001 - a diagnostic only
+    except Exception as exc:  # noqa: BLE001 - a diagnostic only
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433
+
+        if caller_interrupt(exc):
+            raise
         return f"<{type(x).__name__}>"
 
 
 def _plain_registry(reg) -> bool:
-    """A registry of the library's exact class whose predicates are the library's own."""
+    """A registry of the library's exact class (a subclass may answer by its own code). A caller's PREDICATE
+    declaration is not looked for here (the registry's stores are read by the registry only): like every
+    registry-keyed memo of the library (the typing memos), the memo takes a declaration's answers to be a function
+    of the node and the registry's version."""
     from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
 
-    if type(reg) is not PropertyRegistry:
-        return False
-    for pred, _prop in tuple(reg._by_predicate):
-        if not str(getattr(pred, "__module__", "") or "").startswith("jacopy."):
-            return False
-    return True
+    return type(reg) is PropertyRegistry
 
 
 def open_memo(engine):
@@ -594,8 +599,11 @@ def _log(record) -> None:
     try:
         with open(LOG, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-    except OSError:
-        pass
+    except OSError as exc:  # a diagnostic log that cannot be written is not the proof's business
+        from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433
+
+        if caller_interrupt(exc):
+            raise
 
 
 def _at_exit() -> None:

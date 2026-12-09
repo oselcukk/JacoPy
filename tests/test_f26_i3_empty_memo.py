@@ -582,6 +582,9 @@ def test_shadow_raises_on_a_wrong_answer(monkeypatch):
 
     _set_mode(monkeypatch, "shadow", library_like=True)
     monkeypatch.setattr(M.Observation, "end", lax_end)
+    monkeypatch.setattr(M, "LOG", None)  # a provoked mismatch is not one of the run's (JACOPY_EMPTY_MEMO_LOG)
+    monkeypatch.setattr(M, "MISMATCHES", [])
     eng, expr, reg, passes = _raises_first()()
-    with pytest.raises(M.ShadowMismatch):
+    with pytest.raises(M.ShadowMismatch, match="shadow mismatch"):
         _norm(eng, expr, reg, passes)
+    assert M.MISMATCHES and "answer (a rule fired)" in M.MISMATCHES[0]["differs"]
