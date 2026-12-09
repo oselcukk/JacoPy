@@ -82,7 +82,7 @@ def tangent_engine(
         HolonomicFrameDefinition,
     )
     from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
-    from jacopy.central.tangent.cartan_rules import DSquaredZeroTypedDefinition
+    from jacopy.central.tangent.cartan_rules import ClosedFormDefinition, DSquaredZeroTypedDefinition
     from jacopy.central.tangent.schouten import (
         LieOnMultivectorDefinition,
         SNExpansionDefinition,
@@ -91,6 +91,8 @@ def tangent_engine(
 
     engine = ExpansionEngine(
         [
+            # a caller's Closed declaration: d(ω) = 0 (one rule, registered by every root engine)
+            ClosedFormDefinition(registry),
             ActOverSumOpDefinition(),
             LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),

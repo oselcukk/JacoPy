@@ -119,11 +119,14 @@ statement about a map of TWO slots; evaluating such a head on more slots raises
 `ConflictingDeclarationError`: `Scalar` on a compound such as `f + g` (a compound is constant
 by its parts) or on an object whose type is no function (a 1-form, a vector field, `d`, a
 metric: the constant judgment reads the type), and a slot symmetry on a compound head such as
-`a ^ b` or `T + U`. `Closed`
-and `Poisson` are annotations: they grant nothing, so no engine acts on them until a rule
-reads them (declaring `Closed` does not make the tangent engine reduce $d\omega$ to zero),
-and they are refused only where the object's own type contradicts them (`Closed` on a
-vector field). Package axioms such as
+`a ^ b` or `T + U`. `Closed` is read by every root engine: the de Rham $d\omega$ of a
+declared form of $TM$ (or $df$ of a declared function, a closed 0-form) reduces to zero, and
+the result lists the declaration in its `requires`; the declaration belongs to the declared
+object, not to its name. It is not yet read for forms of other bundles (such a form is closed
+for an algebroid differential the bundle alone does not fix), and it is refused where the
+object's own type contradicts it (`Closed` on a vector field). `Poisson` is an annotation: it
+grants nothing, so no engine acts on it until a rule reads it, and it is refused only where the
+object's own type contradicts it. Package axioms such as
 $[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
 [Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
 conflicting one on the same object raises `ValueError`.
@@ -229,7 +232,7 @@ never rewrites.
 |---|---|---|---|
 | Is $\lambda$ constant? | `reg.has(lam, Scalar)` | query for the constant declared above (returns `True`) | yes: $D(\lambda)=0$, free commutation |
 | $\lvert\varphi\rvert=1$ | `reg.declare(jacopy.Symbol("phi"), Graded(1))` | degree declaration (`functions` already records degree 0) | yes: Koszul signs |
-| $d\omega=0$ | `reg.declare(omega, Closed())` | closed form | recorded only |
+| $d\omega=0$ | `reg.declare(omega, Closed())` | closed form | yes: the de Rham $d\omega=0$ in every root engine, the declaration in `requires` (not yet read for forms of other bundles) |
 | $\omega$ non-degenerate | `reg.declare(omega, NonDegenerate())` | $X\mapsto\iota_X\omega$ is injective | recorded only |
 | $[\pi,\pi]_{SN}=0$ | `reg.declare(pi, Poisson())` | Poisson bivector | recorded only |
 | $B(a,b)=B(b,a)$ | `reg.declare(P, Symmetric())` | symmetry | yes: slot order of `MultiEval(P, a, b)` |

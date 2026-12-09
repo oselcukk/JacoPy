@@ -96,6 +96,7 @@ def algebroid_engine(
     # the duality of a frame with its own coframe is the definition of the coframe, on any bundle
     from jacopy.central.tangent.definitions import FrameDualityDefinition
     from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.tangent.cartan_rules import ClosedFormDefinition
 
     calc = algebroid_calculus(alg)
 
@@ -118,6 +119,8 @@ def algebroid_engine(
             *alg.engine_rules(registry, phase="identity"),
             *alg.engine_rules(registry, phase="declared"),
             *projector_rules,
+            # a caller's Closed declaration: the de Rham d(ω) = 0 (one rule, registered by every root engine)
+            ClosedFormDefinition(registry),
             ActOverSumOpDefinition(),
             LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),

@@ -301,8 +301,13 @@ def _anything(expr=None, cls=None, registry=None) -> Optional[str]:
     return None
 
 
-def _closed_annotation(expr=None, cls=None, registry=None) -> Optional[str]:
-    """``Closed`` (an annotation): only a form can be closed."""
+def _closed_shape(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Closed``: only a form can be closed (a function is a closed 0-form).
+    Read by :class:`~jacopy.central.tangent.cartan_rules.ClosedFormDefinition`
+    (``d(ω) = 0`` for the de Rham ``d``) on a form of ``TM`` or a function;
+    on a form of another bundle it is accepted and not yet read (closed for
+    an algebroid differential the bundle alone does not fix), and never
+    zeroes the de Rham ``d``."""
     return _typed_against(expr, cls, ("form", "function", "zero"), "only a form can be closed")
 
 
@@ -461,7 +466,7 @@ def declaration_readers():
         GradedCommutative: ("removed", (), _graded_commutative_removed),
         OrderRelation: ("order", ("central.objects.kind.operator_relation",), _relation_only),
         Vanishes: ("order", ("central.objects.kind.operator_relation",), _relation_only),
-        Closed: ("annotation", (), _closed_annotation),
+        Closed: ("read", ("central.tangent.cartan_rules.ClosedFormDefinition",), _closed_shape),
         Poisson: ("annotation", (), _poisson_annotation),
     }
 

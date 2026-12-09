@@ -1905,7 +1905,10 @@ def default_engine(
     the delta's value and idempotence, the sum's linearity, the
     contraction ``Σ_s δ^s_c·t(s) = t(c)``, the evaluation of a sum) and
     the duality of a frame with its own coframe (``⟨e^a, e_b⟩ = δ^a_b``:
-    the definition of the coframe).
+    the definition of the coframe), and the reading of a caller's
+    ``Closed`` declaration (``dω = 0`` for ``ω`` declared closed,
+    :class:`~jacopy.central.tangent.cartan_rules.ClosedFormDefinition`:
+    one verdict in every root engine, the declaration in ``requires``).
     In this architecture the Cartan-calculus rules (``d² = 0``,
     ``ι² = 0``, Cartan magic, ``ι(df) = X(f)`` …) are supplied by the
     **central code** (``jacopy.central.tangent``); each
@@ -1919,10 +1922,12 @@ def default_engine(
     # the index objects' own rules are part of the objects, not a calculus (late imports: the central layer
     # imports this module)
     from jacopy.central.calculus.indexed_rules import index_object_rules  # noqa: WPS433
+    from jacopy.central.tangent.cartan_rules import ClosedFormDefinition  # noqa: WPS433
     from jacopy.central.tangent.definitions import FrameDualityDefinition  # noqa: WPS433
 
     return ExpansionEngine(
-        [ActOverSumOpDefinition(), *index_object_rules(registry), FrameDualityDefinition()],
+        [ClosedFormDefinition(registry), ActOverSumOpDefinition(), *index_object_rules(registry),
+         FrameDualityDefinition()],
         mode=mode,
         registry=registry,
     )

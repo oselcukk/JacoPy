@@ -118,6 +118,14 @@ def _library_sources():
                 yield os.path.relpath(path, ROOT), open(path, encoding="utf-8").read()
 
 
+def test_closed_left_the_annotations():
+    """K-SAG F26 Closed round: ``Closed`` is READ (the de Rham ``d(ω) = 0`` of every root engine), so its row
+    names its reader and it is no longer an annotation; ``Poisson`` is the one annotation left."""
+    role, readers, _ = declaration_readers()[Closed]
+    assert role == "read" and readers == ("central.tangent.cartan_rules.ClosedFormDefinition",)
+    assert {k for k, row in declaration_readers().items() if row[0] == "annotation"} == {Poisson}
+
+
 @pytest.mark.parametrize("annotation", [k.__name__ for k, row in declaration_readers().items() if row[0] == "annotation"])
 def test_an_annotation_is_read_by_no_judge(annotation):
     """Two-way: an annotation row names no reader, and no library code outside the registry's table and the

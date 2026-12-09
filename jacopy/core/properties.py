@@ -288,15 +288,19 @@ class GradedAntisymmetric(Property):
 class Closed(Property):
     """Form ``ω`` satisfies ``dω = 0``, declarative closedness.
 
-    Attached to a form via :meth:`PropertyRegistry.declare`. The
-    declaration is an annotation
-    (:func:`~jacopy.core.registry.declaration_readers`): the registry
-    refuses it on a subject that is known not to be a form, but no
-    engine rule reads it, so declaring it does not reduce
-    ``Act(d, ω)`` to ``0``. To use ``dω = 0`` in a proof, register an
-    :class:`~jacopy.proof.expansion.ExplicitAssumption` or use the
-    package structure that declares it (for example
-    ``symplectic_engine(..., declare_closed=True)``).
+    Attached to a form via :meth:`PropertyRegistry.declare`; the
+    registry refuses it on a subject that is known not to be a form
+    (:func:`~jacopy.core.registry.declaration_readers`). Every root
+    engine reads it
+    (:class:`~jacopy.central.tangent.cartan_rules.ClosedFormDefinition`):
+    the de Rham ``d(ω)`` of a declared form of ``TM`` (or of a declared
+    function, a closed 0-form) reduces to ``0``, and every result that
+    uses it lists the declaration in its ``requires``. The declaration
+    belongs to the declared object, not to its name. On a form of
+    another bundle (``forms(..., bundle=A.bundle)``) it is accepted but
+    not yet read for forms of other bundles: closedness there is with
+    respect to an algebroid differential, which the bundle alone does
+    not fix.
 
     The property is type-agnostic about *why* ``ω`` is closed (an
     explicit symplectic 2-form, an exact form, a cohomology class

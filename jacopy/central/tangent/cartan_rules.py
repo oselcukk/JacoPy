@@ -18,6 +18,11 @@ can reach them from the central layer:
 * :class:`DWedgeLeibnizDefinition` — graded Leibniz of ``d`` over the
   wedge (previously ``jacopy.packages.poisson.nambu``).
 
+:class:`ClosedFormDefinition` (``d(ω) = 0`` for ``ω`` declared
+``Closed``, role ``definition``) is written here: the caller's
+declaration it reads is recorded in the result's ``requires``. The three
+root engines register it.
+
 Role vs. tag: all four have the logical ROLE ``definition`` (they
 assume nothing beyond ``CARTAN_TM``; the recorded role in
 ``tests/rule_roles_inventory.json``), so no result lists them among
@@ -419,7 +424,70 @@ class DWedgeLeibnizDefinition(Definition):
         return Sum(*terms)
 
 
+class ClosedFormDefinition(Definition):
+    """``d(ω) → 0`` for ``ω`` declared :class:`~jacopy.core.properties.Closed`,
+    ``d`` the de Rham ``d`` of ``CARTAN_TM`` — role ``definition``: the
+    rewrite is the definition of a closed form, and the declaration it rests
+    on is the CALLER's. The rule reads it through the registry
+    (``registry.get(ω, Closed)``), so every step it produces records
+    ``Closed`` on ``ω`` and every result whose chain fires it lists that
+    declaration in its ``requires``; a citation of such a result needs the
+    same declaration in the citing registry.
+
+    The declaration is read on the declared object itself (the registry's
+    identity key: a same-named object of another type, degree or bundle is
+    another object), on a form of ``TM`` (or a node typed a form with no
+    bundle named) and on a function (a closed 0-form: ``df = 0``). A form
+    of another bundle ``E`` is closed with respect to the differential of
+    an algebroid structure on ``E``, which the bundle alone does not fix:
+    such a declaration is accepted but not yet read, and never zeroes the
+    de Rham ``d``. Nothing else is derived from ``Closed`` (no Lie-derivative
+    shortcut: ``ℒ_X ω = d ι_X ω`` follows from Cartan's formula and this
+    rule). Registered by the three root engines."""
+
+    anchor = Act
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+        self.name = "closed form: d(ω) → 0 (ω declared Closed)"
+
+    def matches(self, expr) -> bool:
+        # positive typing (ratchet R-7): only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.core.properties import Closed
+        from jacopy.core.trust import is_tangent_bundle
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, ExteriorDerivative)
+                and belongs_to(expr.op, CARTAN_TM)):
+            return False
+        reg = self._registry
+        if not isinstance(reg, PropertyRegistry):
+            return False
+        x = expr.arg
+        k = kind_of(x, reg)
+        if k.kind == "form":
+            if k.bundle is not None and not is_tangent_bundle(k.bundle):
+                return False  # closed for an algebroid differential of its own bundle, not for the de Rham d
+        elif k.kind != "function":
+            return False
+        return reg.get(x, Closed) is not None
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the declaration the shape test reads (recorded by the registry)."""
+        return ()
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
+
+
 __all__ = [
+    "ClosedFormDefinition",
     "MagicFormulaDefinition",
     "LieIotaCommutatorDefinition",
     "DSquaredZeroDefinition",
