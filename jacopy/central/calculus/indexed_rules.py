@@ -403,7 +403,9 @@ def _conditional_on(x: Expr, dummy: Expr) -> bool:
 
     for node in iter_nodes(x):
         if isinstance(node, Power) and occurs_free(dummy, node):
-            if not (type(node.exp) is Integer and node.exp.value >= 0):
+            # THE numeral reading of the exponent (Power.exponent_class): a natural or zero power needs no
+            # nonzero base, whatever the spelling of its numeral
+            if node.exponent_class() not in ("natural", "zero"):
                 return True
     return False
 
@@ -623,8 +625,9 @@ class KroneckerDeltaIdempotenceDefinition(Definition):
         from jacopy.central.objects.frame import KroneckerDelta
         from jacopy.core.expr import Power
 
-        return (type(expr) is Power and type(expr.base) is KroneckerDelta and type(expr.exp) is Integer
-                and expr.exp.value >= 2)
+        # THE numeral reading of the exponent (Power.exponent_class / exponent_value): n ≥ 2 by its value
+        return (type(expr) is Power and type(expr.base) is KroneckerDelta and expr.exponent_class() == "natural"
+                and expr.exponent_value() >= 2)
 
     def _pair(self, expr):
         """``(i, j, value)``: the factors ``i < j`` of the product are two deltas that multiply to the delta
