@@ -55,6 +55,19 @@ of commit `0b00e1b` (2026-09-30).
   (`tests/test_contract_kind_run_memo.py`). No chain, `requires` or verdict changes. An atom with slots
   (`Interior`, `LieDerivative`, …) is still typed in every pass: it is never marked a pure tree (a separate,
   audited change).
+### Fixed (K-SAG F26: the order-scan record is kept per slice)
+
+- **A step that moves a factor records the factor's absent `NonCommuting` declarations, whatever ran before it.**
+  An accepted move of a factor rests on the raw reads "no node of this tree is declared `NonCommuting`"
+  (`record_order_scan`). The record was made once per open read log, but the log is consumed in slices (each
+  candidate rule's firing keeps its own part): when a candidate that read the same factor was refused first, the
+  rule that fired after it lost the reads, so its step carried no `NonCommuting` fact and, when nothing else in the
+  proof read the factor, `requires` did not state the condition. The tree is still walked once per log; a later ask
+  replays the same entry objects, so each slice holds them (once). With caller rules the refused-then-fired case
+  now records the fact in the step and in `requires` (`tests/test_contract_order_scan_slices.py`). Over the
+  290 constructors that returned in a full constructor run (351 results, 17,293 steps) 7 proofs gain the fact
+  in 1 to 2 steps (a `graded Leibniz / Act linearity` step); no `requires`, status or chain changes there,
+  because a later step of the same proof read the same factor.
 
 ### Changed (K-SAG F26 speed phase 1: the read log is not copied over and over)
 
