@@ -25,7 +25,10 @@ is C∞-TENSORIAL and ANTISYMMETRIC in ``U, V``; consequently:
   Courant ⟺ ``dH = 0``, and ``H = dB`` (a Ševera B-transform)
   always restores Jacobi. (Ševera 2017, arXiv 1707.00265;
   B §4, text after Eq. (4.12), recalls his classification of
-  exact Courant algebroids by the closed twist H.)
+  exact Courant algebroids by the closed twist H.) Sign and Jacobiator
+  order as in Hansen–Strobl, arXiv:0904.0711, Eq. (71) and the
+  ``TM ⊕ T*M`` example (p. 22). B Eq. (4.15) writes the twist as
+  ``ι_U ι_V H = −ι_V ι_U H``, i.e. ``H ↦ −H`` relative to this module.
 
 Everything engine-normalized on components; honest-fail throughout.
 """

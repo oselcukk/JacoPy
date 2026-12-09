@@ -357,15 +357,15 @@ records it (see [Algebroids](algebroids.md)).
 
 Some definition rules are not switched on in the ready-made engines; the full list is on the
 [Automatic rules](automatic-rules.md) page. Add them with `eng.register(Rule(...))`. For
-example, $(\alpha\wedge\beta)(X,Y)$ and $\iota_{X\wedge Y}\omega$ do not expand in the
-tangent engine unless these rules are added:
+example, $\iota_{X\wedge Y}\omega$ does not expand in the tangent engine unless
+`MultivectorInteriorDecomposableDefinition` is added. $(\alpha\wedge\beta)(X,Y)$ needs no
+extra rule there: `tangent_engine` registers `WedgeEvalDefinition` itself (`jacopy.prove`
+without `engine=` does not expand it):
 
 ```python
-from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
 from jacopy.central.objects.multivector_interior import (MultivectorInterior,
     MultivectorInteriorDecomposableDefinition)
 engW = tangent_engine(registry=reg)
-engW.register(WedgeEvalDefinition(reg))
 engW.register(MultivectorInteriorDecomposableDefinition())
 print(len(jacopy.show_equal(jacopy.multi_eval(jacopy.wedge(alpha, beta), X, Y),
                             alpha(X)*beta(Y) - alpha(Y)*beta(X), registry=reg, engine=engW).steps))

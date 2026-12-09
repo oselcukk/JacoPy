@@ -331,7 +331,7 @@ class SharpFlatIdentityDeclaration(Definition):
     role = "assumption"  # a declared axiom, not a definition
     source = bib_cite(
         "KosmannSchwarzbach2008",
-        "Sect. 7.4 (opposite sign convention for ω)",
+        "Sect. 7.4",
         note=(
             "JacoPy's π = ω⁻¹ means π♯(ι_X ω) = X with (ι_X ω)(Y) = ω(X,Y) and ⟨β, π♯α⟩ = π(α,β); "
             "this is the convention of Kosmann-Schwarzbach (2008), Sect. 7.4, with ω replaced by −ω "

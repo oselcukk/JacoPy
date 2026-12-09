@@ -35,13 +35,18 @@ side gives zero.
 - A commutator node applied to a function, `jacopy.Act(commutator(L_X, L_Y), f)`, is left
   as it is. Write $\mathcal L_X\mathcal L_Yf-\mathcal L_Y\mathcal L_Xf$ explicitly (this is
   what `tg.prove_L_L_commutator_on_functions` does).
-- Registry declarations other than `Scalar`, `Graded`, `Closed` and the order
-  relations of operators (`AntiCommute`, `Commute`) are recorded but not used by the engines. Declaring `Closed` on
+- Not every registry declaration is read. `Scalar`, `Graded`, the order relations of
+  operators (`AntiCommute`, `Commute`) and the slot symmetries of an untyped evaluated head
+  (`Symmetric`, `Antisymmetric`, `SlotSymmetries`, `GradedAntisymmetric`) have readers;
+  `NonDegenerate` is read by the proof kernel's extensionality step; `Closed` is read by the
+  Cartan rules; `Poisson` is an annotation, recorded but not used by the engines. The table of
+  readers is `jacopy.core.registry.declaration_readers()`. Declaring `Closed` on
   $\omega$ reduces the de Rham $d\omega$ to zero in every root engine, and the result lists the declaration in
   its `requires`. It is not yet read for forms of other bundles (`forms(..., bundle=A.bundle)`): such a form is
   closed for an algebroid differential, which the bundle alone does not fix; there, add the fact as an
-  `ExplicitAssumption`. Nothing else is derived from `Closed` (no shortcut for $\mathcal L_X\omega$: register
-  Cartan's formula and let $d\omega=0$ do the rest).
+  `ExplicitAssumption` or use the package structure that declares it (for example
+  `symplectic_engine(..., declare_closed=True)` on the [Poisson](poisson.md) page). Nothing else is derived
+  from `Closed` (no shortcut for $\mathcal L_X\omega$: register Cartan's formula and let $d\omega=0$ do the rest).
 
 ## The general bracket Jacobi verifier
 
