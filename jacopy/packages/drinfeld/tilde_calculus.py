@@ -29,6 +29,8 @@ alone — are declaration-free.
 """
 
 from __future__ import annotations
+import contextvars
+
 from jacopy.core.order import precedes
 from jacopy.core.trust import owner_of as _t_owner_of
 from jacopy.core.trust import same_value as _same_value
@@ -381,6 +383,128 @@ def retry_with_pairing_swaps(N, attempt, *, make_engine, registry, declaration=N
     return res
 
 
+#: the record cited by the swap rule's rewrite just made (per caller context,
+#: never on the rule: a rule is an immutable value shared by every thread and
+#: task); read by the engine when it builds that rewrite's step
+_SWAP_CITED = contextvars.ContextVar("jacopy_fi_pairing_swap_cited", default=None)
+
+_SITE_CITATION = []  # the site-citation class, built once on first use (see _site_citation)
+
+
+def _site_citation(derive):
+    """The derived pairing-swap record at ONE site, proved lazily by
+    ``derive()`` (:func:`fi_pairing_swap`) in the evidence scope of
+    :class:`~jacopy.packages.generalized._cited_rule.CitedTheoremMixin`
+    (a site the derivation does not reach stays inert). Not a rule. The
+    class is built on first use: the mixin's package imports this module."""
+    if not _SITE_CITATION:
+        from jacopy.packages.generalized._cited_rule import CitedTheoremMixin
+
+        class _SwapSiteCitation(CitedTheoremMixin):
+            def __init__(self, derive) -> None:
+                self._derive = derive
+
+            def _prove_cited(self):
+                record = self._derive()
+                if record is None:
+                    raise ProofFailure("no declared fundamental identity: no pairing-swap consequence")
+                return record
+
+        _SITE_CITATION.append(_SwapSiteCitation)
+    return _SITE_CITATION[0](derive)
+
+
+class FIPairingSwapConsequence(Definition):
+    """The pairing swap ``Π(dι_{Πa}b) → −Π(dι_{Πb}a)`` at the sites of
+    :func:`pairing_swap_site` (the TM Cartan ``d``; ``b`` before ``a`` in
+    THE structural order), CITED at each site from the record
+    :func:`pairing_swap_record` DERIVES there from the structure's declared
+    fundamental identity (:func:`fi_pairing_swap`) — never a hand-stamped
+    rule.
+
+    The tilde engine of a structure that declares the FI carries it
+    (:func:`nambu_tilde_engine`): the recipe is the structure's declaration
+    and this engine assembly; the record at each site is derived. Every
+    firing's step cites the site's record (``cites``; foundational mode
+    inlines its chain), so a result resting on it lists the FI declaration
+    in its requirements (no other declaration) and the record's chain
+    replays. The derivation runs on the structure's own tilde engine
+    without this rule (``_tilde_engine(..., swap=False)``)."""
+
+    role = "theorem"  # each firing cites a derived theorem (the site's record)
+    source = NambuMorphismDeclaration.source
+
+    anchor = NambuSharpVF
+
+    def __init__(self, structure, registry=None) -> None:
+        self._N = structure
+        self._registry = registry
+        self.owner = structure  # the records are derived on this structure (sealed)
+        self.name = "theorem (derived from the declared FI): Π(dι_{Πa}b) = −Π(dι_{Πb}a)"
+        # private caches: the derivation engine, one lazy citation per site
+        self._engine = None
+        self._sites = {}
+
+    def requirements(self, expr: Expr):
+        # no precondition of its own: each firing cites a record whose
+        # requirements (the declared FI) flow through ``cites``
+        return ()
+
+    def _derivation_engine(self):
+        if self._engine is None:
+            self._engine = _tilde_engine(self._N, self._registry, swap=False)
+        return self._engine
+
+    def _record(self, expr: Expr):
+        site = pairing_swap_site(self._N, expr)
+        if site is None:
+            return None
+        cited = self._sites.get(site)
+        if cited is None:
+            a, b = site
+
+            def derive(_a=a, _b=b):
+                return fi_pairing_swap(self._derivation_engine(), self._N, _a, _b, self._registry)
+
+            cited = self._sites.setdefault(site, _site_citation(derive))
+        if not cited._licensed():
+            return None
+        record = cited.theorem
+        # the record states exactly this site (default reject)
+        return record if _same_value(record.lhs, expr) else None
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry) and self._record(expr) is not None
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        return pairing_swap_site(self._N, expr) is not None
+
+    def rewrite(self, expr: Expr) -> Expr:
+        record = self._record(expr)
+        if record is None:
+            raise ProofFailure(f"{self.name}: no derived record at {expr._repr_inner()[:100]}")
+        _SWAP_CITED.set((id(self), record))
+        return record.rhs
+
+    @property
+    def theorem(self):
+        """The record cited by the rewrite this rule just made in this context
+        (the engine reads it when it builds that step); ``None`` before."""
+        held = _SWAP_CITED.get()
+        return held[1] if held is not None and held[0] == id(self) else None
+
+    def theorem_proof_builder(self):
+        def build(expr) -> ProofChain:
+            record = self._record(expr)
+            return record.proof if record is not None else ProofChain([])
+
+        return build
+
+
 def tilde_zero_result(N, node: Expr, *, registry, declare_fi: bool, max_steps: int) -> ProofResult:
     """``node = 0`` by :class:`~jacopy.proof.strategies.ExpandAndSimplify`
     on :func:`nambu_tilde_engine`, the FI pairing swap cited as derived
@@ -470,10 +594,14 @@ class NambuSharpPairingEvalDefinition(Definition):
         )
 
 
-def _tilde_engine(N, registry, *, declare_fi: bool = False):
+def _tilde_engine(N, registry, *, declare_fi: bool = False, swap: bool = True):
     """The tilde-calculus engine of ``N``: the twist stack plus the
     structure's own pairing and declared rules
     (:meth:`~jacopy.packages.poisson.nambu.NambuPoissonStructure.engine_rules`).
+    When ``N`` declares the fundamental identity the engine also carries
+    :class:`FIPairingSwapConsequence`, which cites at each pairing-swap
+    site the record it derives there from that declaration (``swap=False``:
+    not carried; the engine that derivation runs on).
 
     ``declare_fi=True`` is the historical spelling of "N declares the
     fundamental identity": it is applied to ``N`` itself
@@ -491,6 +619,8 @@ def _tilde_engine(N, registry, *, declare_fi: bool = False):
         eng.register(rule)
     for rule in N.engine_rules(registry, phase="declared"):
         eng.register(rule)
+    if swap and N.declares("fundamental-identity"):
+        eng.register(FIPairingSwapConsequence(N, registry))
     return eng
 
 

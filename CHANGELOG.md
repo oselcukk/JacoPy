@@ -36,6 +36,18 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Fixed (K-SAG F26 B03: the tilde engine cites the derived FI pairing swap)
+
+- `nambu_tilde_engine(N, reg)` of a structure that declares the fundamental identity (or with `declare_fi=True`)
+  carries the new rule `tilde_calculus.FIPairingSwapConsequence` (role `theorem`). At each pairing-swap site
+  `Π(dι_{Πa}b)` (the old rule's site test, `pairing_swap_site`) it derives the record `fi_pairing_swap` from the
+  declared FI and cites it: the step's `cites` is that record, `requires` names the FI declaration only, and the
+  record's chain replays. A site the derivation does not reach is left alone. Since `FISharpPairingSwapDefinition`
+  was removed only the builders cited the record, so `ExpandAndSimplify` on the engine itself (the paper suite's
+  use, B03 checks 13 and 27, `p = 2, 3`) left `Π(dι_{Πη}ω) + Π(dι_{Πω}η)` as the residual; it closes again.
+  Without the declaration the engine holds no such rule. The engine holds one rule more when the FI is declared
+  (`len(engine.definitions)`).
+
 ### Changed (K-SAG Phase 2.6, Closed round)
 
 - **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no

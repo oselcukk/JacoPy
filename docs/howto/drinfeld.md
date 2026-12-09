@@ -308,7 +308,7 @@ builders. They live in submodules and are not exported by the facade.
 | Rule | Mathematical counterpart |
 |---|---|
 | `InteriorAnticommuteDefinition` | $\iota_X\iota_Y x\to-\iota_Y\iota_X x$ (canonical order; alternation of forms) |
-| `tilde_calculus.fi_pairing_swap` (a derived record, not a rule class) | consequence of FI: $\Pi(d(\iota_{\Pi a}b))=-\Pi(d(\iota_{\Pi b}a))$, derived from the declared FI by the engine (FI at both orderings, Lie antisymmetry, the Koszul symmetric part) and registered as a theorem only at the sites a proof's residual shows, after which the proof is tried again; only under the Cartan $d$ of $TM$; without the FI declaration there is no record |
+| `tilde_calculus.fi_pairing_swap` (a derived record); `FIPairingSwapConsequence` (the rule citing it) | consequence of FI: $\Pi(d(\iota_{\Pi a}b))=-\Pi(d(\iota_{\Pi b}a))$, derived from the declared FI by the engine (FI at both orderings, Lie antisymmetry, the Koszul symmetric part); `nambu_tilde_engine` of a structure that declares the FI carries `FIPairingSwapConsequence`, which derives the record at each site it meets and cites it (the step's `cites`; `requires` names the FI declaration only); builders also register the record at the sites a residual shows and try again; only under the Cartan $d$ of $TM$; without the FI declaration there is no record and no rule |
 | `NambuSharpPairingEvalDefinition` | $\langle\beta,\Pi\omega\rangle\to\Pi(\alpha_1,\dots,\alpha_p,\beta)$ for $\omega=\alpha_1\wedge\dots\wedge\alpha_p$ |
 
 The canonical wedge order inside the form slot of a sharp ($\psi^\sharp(\eta\wedge\omega)=-\psi^\sharp(\omega\wedge\eta)$)
