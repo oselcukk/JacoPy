@@ -1367,6 +1367,26 @@ def _keepable_reads(reads) -> bool:
     return True
 
 
+def _unique_slice(log: list, start: int) -> tuple:
+    """THE reads one typing computation rests on: its own slice ``log[start:]``
+    with each entry object once, first-seen order
+    (:func:`~jacopy.core.registry.unique_reads`; K-SAG F26 speed phase 1,
+    item 2). The live slice is rewritten to the same sequence, so a memo hit
+    replays exactly what the computation left in the log. Never keyed
+    against the entries before ``start``: an earlier slice (a sibling's
+    computation, an earlier candidate rule) reading the same answer does not
+    take it out of this one. Every slice still open on ``log`` starts at or
+    before ``start`` (the computations inside this one are closed), so it
+    keeps each entry it held."""
+    from jacopy.core.registry import unique_reads  # noqa: WPS433
+
+    part = log[start:]
+    reads = unique_reads(part)
+    if len(reads) != len(part):
+        log[start:] = reads
+    return tuple(reads)
+
+
 def _node_cache_put(node, registry, version, value, reads) -> None:
     token = _run_token()
     if registry is None or token is None:
@@ -1518,7 +1538,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
             if entry is None or entry[3] != self._version:
                 return  # computed across a registry change (or not opened here): not stored
             _, log, start, _, _ = entry
-            reads = tuple(log[start:])
+            reads = _unique_slice(log, start)  # each read once (a nested memo hit replays its reads every time)
             dict.__setitem__(self, key, value)
             if reads:
                 self._reads[key] = reads
