@@ -648,8 +648,9 @@ class ProofResult:
     #: closes if they hold. Also in ``requires``; empty for every other verdict
     closes_if: Tuple[Assumption, ...] = ()
     #: an ``ERROR`` result: the exception the library's own code raised (its type and message; K-SAG F26 core
-    #: round, mk-A2). ``None`` for every other status (a builder's ``ERROR`` copied from a leg may name it only
-    #: in its reason)
+    #: round, mk-A2). ``None`` for every other status. A builder's ``ERROR`` built from an ``ERROR`` leg by
+    #: :func:`jacopy.proof.legs.leg_failed` carries the leg's ``error``; a builder that builds its ``ERROR``
+    #: result itself may leave it ``None`` and name the exception only in its reason
     error: Optional[RaisedError] = None
 
     def __post_init__(self) -> None:
