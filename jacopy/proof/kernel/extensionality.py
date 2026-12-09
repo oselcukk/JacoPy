@@ -1824,7 +1824,7 @@ class _ZeroTable:
     def __getitem__(self, cls):
         row = self.get(cls)
         if row is None:
-            raise KeyError(cls)
+            raise JacoPyValueError(f"{getattr(cls, '__name__', cls)!s} has no row in the zero table")
         return row
 
     def __contains__(self, cls):
