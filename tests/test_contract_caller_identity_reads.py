@@ -549,6 +549,8 @@ MEMBER_ALLOWED = {
     # the proving engine's zero query, remembered for one entry run (K-SAG F26-MEK item 5, K5-m)
     ("proof/result.py", "engine_zero", "key in run"): "key built by identity_key (and the held objects' identity)",
     ("proof/result.py", "engine_zero", "run[key]"): "key built by identity_key (and the held objects' identity)",
+    # the zero judgment's index-hypothesis check: (sort, identity_key(var.key)) variable keys
+    ("proof/result.py", "_rests_on_an_index_hypothesis", "key in free"): "key built by identity_key",
     ("proof/result.py", "bump", "key in table"): "requirement record keys",
     ("proof/result.py", "bump", "table[key]"): "requirement record keys",
     ("proof/result.py", "_accepts", "name in inspect.signature(method).parameters"): "parameter names",

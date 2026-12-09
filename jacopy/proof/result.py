@@ -1357,12 +1357,19 @@ def _rests_on_an_index_hypothesis(steps, b: Expr) -> bool:
     from jacopy.core.binding import free_vars
     from jacopy.core.index import requirements_among
 
-    free = free_vars(b)
+    # a variable is read by THE identity (an index by its label, an atom by identity_key): a caller's
+    # __eq__ / __hash__ never decides which free variable a requirement is about (K1 r2 K-1)
+    free = {(v.sort, _identity_key(v.key)) for v in free_vars(b)}
     stack = list(steps)
     while stack:
         step = stack.pop()
         for requirement in requirements_among(step.registry_facts):
-            if requirement.hypothesis and (requirement.position is not None or requirement.var in free):
+            if not requirement.hypothesis:
+                continue
+            if requirement.position is not None:
+                return True
+            key = (requirement.var.sort, _identity_key(requirement.var.key))
+            if key in free:
                 return True
         stack.extend(step.children)
     return False
