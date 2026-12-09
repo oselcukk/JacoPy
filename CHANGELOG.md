@@ -36,6 +36,19 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Fixed (K-SAG F26 ADSIRA: a rule decision never reads a display name)
+
+- `tilde_calculus.InteriorAnticommuteDefinition` ordered `ι_X ι_Y` by the printed text of the subscripts
+  (`_repr_inner()`). A display name is no part of the identity of several nodes (`lie_bracket_vf(X, Y, name="A")
+  == lie_bracket_vf(X, Y, name="Z")`), so two equal terms got two different chains and the name the caller chose
+  changed the proof (the number of steps too). The rule now orders by THE structural order
+  (`jacopy.core.order.precedes`), as its twin `r_twisted.TildeInteriorAnticommuteDefinition` does; a sharp
+  (`NambuSharpVF`) subscript still goes outermost. Chains through the rule may orient the other way (a sign
+  and the order of the two interiors; the verdicts do not change).
+- A ratchet scans every rule's decision path (`matches`, `_matches_shape`, `_parts`, `rewrite`, `apply` and
+  what they call) for a printed text or a display name read outside a message; the remaining reads are listed
+  with their reason.
+
 ### Fixed (K-SAG F26 B03: the tilde engine cites the derived FI pairing swap)
 
 - `nambu_tilde_engine(N, reg)` of a structure that declares the fundamental identity (or with `declare_fi=True`)

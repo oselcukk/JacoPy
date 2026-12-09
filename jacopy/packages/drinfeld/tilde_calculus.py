@@ -176,14 +176,15 @@ class InteriorAnticommuteDefinition(Definition):
             return None
         # Canonical order: SHARP-subscripted interiors outermost
         # (so ι_W ι_{Πω} → −ι_{Πω} ι_W and the FI pairing-swap rule
-        # can see the sharp directly under d), then repr order.
-        def key(v):
-            return (
-                0 if isinstance(v, NambuSharpVF) else 1,
-                v._repr_inner(),
-            )
-
-        if key(X) <= key(Y):
+        # can see the sharp directly under d), then THE structural order
+        # (jacopy.core.order.precedes), never the printed text: a display
+        # name is no part of the identity, and two equal terms get one
+        # chain (K-SAG F26 ADSIRA)
+        x_sharp, y_sharp = isinstance(X, NambuSharpVF), isinstance(Y, NambuSharpVF)
+        if x_sharp != y_sharp:
+            if x_sharp:
+                return None
+        elif not precedes(Y, X):
             return None
         return sign, X, Y, inner.arg
 
