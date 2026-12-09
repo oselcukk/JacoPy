@@ -123,7 +123,7 @@ See [Defining objects](objects.md) and [Algebroids](algebroids.md).
 |---|---|
 | algebroid axioms | `algebroid("C", declare=("courant",))` |
 | add an axiom later | `E.with_declarations("antisymmetric")` |
-| $d\omega=0$ (recorded) | `reg.declare(omega, Closed())` |
+| $d\omega=0$ (read by the engines; in `requires`) | `reg.declare(omega, Closed())` |
 | is $\omega$ closed? | `reg.has(omega, Closed)` |
 | a single assumption $[X,Y]=0$ | `engX.register(ExplicitAssumption(jacopy.lie_bracket(X, Y), jacopy.Zero))` |
 

@@ -11,6 +11,20 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG Phase 2.6, Closed round)
+
+- **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no
+  engine rule read. The three root engines (`default_engine`, `tangent_engine`, `algebroid_engine`, and every
+  engine built from them) now register `jacopy.central.tangent.cartan_rules.ClosedFormDefinition`: the de Rham
+  `d(omega)` of a declared form of `TM` (or `d(f)` of a declared function, a closed 0-form) rewrites to `0`, and
+  every result whose chain uses it lists the declaration (`registry declaration: Closed() on omega`) in its
+  `requires`. The declaration belongs to the declared object (a same-named form of another degree or bundle, or a
+  symbol, is another object). It is not yet read for forms of other bundles (closed for an algebroid differential
+  the bundle alone does not fix); such a declaration is accepted as before and never zeroes the de Rham `d`.
+  Nothing else is derived from `Closed`: `L_X omega = d(iota_X omega)` closes with Cartan's formula registered.
+  Without the declaration `d(omega)` stays open, as before. `declaration_readers()` lists `Closed` as read;
+  `Poisson` is the one annotation left. The root engines hold one rule more (`len(engine.definitions)`).
+
 ### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
 
 - **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable

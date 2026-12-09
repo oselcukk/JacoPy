@@ -35,11 +35,13 @@ side gives zero.
 - A commutator node applied to a function, `jacopy.Act(commutator(L_X, L_Y), f)`, is left
   as it is. Write $\mathcal L_X\mathcal L_Yf-\mathcal L_Y\mathcal L_Xf$ explicitly (this is
   what `tg.prove_L_L_commutator_on_functions` does).
-- Registry declarations other than `Scalar`, `Graded` and the order
+- Registry declarations other than `Scalar`, `Graded`, `Closed` and the order
   relations of operators (`AntiCommute`, `Commute`) are recorded but not used by the engines. Declaring `Closed` on
-  $\omega$ does not reduce $d\omega$ to zero; to use such a fact in a proof, add it as an
-  `ExplicitAssumption` or use the package structure that declares it (for example
-  `symplectic_engine(..., declare_closed=True)` on the [Poisson](poisson.md) page).
+  $\omega$ reduces the de Rham $d\omega$ to zero in every root engine, and the result lists the declaration in
+  its `requires`. It is not yet read for forms of other bundles (`forms(..., bundle=A.bundle)`): such a form is
+  closed for an algebroid differential, which the bundle alone does not fix; there, add the fact as an
+  `ExplicitAssumption`. Nothing else is derived from `Closed` (no shortcut for $\mathcal L_X\omega$: register
+  Cartan's formula and let $d\omega=0$ do the rest).
 
 ## The general bracket Jacobi verifier
 
