@@ -1,6 +1,7 @@
 """
 Metric-invariance compatibility conditions — DD App D
-[DD = arXiv:2312.06584] eqs DD (D.14)-(D.19) [the DD (4.44)-(4.50)
+[DD = arXiv:2312.06584] eqs DD (D.14)-(D.19) (JHEP numbering; arXiv v1
+(9.26)-(9.31)) [the DD (4.44)-(4.50)
 family in tilde instantiation]: the ``g_Z`` metric layer of the
 double and Roytenberg modules closes the metric-invariance axis of the bialgebroid programme.
 

@@ -1,6 +1,7 @@
 """
 The Nambu tilde calculus IS a calculus — App D instantiation of the
-drinfeld paper [DD = arXiv:2312.06584], eqs DD (D.5)-(D.13).
+drinfeld paper [DD = arXiv:2312.06584], eqs DD (D.5)-(D.13)
+(JHEP numbering; arXiv v1 (9.17)-(9.25)).
 
 The double and twist modules built the tilde elements ``ℒ̃`` (:func:`~jacopy.
 packages.drinfeld.double.lie_tilde_nambu`), ``ι̃_ω V = ι_V ω`` and
