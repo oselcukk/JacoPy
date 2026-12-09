@@ -69,6 +69,11 @@ LINEARITY = {
     ("Curvature", 0): ("any", "R(X, Y)Z is a tensor: linear in X"),
     ("Curvature", 1): ("any", "R(X, Y)Z is a tensor: linear in Y"),
     ("Curvature", 2): ("any", "R(X, Y)Z is a tensor: linear in Z"),
+    ("Torsion", 0): ("any", "T(X, Y) = nabla_X Y - nabla_Y X - [X, Y] is a tensor: linear in X"),
+    ("Torsion", 1): ("any", "T(X, Y) is a tensor (antisymmetric): linear in Y"),
+    ("NonMetricity", 0): ("any", "Q(X, Y, Z) = X(g(Y, Z)) - g(nabla_X Y, Z) - g(Y, nabla_X Z) = (nabla_X g)(Y, Z): C-infinity-linear in the direction X"),
+    ("NonMetricity", 1): ("any", "Q(X, Y, Z) = (nabla g)(X; Y, Z) is a tensor: linear in Y"),
+    ("NonMetricity", 2): ("any", "Q(X, Y, Z) = (nabla g)(X; Y, Z) is a tensor: linear in Z"),
     ("PsiSec", 0): ("any", "Psi(u) for the twist's bundle map Psi is linear in u"),
     ("PsiInvSec", 0): ("any", "Psi^{-1}(u) for the inverse bundle map is linear in u"),
     ("BD", 0): ("any", "d(r): the precalculus differential is linear in r"),
@@ -97,8 +102,6 @@ NOT_IN_TABLE = {
     "Act": "an operator application: product_rule's and the engines' contract (the siblings, not this table)",
     "Wedge": "n-ary product: the canonical form absorbs 0 ^ x; _zero_why counts it linear by the kernel's list",
     "IndexedSum": "a finite frame sum is judged apart (_finite_frame_sum); a tuple range is no frame range",
-    "Torsion": "linear (a tensor); NOT declared: the metric-affine package belongs to another round (two lines)",
-    "NonMetricity": "linear (a tensor); NOT declared: the metric-affine package belongs to another round",
     "InverseMetric": "not linear in the metric (an inverse)",
     "CourantD": "its module grants only the Leibniz law (L); linearity is a separate declared assumption",
     "Metric": "an atom", "Tensor": "an atom", "VectorField": "an atom", "Form": "an atom", "PVector": "an atom",
@@ -375,8 +378,6 @@ def test_a_linear_zero_closes_with_the_ordinary_prove(label):
         pytest.skip(KNOWN_OPEN[label])
     rows = {lab: e for lab, _, e in _rows("plain")}
     cls = label.split("[")[0]
-    if cls in ("Torsion", "NonMetricity"):
-        pytest.skip(NOT_IN_TABLE[cls])
     W = _world("plain")
     if cls == "CourantD":  # not declared linear: D(0) = 0 needs the module's separate assumption
         assert prove(rows[label], Z, registry=W["reg"]).status != CLOSED, label

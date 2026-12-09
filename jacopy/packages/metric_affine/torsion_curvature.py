@@ -47,6 +47,7 @@ class Torsion(Derivation):
     (degree-0 atom, wedge degree 1; slot protocol on ``X, Y``)."""
 
     __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_structure")
+    linear_edges = ((0, "any"), (1, "any"))  # T(X, Y) = ∇_X Y − ∇_Y X − [X, Y] is a tensor: linear in X and Y
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
