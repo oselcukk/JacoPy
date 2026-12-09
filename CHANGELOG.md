@@ -51,10 +51,29 @@ of commit `0b00e1b` (2026-09-30).
   `kind_cache(registry, run=True)` (opened by `_firings`) also reads and writes a table of the typing run,
   keyed by the registry's identity and version and the typing mode; only a library atom without slots or a
   pure library tree whose whole payload is library-plain is kept, with library reads only; never a caller's
-  node, never inside an abstraction, never an error; nothing is shared between two proofs
-  (`tests/test_contract_kind_run_memo.py`). No chain, `requires` or verdict changes. An atom with slots
-  (`Interior`, `LieDerivative`, …) is still typed in every pass: it is never marked a pure tree (a separate,
-  audited change).
+  node, never inside an abstraction, never an error. The table lives for the outermost proof entry: nothing is
+  shared between two proofs run one after the other, while a `prove` nested in another (a strategy's, the
+  proving engine's zero query) shares the enclosing run's table; `certify` opens a run of its own (see the
+  correction below) (`tests/test_contract_kind_run_memo.py`). No chain, `requires` or verdict changes. An atom
+  with slots (`Interior`, `LieDerivative`, …) is still typed in every pass: it is never marked a pure tree (a
+  separate, audited change).
+
+### Fixed (K-SAG F26 speed phase 2, correction 1: the typing memories and THE zero judgment; THE kernel's run)
+
+- **No typing crosses THE library zero judgment's border.** Inside the judgment's own normalization a power's
+  definedness does not read the library's normal form, so a power types differently there
+  (`((2^(1/2))^2 - 2)^(-1)`: a mismatch outside, unknown inside). The node cache, the registry-free context cache
+  and the run's shared table had no part of their key for it: a tree (or an equal new one) typed inside was
+  answered outside in the same run, and the reverse. While the judgment is open these memories are now neither
+  read nor written, and a call's memo (`kind_cache`) is that of the judgment only (it is emptied when the
+  judgment opens or closes, as on a typing-mode change). Of the 20 context variables and thread-local flags the
+  typing may meet, only this one changed a type in a measured sample; no stale answer was seen in 20 test
+  modules' real flow (`tests/test_contract_kind_zero_judgment_memo.py`).
+- **`certify` types in a run of its own.** A `prove` calls `certify` inside its own typing run, so THE kernel's
+  re-walk of the chain could answer from the typings the producer's search left. `certify` now always opens a
+  fresh run, with no call's memo open, and resumes the enclosing run and memo afterwards: a wrong typing planted
+  in the producer's memories is not read. No chain, `requires` or verdict changes over the nine speed
+  representatives; the CPU cost is within the run-to-run spread.
 ### Fixed (K-SAG F26: the order-scan record is kept per slice)
 
 - **A step that moves a factor records the factor's absent `NonCommuting` declarations, whatever ran before it.**
