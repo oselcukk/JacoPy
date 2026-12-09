@@ -36,6 +36,26 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
+
+- **A registry-free typing is kept per node for the run.** Building a pairing asks `kind_of(x)` with no
+  registry (the storage order of `⟨·, ·⟩`); each call typed the whole tree afresh, because the node's typing
+  cache was closed to that path (a calculus hook reads the proof context's registry). The node cache now keeps
+  such a typing too, keyed by the context it reads: the context registry's identity and version and the typing
+  mode. Only inside a typing run (one `prove` / `certify`), only for a pure library tree whose whole payload is
+  library-plain (no caller's calculus, hook or callable), with library reads only, never while an operand
+  abstraction is open; an error is never kept; a hit replays the recorded reads
+  (`tests/test_contract_kind_context_cache.py`).
+- **A matching pass shares a plain library node's typing with the later passes of the same proof.** Each
+  `ExpansionEngine._firings` call opened its own typing memo, so every pass typed the same atoms again.
+  `kind_cache(registry, run=True)` (opened by `_firings`) also reads and writes a table of the typing run,
+  keyed by the registry's identity and version and the typing mode; only a library atom without slots or a
+  pure library tree whose whole payload is library-plain is kept, with library reads only; never a caller's
+  node, never inside an abstraction, never an error; nothing is shared between two proofs
+  (`tests/test_contract_kind_run_memo.py`). No chain, `requires` or verdict changes. An atom with slots
+  (`Interior`, `LieDerivative`, …) is still typed in every pass: it is never marked a pure tree (a separate,
+  audited change).
+
 ### Changed (K-SAG F26 speed phase 1: the read log is not copied over and over)
 
 - **The read log holds each entry once per slice.** A `kind_of` computation kept every read its slice of the log
