@@ -436,7 +436,7 @@ class EmptyMemo:
         if t is _BOUND_VAR:
             e = self.enc(v.key)
             return _NO if e is _NO else ("bound-var", v.sort, e)
-        if t is _REGISTRY and v._by_predicate:
+        if t is _REGISTRY and v.has_predicate_declarations():
             return _NO  # a registry with a caller's predicate declaration answers by the caller's code
         if (isinstance(v, type) and _library(v)) or _library(t):
             self.keep.append(v)  # its id is not reused while the memo stands
@@ -603,7 +603,7 @@ def _registry_refusal(reg):
 
     if type(reg) is not PropertyRegistry:
         return "registry"
-    if reg._by_predicate:
+    if reg.has_predicate_declarations():
         return "predicate"
     return None
 
