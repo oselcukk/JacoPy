@@ -75,6 +75,7 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
+from jacopy.proof.empty_memo import kernel_entry
 from jacopy.proof.expansion import caller_interrupt, callers_rewrite, is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
@@ -2247,6 +2248,7 @@ def _typing_run(fn=None, *, fresh: bool = False):
     return wrapper
 
 
+@kernel_entry  # THE kernel: no pass memo under it (K-SAG F26 I3)
 @_typing_run(fresh=True)
 @_caller_code_boundary
 def certify(

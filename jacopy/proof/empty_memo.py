@@ -26,7 +26,8 @@ within the pass while nothing it could depend on changed:
   is emptied at once;
 * the memo lives in one pass only (a local of the pass), is never shared with
   a nested computation (a rule's own normalization opens its own), and is
-  never opened inside :func:`jacopy.proof.result.certify` or the chain replay.
+  never opened inside :func:`jacopy.proof.result.certify` or the chain replay
+  (a context variable their entries set, :func:`kernel_entry`).
 
 Off by default. Environment (read once, at import):
 
@@ -46,11 +47,13 @@ Off by default. Environment (read once, at import):
 
 from __future__ import annotations
 
+import contextvars
+import functools
 import os
-import sys
 from fractions import Fraction
 
-__all__ = ["ShadowMismatch", "Observation", "EmptyMemo", "open_memo", "STATS", "MISMATCHES", "settings"]
+__all__ = ["ShadowMismatch", "Observation", "EmptyMemo", "open_memo", "in_kernel", "kernel_entry", "STATS",
+           "MISMATCHES", "settings"]
 
 
 def _flag(name: str) -> bool:
@@ -95,39 +98,32 @@ class ShadowMismatch(BaseException):
 
 
 # --------------------------------------------------------------------- #
-# kernel detection                                                      #
+# the kernel switch                                                     #
 # --------------------------------------------------------------------- #
 
-_KERNEL_CODES: list = []
+#: set while THE proof kernel runs (:func:`jacopy.proof.result.certify`, the chain replay
+#: :func:`jacopy.proof.replay.replay`; :func:`kernel_entry`): no pass memo is opened under it
+_KERNEL = contextvars.ContextVar("jacopy_empty_memo_kernel", default=False)
 
 
-def _kernel_code_ids() -> frozenset:
-    if not _KERNEL_CODES:
-        import inspect
-
-        from jacopy.proof import replay as _replay  # noqa: WPS433
-        from jacopy.proof import result as _result  # noqa: WPS433
-
-        codes = []
-        for fn in (_result.certify, _replay.replay):
-            inner = inspect.unwrap(fn)
-            code = getattr(inner, "__code__", None)
-            if code is not None:
-                codes.append(code)
-        _KERNEL_CODES.append((tuple(codes), frozenset(id(c) for c in codes)))
-    return _KERNEL_CODES[0][1]
+def in_kernel() -> bool:
+    """Is THE proof kernel (:func:`~jacopy.proof.result.certify`, the chain replay) running in this context?"""
+    return _KERNEL.get()
 
 
-def _in_kernel() -> bool:
-    """Is :func:`~jacopy.proof.result.certify` (or the chain replay) running
-    on this thread's stack? Asked once per pass, only while the memo is on."""
-    ids = _kernel_code_ids()
-    f = sys._getframe(1)
-    while f is not None:
-        if id(f.f_code) in ids:
-            return True
-        f = f.f_back
-    return False
+def kernel_entry(fn):
+    """Mark ``fn`` as an entry of THE proof kernel: while it runs (in this context, nested calls included) the
+    pass memo is never opened."""
+
+    @functools.wraps(fn)
+    def kernel(*args, **kwargs):
+        token = _KERNEL.set(True)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _KERNEL.reset(token)
+
+    return kernel
 
 
 # --------------------------------------------------------------------- #
@@ -622,7 +618,7 @@ def open_memo(engine):
 
     if type(engine) is not ExpansionEngine:
         return None
-    if _in_kernel():
+    if _KERNEL.get():
         _count("off:kernel")
         return None
     _count("passes")

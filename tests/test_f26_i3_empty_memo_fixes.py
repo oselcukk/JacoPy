@@ -260,3 +260,91 @@ def test_shadow_mismatch_passes_every_library_boundary(monkeypatch):
     eng, expr, reg, passes = _raises_once_at_x()
     with pytest.raises(M.ShadowMismatch, match="shadow mismatch"):
         _norm(eng, expr, reg, passes)
+
+
+# --------------------------------------------------------------------- #
+# 3. the kernel switch is a context variable                             #
+# --------------------------------------------------------------------- #
+
+
+def _inverse_power_goal(k):
+    """A goal holding ``(f + k·g − g)^(-1)``: the kernel's definedness judgment normalizes the base."""
+    from jacopy.core.expr import Integer, Neg, Power, Product
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    return Power(Sum(f, Product(Integer(k), g), Neg(g)), Integer(-1)), reg
+
+
+def _spy_kernel(monkeypatch):
+    """Count the memos opened while :func:`~jacopy.proof.result.certify` runs (a depth counter around the
+    module's ``certify``, which every entry looks up at call time)."""
+    from jacopy.proof import result as R
+
+    depth, opened = [0], []
+    real_certify, real_open = R.certify, M.open_memo
+
+    def certify(*a, **k):
+        depth[0] += 1
+        try:
+            return real_certify(*a, **k)
+        finally:
+            depth[0] -= 1
+
+    def open_memo(engine):
+        memo = real_open(engine)
+        if memo is not None and depth[0]:
+            opened.append(memo)
+        return memo
+
+    monkeypatch.setattr(R, "certify", certify)
+    monkeypatch.setattr(M, "open_memo", open_memo)
+    return opened
+
+
+def test_kernel_switch_survives_a_replaced_code_object(monkeypatch):
+    """IPython's ``%autoreload`` replaces a function's ``__code__``; the kernel is still recognized (it was a
+    frozen set of code objects found on the stack)."""
+    import inspect
+
+    from jacopy.proof import prove
+    from jacopy.proof import result as R
+
+    _set_mode(monkeypatch, "on")
+    P, reg = _inverse_power_goal(2)
+    prove(P, P, registry=reg)  # the first use (a lazily built kernel table, if any, is built here)
+    inner = inspect.unwrap(R.certify)
+    opened = _spy_kernel(monkeypatch)
+    monkeypatch.setattr(inner, "__code__", inner.__code__.replace())
+    M.STATS.clear()
+    P, reg = _inverse_power_goal(3)
+    prove(P, P, registry=reg)
+    assert M.STATS.get("off:kernel", 0) >= 1  # passes were asked for inside the kernel ...
+    assert opened == []  # ... and none was opened
+
+
+def test_kernel_switch_is_set_by_certify_and_replay(monkeypatch):
+    from jacopy.proof import replay as RP
+    from jacopy.proof import result as R
+
+    seen = []
+
+    def look(*_a, **_k):
+        seen.append(M.in_kernel())
+        raise _Stop()
+
+    class _Stop(BaseException):
+        pass
+
+    from types import SimpleNamespace
+
+    assert M.in_kernel() is False
+    monkeypatch.setattr(R, "_context_registry", look)  # the first thing certify asks
+    with pytest.raises(_Stop):
+        R.certify(R.Goal(Symbol("a"), Symbol("a")), R.ProofChain([]))
+    monkeypatch.setattr(RP, "same_value", look)  # the first thing replay asks of a step
+    step = SimpleNamespace(before=Symbol("a"), after=Symbol("a"), rule="r", registry_facts=())
+    with pytest.raises(_Stop):
+        RP.replay(Symbol("a"), [step])
+    assert seen == [True, True]
+    assert M.in_kernel() is False

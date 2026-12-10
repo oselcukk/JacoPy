@@ -79,6 +79,10 @@ of commit `0b00e1b` (2026-09-30).
   the thread silently), and `except ShadowMismatch` / `pytest.raises(ShadowMismatch)` no longer catch the
   caller's `sys.exit()`. It is the one exception class outside `JacoPyError`, listed with its reason in
   `tests/test_contract_errors.py`.
+- **The kernel switch is a context variable.** `certify` and the chain replay (`jacopy.proof.replay.replay`)
+  carry `jacopy.proof.empty_memo.kernel_entry`, which sets a context variable while they run; the memo is
+  never opened under it. The memo no longer scans the call stack for the kernel's code objects, a detection
+  that a replaced code object (IPython's `%autoreload`) defeated.
 
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
