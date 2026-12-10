@@ -17,7 +17,9 @@ within the pass while nothing it could depend on changed:
   outside their ``_key`` — a display name, a binder's dummy — get different
   keys), with the scope of the site (each binder's variable, dummy and
   range). Only library classes are read; a caller's node, value or range
-  makes the site bypass the memo (it is asked as before);
+  makes the site bypass the memo (it is asked as before), and so does a
+  registry holding a caller's PREDICATE declaration (the context's, the
+  engine's, one a rule holds: its answers are the caller's code's);
 * the STAMP of the memo (engine epoch, registry epoch, the proof context and
   the context variables the gate's rules read) is read at the start of every
   step and after every query the memo did not answer; when it moved, the memo
@@ -157,22 +159,22 @@ def _stamp_vars() -> list:
 
 
 #: the library objects the hot path reads, bound once (:func:`_bind`; the modules import this one lazily)
-_ENGINE_EPOCH = _REGISTRY_EPOCH = _READS = _PENDING = _RUN_TOKEN = _EXPR = _BOUND_VAR = None
+_ENGINE_EPOCH = _REGISTRY_EPOCH = _READS = _PENDING = _RUN_TOKEN = _EXPR = _BOUND_VAR = _REGISTRY = None
 
 
 def _bind() -> None:
-    global _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING, _RUN_TOKEN, _EXPR, _BOUND_VAR
+    global _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING, _RUN_TOKEN, _EXPR, _BOUND_VAR, _REGISTRY
     if _EXPR is not None:
         return
     from jacopy.central.objects.kind import _run_token  # noqa: WPS433
     from jacopy.core.binding import BoundVar  # noqa: WPS433
     from jacopy.core.expr import Expr  # noqa: WPS433
-    from jacopy.core.registry import _EPOCH, _READS as reads  # noqa: WPS433
+    from jacopy.core.registry import _EPOCH, _READS as reads, PropertyRegistry  # noqa: WPS433
     from jacopy.proof.expansion import _ENGINE_EPOCH as engine_epoch  # noqa: WPS433
     from jacopy.proof.theorems import _PENDING as pending  # noqa: WPS433
 
     _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING = engine_epoch, _EPOCH, reads, pending
-    _RUN_TOKEN, _BOUND_VAR = _run_token, BoundVar
+    _RUN_TOKEN, _BOUND_VAR, _REGISTRY = _run_token, BoundVar, PropertyRegistry
     _stamp_vars()
     _EXPR = Expr
 
@@ -334,21 +336,24 @@ class EmptyMemo:
         ctx = current_context()
         regs = [ctx[0] if ctx else None, getattr(self.engine, "_registry", None)]
         for reg in regs:
-            if reg is not None and not _plain_registry(reg):
-                _count("bypass:registry")
+            why = None if reg is None else _registry_refusal(reg)
+            if why is not None:
+                _count("bypass:" + why)
                 return False
         return True
 
     # -- the key -------------------------------------------------------- #
 
-    def _candidates_ok(self, site) -> bool:
+    def _candidates_refusal(self, site):
+        """Why the candidates of ``site`` make it bypass the memo (``"rule"``: a caller's rule; ``"registry"`` /
+        ``"predicate"``: a registry a rule holds), or ``None``. Judged once per site class while the stamp stands."""
         t = type(site)
-        hit = self.cands.get(t)
-        if hit is not None:
+        hit = self.cands.get(t, False)
+        if hit is not False:
             return hit
         from jacopy.algebra.derivation import Act  # noqa: WPS433
 
-        ok = True
+        why = None
         rules = [d for _, d in self.engine._candidates(site)]
         if isinstance(site, Act):
             from jacopy.proof.expansion import _SCALAR_CONTRACT  # noqa: WPS433
@@ -356,14 +361,16 @@ class EmptyMemo:
             rules.append(_SCALAR_CONTRACT)
         for d in rules:
             if not _library_rule(d):
-                ok = False
+                why = "rule"
                 break
-            reg = getattr(d, "_registry", None)
-            if reg is not None and not _plain_registry(reg):
-                ok = False
+            for reg in _held_registries(d):
+                why = _registry_refusal(reg)
+                if why is not None:
+                    break
+            if why is not None:
                 break
-        self.cands[t] = ok
-        return ok
+        self.cands[t] = why
+        return why
 
     def node(self, x):
         """The number of ``x``'s tree in this memo: equal numbers = the same class and the same stored fields, all
@@ -420,6 +427,8 @@ class EmptyMemo:
         if t is _BOUND_VAR:
             e = self.enc(v.key)
             return _NO if e is _NO else ("bound-var", v.sort, e)
+        if t is _REGISTRY and v._by_predicate:
+            return _NO  # a registry with a caller's predicate declaration answers by the caller's code
         if (isinstance(v, type) and _library(v)) or _library(t):
             self.keep.append(v)  # its id is not reused while the memo stands
             return ("is", id(v))
@@ -430,8 +439,9 @@ class EmptyMemo:
         if self.state[1]:
             return None
         try:
-            if not self._candidates_ok(site):
-                _count("bypass:rule")
+            why = self._candidates_refusal(site)
+            if why is not None:
+                _count("bypass:" + why)
                 return None
             n = self.node(site)
             if n is _NO:
@@ -574,14 +584,33 @@ def _text(x) -> str:
         return f"<{type(x).__name__}>"
 
 
-def _plain_registry(reg) -> bool:
-    """A registry of the library's exact class (a subclass may answer by its own code). A caller's PREDICATE
-    declaration is not looked for here (the registry's stores are read by the registry only): like every
-    registry-keyed memo of the library (the typing memos), the memo takes a declaration's answers to be a function
-    of the node and the registry's version."""
+def _registry_refusal(reg):
+    """Why the memo may not rest on the answers of ``reg``, or ``None``. ``"registry"``: not of the library's exact
+    class (a subclass may answer by its own code). ``"predicate"``: it holds a caller's PREDICATE declaration
+    (:meth:`~jacopy.core.registry.PropertyRegistry.declare_for_predicate`): its answer is the caller's code's,
+    which may read a node's identity or outside state, not a function of the node's fields and the registry's
+    version (a declaration made later moves the registry epoch, so the context is judged again)."""
     from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
 
-    return type(reg) is PropertyRegistry
+    if type(reg) is not PropertyRegistry:
+        return "registry"
+    if reg._by_predicate:
+        return "predicate"
+    return None
+
+
+def _held_registries(rule) -> list:
+    """The registries a rule holds: its stored fields, and the stored fields of the non-node objects among them
+    (a structure, an algebra, a calculus holding its own registry)."""
+    from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
+
+    out = []
+    for _, v in _field_values(rule):
+        if isinstance(v, PropertyRegistry):
+            out.append(v)
+        elif not isinstance(v, (_EXPR, str, int, float, tuple, list, dict, frozenset, set, type)) and v is not None:
+            out.extend(w for _, w in _field_values(v) if isinstance(w, PropertyRegistry))
+    return out
 
 
 def open_memo(engine):
