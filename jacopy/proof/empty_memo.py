@@ -508,10 +508,19 @@ class EmptyMemo:
         self.refresh()
 
     def failed(self, site, scope, key, exc) -> None:
-        """A computed query raised (never kept)."""
+        """A computed query raised (never kept). The caller's interrupt (a
+        time limit, ``KeyboardInterrupt``; :func:`~jacopy.core.interrupt.caller_interrupt`)
+        is no answer of the site: it is not compared (it would land wherever
+        the computation stands) and propagates unchanged."""
         if key is not None:
             _count("unstored:exception")
         if self.state[2] is not None:
+            from jacopy.core.interrupt import caller_interrupt  # noqa: WPS433
+
+            if caller_interrupt(exc):
+                self.state[2] = None
+                _count("shadow:interrupted")
+                return
             self._compare(site, scope, key, None, None, exc)
 
     def _store(self, key, reads) -> None:

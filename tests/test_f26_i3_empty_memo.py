@@ -573,6 +573,41 @@ def test_off_by_default_does_nothing(monkeypatch):
     assert M.STATS == {}
 
 
+class _CallersTimeLimit(BaseException):
+    """A caller's time limit (a measurement wrapper's alarm raises one: a ``BaseException``)."""
+
+
+def test_shadow_lets_the_callers_interrupt_through(monkeypatch):
+    """An interrupt that lands in a query the memo would have answered is the caller's, not a disagreement: it
+    propagates unchanged (a time-limited measurement records "stopped", never a shadow mismatch)."""
+    def build():
+        reg = PropertyRegistry()
+        x, y, y2 = functions("x y y2", registry=reg)
+
+        class InterruptedLater(Definition):
+            name = "test: x is asked; the caller's alarm lands at its second ask"
+            anchor = Symbol
+
+            def matches(self, expr):
+                if expr == x:
+                    self._n = getattr(self, "_n", 0) + 1
+                    if self._n == 2:
+                        raise _CallersTimeLimit()
+                return False
+
+            def rewrite(self, expr):
+                return expr
+
+        return ExpansionEngine([InterruptedLater(), ExplicitAssumption(y, y2)], registry=reg), Sum(x, y), reg, ()
+
+    _set_mode(monkeypatch, "shadow", library_like=True)
+    monkeypatch.setattr(M, "LOG", None)
+    eng, expr, reg, passes = build()
+    with pytest.raises(_CallersTimeLimit):
+        _norm(eng, expr, reg, passes)
+    assert M.STATS.get("shadow:interrupted", 0) == 1 and M.STATS.get("shadow:mismatch", 0) == 0
+
+
 def test_shadow_raises_on_a_wrong_answer(monkeypatch):
     """Shadow mode is a real check: a memo told that an impure refusal was pure disagrees and raises."""
     real_end = M.Observation.end
