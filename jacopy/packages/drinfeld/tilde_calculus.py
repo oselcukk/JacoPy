@@ -516,11 +516,17 @@ def fi_consequence_rules(N, registry=None) -> List[Definition]:
     member (:func:`~jacopy.research.engine_assembly.assemble_engine`), so
     the order of structures never decides whether the swap is available.
     Each rule is bound to ``N`` (owner sealed; key ``(class, N's name)``):
-    two FI-declaring structures carry two rules, never one deduplicated."""
+    two FI-declaring structures carry two rules, never one deduplicated.
+
+    The declaration is read through the structure's own provider: the
+    swap rides exactly where ``N`` contributes its declared FI rule
+    (:class:`NambuMorphismDeclaration`, ``engine_rules(phase="declared")``)."""
     from jacopy.core.trust import _bind_structure
     from jacopy.packages.poisson.nambu import NambuPoissonStructure
 
-    if not isinstance(N, NambuPoissonStructure) or not N.declares("fundamental-identity"):
+    if not isinstance(N, NambuPoissonStructure):
+        return []
+    if not any(type(r) is NambuMorphismDeclaration for r in N.engine_rules(registry, phase="declared")):
         return []
     rule = FIPairingSwapConsequence(N, registry)
     _bind_structure(rule, N, identity=(type(rule).__name__, N.name))
