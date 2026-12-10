@@ -29,18 +29,22 @@ within the pass while nothing it could depend on changed:
   never opened inside :func:`jacopy.proof.result.certify` or the chain replay
   (a context variable their entries set, :func:`kernel_entry`).
 
-Off by default. Environment (read once, at import):
+On by default, stage 1 and stage 2a. Environment (read once, at import;
+:func:`_settings_from`):
 
-* ``JACOPY_EMPTY_MEMO=1`` — use the memo (stage 1: pure refusals only);
+* ``JACOPY_EMPTY_MEMO=0`` — turn the memo off (stage 1 and stage 2a); unset,
+  empty or ``1`` — on (stage 1: pure refusals);
+* ``JACOPY_EMPTY_MEMO_READS=0`` — turn stage 2a off only; unset, empty or
+  ``1`` — stage 2a follows ``JACOPY_EMPTY_MEMO`` (on unless the memo is
+  off): a refusal that left registry reads (no claim, no event) is kept too,
+  but only when no read log was open around the query, and it answers only
+  where none is open either;
 * ``JACOPY_EMPTY_MEMO_SHADOW=1`` — shadow mode: every query is still
   computed; where the memo WOULD have answered, its answer is compared with
   the computed one (answer, read count, claim count, rule events, exception
   type). A mismatch is counted, the first ones kept (:data:`MISMATCHES`), and
   :class:`ShadowMismatch` (a ``BaseException`` of its own: no engine
   boundary swallows it) is raised;
-* ``JACOPY_EMPTY_MEMO_READS=1`` — stage 2a: a refusal that left registry
-  reads (no claim, no event) is kept too, but only when no read log was open
-  around the query, and it answers only where none is open either;
 * ``JACOPY_EMPTY_MEMO_LOG=<path>`` — append the counters (at exit) and every
   shadow mismatch to ``path`` as JSON lines.
 """
@@ -56,18 +60,40 @@ __all__ = ["ShadowMismatch", "Observation", "EmptyMemo", "open_memo", "in_kernel
            "MISMATCHES", "settings"]
 
 
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in ("1", "on", "true", "yes")
+_ON = ("1", "on", "true", "yes")
+_OFF = ("0", "off", "false", "no")
 
 
-#: use the memo (stage 1)
-ENABLED = _flag("JACOPY_EMPTY_MEMO")
-#: shadow mode (compute every query, compare with the memo's answer)
-SHADOW = _flag("JACOPY_EMPTY_MEMO_SHADOW")
-#: stage 2a (refusals that left reads, only with no read log open around the query)
-READS = _flag("JACOPY_EMPTY_MEMO_READS")
-#: JSON-lines log of the counters and the shadow mismatches
-LOG = os.environ.get("JACOPY_EMPTY_MEMO_LOG") or None
+def _flag(environ, name: str) -> bool:
+    """An opt-in switch: on only for an explicit on value."""
+    return environ.get(name, "").strip().lower() in _ON
+
+
+def _switch(environ, name: str, default: bool) -> bool:
+    """A switch that is ``default`` unless set: off for an explicit off value, on for an explicit on value."""
+    value = environ.get(name, "").strip().lower()
+    if value in _OFF:
+        return False
+    if value in _ON:
+        return True
+    return default
+
+
+def _settings_from(environ) -> tuple:
+    """``(enabled, shadow, reads, log)`` from an environment mapping. The memo (stage 1) is on unless
+    ``JACOPY_EMPTY_MEMO`` is off; stage 2a is on unless ``JACOPY_EMPTY_MEMO_READS`` is off, and its default
+    follows the memo's (``JACOPY_EMPTY_MEMO=0`` turns both off). Shadow mode and the log are opt-in."""
+    enabled = _switch(environ, "JACOPY_EMPTY_MEMO", True)
+    shadow = _flag(environ, "JACOPY_EMPTY_MEMO_SHADOW")
+    reads = _switch(environ, "JACOPY_EMPTY_MEMO_READS", enabled)
+    log = environ.get("JACOPY_EMPTY_MEMO_LOG") or None
+    return enabled, shadow, reads, log
+
+
+#: use the memo (stage 1), shadow mode (compute every query, compare with the memo's answer), stage 2a
+#: (refusals that left reads, only with no read log open around the query), the JSON-lines log of the counters
+#: and the shadow mismatches
+ENABLED, SHADOW, READS, LOG = _settings_from(os.environ)
 
 #: entries per pass before the memo is emptied (bounds memory, never correctness)
 MAX_ENTRIES = 200_000

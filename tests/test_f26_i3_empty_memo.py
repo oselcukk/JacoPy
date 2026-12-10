@@ -565,11 +565,46 @@ def test_memo_is_off_inside_the_kernel(monkeypatch):
     assert M.STATS.get("passes", 0) >= 1  # outside the kernel the memo opens again
 
 
-def test_off_by_default_does_nothing(monkeypatch):
+def test_off_does_nothing(monkeypatch):
+    """With the memo turned off (``JACOPY_EMPTY_MEMO=0``) no pass opens it: the old code path."""
     _set_mode(monkeypatch, "off")
     eng, expr, reg, passes = _shared()
     _norm(eng, expr, reg, passes)
     assert M.STATS == {}
+
+
+def test_on_by_default_opens_the_memo(monkeypatch):
+    """With no environment variable set the memo is on (stage 1 and stage 2a): a pass opens it."""
+    enabled, shadow, reads, log = M._settings_from({})
+    assert (enabled, shadow, reads, log) == (True, False, True, None)
+    monkeypatch.setattr(M, "ENABLED", enabled)
+    monkeypatch.setattr(M, "SHADOW", shadow)
+    monkeypatch.setattr(M, "READS", reads)
+    M.STATS.clear()
+    eng, expr, reg, passes = _shared()
+    _norm(eng, expr, reg, passes)
+    assert M.STATS.get("passes", 0) >= 1
+
+
+@pytest.mark.parametrize("environ, expected", [
+    ({}, (True, False, True)),
+    ({"JACOPY_EMPTY_MEMO": ""}, (True, False, True)),
+    ({"JACOPY_EMPTY_MEMO": "1"}, (True, False, True)),
+    ({"JACOPY_EMPTY_MEMO": "0"}, (False, False, False)),
+    ({"JACOPY_EMPTY_MEMO": "off"}, (False, False, False)),
+    ({"JACOPY_EMPTY_MEMO_READS": "0"}, (True, False, False)),
+    ({"JACOPY_EMPTY_MEMO": "0", "JACOPY_EMPTY_MEMO_READS": "0"}, (False, False, False)),
+    ({"JACOPY_EMPTY_MEMO": "0", "JACOPY_EMPTY_MEMO_READS": "1"}, (False, False, True)),
+    ({"JACOPY_EMPTY_MEMO_SHADOW": "1"}, (True, True, True)),
+    ({"JACOPY_EMPTY_MEMO_SHADOW": "0"}, (True, False, True)),
+])
+def test_settings_from_the_environment(environ, expected):
+    """The switches: the memo and stage 2a are on unless turned off (``JACOPY_EMPTY_MEMO=0`` turns both off,
+    ``JACOPY_EMPTY_MEMO_READS=0`` stage 2a only); shadow mode is opt-in."""
+    enabled, shadow, reads, log = M._settings_from(environ)
+    assert (enabled, shadow, reads) == expected
+    assert log is None
+    assert M._settings_from({"JACOPY_EMPTY_MEMO_LOG": "/x/y.jsonl"})[3] == "/x/y.jsonl"
 
 
 class _CallersTimeLimit(BaseException):

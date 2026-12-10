@@ -36,6 +36,20 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 I3: the pass memo is on by default, stage 1 and stage 2a)
+
+- **The pass memo of pure refusals is on by default** (`jacopy/proof/empty_memo.py`), and so is stage 2a (a
+  refusal that left registry reads is kept too, only where no read log is open around the query). Where the
+  entries below say "off by default", "`JACOPY_EMPTY_MEMO=1` turns it on" or "stage 2a, measured in shadow mode
+  only", this entry supersedes them.
+- **How to turn it off.** `JACOPY_EMPTY_MEMO=0` turns the memo off (stage 1 and stage 2a: the old code path);
+  `JACOPY_EMPTY_MEMO_READS=0` turns stage 2a off only. Unset, empty or `1` keeps the default. The variables are
+  read once, at import. Shadow mode (`JACOPY_EMPTY_MEMO_SHADOW=1`) and the log (`JACOPY_EMPTY_MEMO_LOG=<path>`)
+  are unchanged and stay opt-in; shadow mode now compares stage 2a too unless `JACOPY_EMPTY_MEMO_READS=0`.
+- No chain, `requires` or verdict changes in either mode (`tests/test_f26_i3_empty_memo.py`,
+  `tests/test_f26_i3_empty_memo_fixes.py`: the memo's tests set each mode explicitly and still cover off, on
+  and shadow; `test_settings_from_the_environment` covers the switches).
+
 ### Changed (K-SAG F26 speed phase 2, correction 2: the Koszul certificate search is one typing run)
 
 - **`koszul_jacobi_certificate` runs its search in one typing run** (`jacopy.central.objects.kind.typing_run`):
