@@ -58,6 +58,25 @@ _READS = threading.local()
 #: written by :meth:`PropertyRegistry.lookup`
 RAW_READ = "raw"
 
+#: THE registry epoch (K-SAG F26 İ3): one process-wide counter that moves
+#: whenever ANY registry's ``version`` moves. A memo that rests on registry
+#: answers it cannot enumerate (a rule's own registry, a structure's, a
+#: read that goes unlogged) compares this one number instead.
+_EPOCH = [0]
+
+
+def registry_epoch() -> int:
+    """The registry epoch: changes whenever any registry's answers may
+    change (read-only; :data:`_EPOCH`)."""
+    return _EPOCH[0]
+
+
+def _bump(registry) -> None:
+    """THE version bump of a registry mutation: the registry's own version
+    and the process-wide epoch move together."""
+    registry._version += 1
+    _EPOCH[0] += 1
+
 
 def begin_reads() -> list:
     """Open a read log on this thread without a context manager (the
@@ -727,7 +746,7 @@ class PropertyRegistry:
         return self._axiom_whitelist
 
     def set_strict(self, strict: bool) -> None:
-        self._version += 1
+        _bump(self)
         self._strict = bool(strict)
 
     # ---- mutation: exact --------------------------------------------- #
@@ -794,7 +813,7 @@ class PropertyRegistry:
         self._numeral_order_conflict(prop, expr=expr)
         self._order_declaration_conflict(prop, expr=expr)
         self._unread_declaration_conflict(prop, expr=expr)
-        self._version += 1
+        _bump(self)
         bucket = self._props[expr]
         kind = type(prop)
         if bucket.holds(kind):
@@ -919,7 +938,7 @@ class PropertyRegistry:
         why = relation_refusal(left, right, sign)
         if why is not None:
             raise ConflictingDeclarationError(f"the relation {statement} is refused: {why}")
-        self._version += 1
+        _bump(self)
         bucket = self._props[key]
         held = bucket.of(OrderRelation)
         if held is not None:
@@ -942,7 +961,7 @@ class PropertyRegistry:
         names no relation."""
         from jacopy.core.properties import OrderRelation  # noqa: WPS433
 
-        self._version += 1
+        _bump(self)
         bucket = self._props.get(self._relation_key(left, right))
         if bucket is None or sign is None:
             return None
@@ -1466,7 +1485,7 @@ class PropertyRegistry:
                 return self.retract_relation(expr.a, expr.b, commutator_sign(expr.a, expr.b))
         if prop_cls is None:
             raise TypeError("retract(expr, prop_cls) needs the property class")
-        self._version += 1
+        _bump(self)
         bucket = self._props.get(expr)
         if bucket is None:
             return None
@@ -1495,7 +1514,7 @@ class PropertyRegistry:
         from jacopy.core.opaque_operand import refuse_registry_subject  # noqa: WPS433
 
         refuse_registry_subject(cls=cls)
-        self._version += 1
+        _bump(self)
         if not (isinstance(cls, type) and issubclass(cls, Expr)):
             raise TypeError("declare_for_class: `cls` must be an Expr subclass")
         if not isinstance(prop, Property):
@@ -1528,7 +1547,7 @@ class PropertyRegistry:
     def retract_for_class(
         self, cls: Type[Expr], prop_cls: Type[Property]
     ) -> Optional[Property]:
-        self._version += 1
+        _bump(self)
         bucket = self._by_class.of(cls)
         if bucket is None:
             return None
@@ -1589,7 +1608,7 @@ class PropertyRegistry:
             )
         self._removed_declaration_refusal(prop, predicate=True)
         self._predicate_order_refusal(prop)
-        self._version += 1
+        _bump(self)
         if any(p is predicate and q == prop for p, q in self._by_predicate):
             return  # the SAME predicate declaring the same property again: a no-op (J-013)
         # no Scalar-contract check: of the contract's declarations only a
@@ -1763,7 +1782,7 @@ class PropertyRegistry:
         )
 
     def _restore(self, snap) -> None:
-        self._version += 1
+        _bump(self)
         props, by_class, preds, strict, whitelist = snap
         self._props = _ExprTable(props)
         self._by_class = _ClassTable(by_class, factory=_bucket)
@@ -1805,12 +1824,12 @@ class PropertyRegistry:
                 )
             allowed_set.put(c, True)
         prev = self._axiom_whitelist
-        self._version += 1
+        _bump(self)
         self._axiom_whitelist = allowed_set
         try:
             yield self
         finally:
-            self._version += 1
+            _bump(self)
             self._axiom_whitelist = prev
 
     # ---- dunder ---------------------------------------------------- #

@@ -178,10 +178,25 @@ def _expand(engine, expr: Expr, max_steps: int, record: bool, wrap=None):
     turns the engine's LOCAL step into the recorded one (whole-expression
     transcripts); ``scope`` is the site the library engine fired at
     (:meth:`~jacopy.proof.expansion.ExpansionEngine.expand_site`), ``None``
-    for another engine's step."""
-    from jacopy.proof.expansion import is_library_engine
+    for another engine's step.
 
-    fire = engine.expand_site if is_library_engine(engine) else (lambda e: (*engine.expand_once(e), None))
+    The pass keeps the library engine's pass memo (K-SAG F26 I3,
+    :mod:`jacopy.proof.empty_memo`; off unless enabled): a local of this
+    call, given to every step of the pass and to the final budget probe,
+    never to a nested computation."""
+    from jacopy.proof.expansion import _empty_memo_open, is_library_engine
+
+    memo = None
+    if is_library_engine(engine):
+        memo = _empty_memo_open(engine)
+        if memo is not None:
+            def fire(e):
+                return engine.expand_site(e, _memo=memo)
+        else:
+            fire = engine.expand_site
+    else:
+        def fire(e):
+            return (*engine.expand_once(e), None)
     steps: List[ProofStep] = []
     cur = expr
     n = 0
@@ -193,7 +208,10 @@ def _expand(engine, expr: Expr, max_steps: int, record: bool, wrap=None):
         if record:
             steps.append(step if wrap is None else wrap(cur, nxt, step, scope))
         cur = nxt
-    nxt, step = engine.expand_once(cur)
+    if memo is not None:
+        nxt, step, _scope = fire(cur)
+    else:
+        nxt, step = engine.expand_once(cur)
     if step is None:
         return cur, steps, n, False
     return cur, steps, n, True

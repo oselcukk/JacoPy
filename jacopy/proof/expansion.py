@@ -54,6 +54,28 @@ import contextvars as _contextvars  # noqa: E402
 #: here so the verdict can state it (:func:`rule_incidents`)
 _INCIDENTS = _contextvars.ContextVar("jacopy_rule_incidents", default=None)
 
+#: THE engine epoch (K-SAG F26 I3): one process-wide counter that moves with
+#: every rule registration on ANY engine (a rule's own modulo engine
+#: included); the expansion pass memo (:mod:`jacopy.proof.empty_memo`)
+#: compares it instead of enumerating the engines a rule may run
+_ENGINE_EPOCH = [0]
+
+#: the observation the pass memo hands to the NEXT firing-gate call on this
+#: thread (``.obs``; taken and cleared at the gate's entry)
+import threading as _threading  # noqa: E402
+
+_OBSERVING = _threading.local()
+
+
+def _empty_memo_open(engine):
+    """The pass memo of one expansion pass of ``engine``
+    (:func:`jacopy.proof.empty_memo.open_memo`), or ``None`` (off)."""
+    from jacopy.proof import empty_memo  # noqa: WPS433
+
+    if not (empty_memo.ENABLED or empty_memo.SHADOW):
+        return None
+    return empty_memo.open_memo(engine)
+
 
 @_contextlib.contextmanager
 def rule_incidents():
@@ -1319,6 +1341,7 @@ class ExpansionEngine:
         order = len(self._definitions)
         self._definitions.append(definition)
         self._version += 1
+        _ENGINE_EPOCH[0] += 1
         anchor = definition.anchor
         if anchor is None:
             self._unanchored.append((order, definition))
@@ -1379,12 +1402,20 @@ class ExpansionEngine:
         candidates.sort(key=lambda pair: pair[0])
         return candidates
 
-    def _fire(self, expr: Expr, candidates=None, *, scope=None):
+    def _fire(self, expr: Expr, candidates=None, *, scope=None, _observe=None):
         """``(rule, rewritten, registry facts, licence label)`` for the
         first matching rule at ``expr`` (among ``candidates`` when given,
         else the engine's own), or ``None`` — the first of
         :meth:`_firings`."""
-        fired = self._firings(expr, candidates, first_only=True, scope=scope)
+        if _observe is not None:
+            # handed to the gate beside its arguments (a wrapper of the gate keeps its signature)
+            _OBSERVING.obs = _observe
+            try:
+                fired = self._firings(expr, candidates, first_only=True, scope=scope)
+            finally:
+                _OBSERVING.obs = None
+        else:
+            fired = self._firings(expr, candidates, first_only=True, scope=scope)
         return fired[0] if fired else None
 
     def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False, scope=None):
@@ -1419,9 +1450,20 @@ class ExpansionEngine:
         rule must fire the same way on the site with that variable renamed
         fresh (an α-invariant, schematic rewrite); a fact about one literal
         name (``e_a = Y``) does not reach the bound occurrence of ``a``
-        (lane B gate 2 S-1)."""
+        (lane B gate 2 S-1).
+
+        The expansion pass memo (K-SAG F26 I3) may hand this call an
+        :class:`jacopy.proof.empty_memo.Observation` (:data:`_OBSERVING`, taken
+        at entry so no nested call sees it): told, when the call returns
+        normally, whether its answer was a PURE refusal (no candidate matched,
+        no read, no claim, no rule event, no abstraction, nothing moved). It
+        changes nothing in the answer."""
         from jacopy.core.index import close_claims, enter_site, leave_site, open_claims, scope_under
 
+        _observe = getattr(_OBSERVING, "obs", None)
+        if _observe is not None:
+            _OBSERVING.obs = None
+            _observe.begin()
         scope = scope_under(()) if scope is None else scope
         bound = scope.dummies()
         own = candidates is None
@@ -1430,6 +1472,8 @@ class ExpansionEngine:
             # the Scalar contract precedes every registered rule
             candidates = [(None, _SCALAR_CONTRACT)] + list(candidates)
         if not candidates:
+            if _observe is not None:
+                _observe.end((), False, False, 0, 0, None)
             return []
         from jacopy.core.registry import begin_reads, end_reads
         from jacopy.errors import MissingDeclarationError
@@ -1458,6 +1502,7 @@ class ExpansionEngine:
         site_token = enter_site(scope)
         foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         abstraction = None  # the site with its caller nodes abstracted (K-SAG lane E), made once
+        matched = raised = False  # what the pass memo's observation needs (K-SAG F26 I3)
         try:
             for _, d in candidates:
                 site = expr
@@ -1492,6 +1537,7 @@ class ExpansionEngine:
                                 try:
                                     if not d.matches(site):
                                         continue
+                                    matched = True
                                     try:
                                         label = _assert_licensed(d)
                                     except MissingDeclarationError:
@@ -1544,9 +1590,11 @@ class ExpansionEngine:
                 except budget:
                     raise  # a nested normalization's budget / refusal keeps its meaning
                 except Exception as exc:  # noqa: BLE001 - THE engine boundary (item 5)
+                    raised = True
                     _rule_raised(d, exc)
                     continue
                 if hit:
+                    matched = True
                     # the declaration licence is checked every time a rule FIRES
                     # (jacopy.proof.declarations), and the step's licence label is
                     # computed in the SAME check, before the rule rewrites
@@ -1574,6 +1622,7 @@ class ExpansionEngine:
                         raise
                     except Exception as exc:  # noqa: BLE001 - THE engine boundary (a caller's requirements, an
                         # unknown Requirement class): reported, the rule does not fire
+                        raised = True
                         _rule_raised(d, exc)
                         _discard_side(d, expr)
                         continue
@@ -1586,6 +1635,7 @@ class ExpansionEngine:
                         raise
                     except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that cannot build
                         # its result does not fire here (the site stays inert); the event is reported
+                        raised = True
                         _rule_raised(d, exc)
                         _discard_side(d, expr)
                         continue
@@ -1603,6 +1653,8 @@ class ExpansionEngine:
                     out.append((d, after, tuple(dict.fromkeys(facts_from_log(log[start:]) + gate)), label))
                     if first_only:
                         break
+            if _observe is not None:
+                _observe.end(out, matched, raised, len(log), len(claims), foreign)
             return out
         finally:
             leave_site(site_token)
@@ -1714,16 +1766,23 @@ class ExpansionEngine:
         out, step, _scope = self.expand_site(expr)
         return out, step
 
-    def expand_site(self, expr: Expr):
+    def expand_site(self, expr: Expr, *, _memo=None):
         """:meth:`expand_once`, with the scope of the site the rule fired at:
         ``(rewritten expression, step, scope)``. The step is the LOCAL one
         (``site → rewritten site``) with the requirements it was established
         under; the scope (:class:`~jacopy.core.index.Scope`: the binders
         enclosing the site) is what a caller that restates the step of the
         whole expression needs to know which of them those binders meet
-        (:func:`jacopy.proof.result._whole_step`)."""
+        (:func:`jacopy.proof.result._whole_step`).
+
+        ``_memo`` — the pass memo of the expansion pass this call belongs to
+        (:func:`jacopy.proof.empty_memo.open_memo`, K-SAG F26 I3): a site it
+        knows as a pure refusal under the same key and stamp is not asked
+        again. ``None`` (default): every site is asked."""
         from jacopy.core.index import scope_under
 
+        if _memo is not None:
+            return self._expand_site_memo(expr, _memo)
         with self._context():
             for site, rebuild, binders in iter_sites(expr, binders=True):
                 # the site's scope: what a rule asks of a label bound outside its site, and what a firing
@@ -1734,8 +1793,40 @@ class ExpansionEngine:
                     return rebuild(step.after), step, scope
         return expr, None, scope_under(())
 
-    def _fire_and_build(self, expr: Expr, candidates=None, scope=None) -> Optional[ProofStep]:
-        fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
+    def _expand_site_memo(self, expr: Expr, memo):
+        """:meth:`expand_site` with the pass memo: the same walk and the same
+        calls; a site the memo answers is skipped (it was a pure refusal
+        under the same key and stamp). The stamp is read at the start and
+        after every query the memo did not answer (the memo empties itself
+        when it moved)."""
+        from jacopy.core.index import scope_under
+
+        with self._context():
+            memo.refresh()
+            for site, rebuild, binders in iter_sites(expr, binders=True):
+                scope = scope_under(binders)
+                key = memo.key(site, scope)
+                if memo.skips(key):
+                    continue
+                obs = memo.observation(key)
+                try:
+                    if binders:
+                        step = self._fire_and_build(site, scope=scope, _observe=obs)
+                    else:
+                        step = self._fire_and_build(site, _observe=obs)
+                except BaseException as exc:
+                    memo.failed(site, scope, key, exc)
+                    raise
+                memo.after(site, scope, key, obs, step)
+                if step is not None:
+                    return rebuild(step.after), step, scope
+        return expr, None, scope_under(())
+
+    def _fire_and_build(self, expr: Expr, candidates=None, scope=None, _observe=None) -> Optional[ProofStep]:
+        if _observe is not None:
+            fired = self._fire(expr, candidates, scope=scope, _observe=_observe)
+        else:
+            fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
         if fired is None:
             return None
         d, after, facts, label = fired
@@ -1780,9 +1871,14 @@ class ExpansionEngine:
         later.)"""
         steps: List[ProofStep] = []
         current = expr
+        # the pass memo of this loop (K-SAG F26 I3; off unless enabled, never for an engine subclass)
+        memo = _empty_memo_open(self)
         with self._context():
             for _ in range(max_steps):
-                nxt, step = self.expand_once(current)
+                if memo is not None:
+                    nxt, step, _scope = self.expand_site(current, _memo=memo)
+                else:
+                    nxt, step = self.expand_once(current)
                 if step is None:
                     return current, steps
                 steps.append(step)

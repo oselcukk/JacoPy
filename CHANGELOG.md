@@ -36,6 +36,36 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Added (K-SAG F26 I3: an expansion pass does not ask a site again where it saw no rule; off by default)
+
+- **The pass memo of pure refusals** (`jacopy/proof/empty_memo.py`). Within ONE expansion pass
+  (`normalize`'s pass, `ExpansionEngine.expand`) every step walks the whole expression and asks the firing gate
+  at every site; a step rewrites one site, so most sites are asked again with nothing changed. With the memo on,
+  a site whose answer was OBSERVED to be a pure refusal (no candidate matched, no registry read, no membership
+  claim, no rule event, no abstraction of a caller node, and neither the registry epoch, the engine epoch nor the
+  citation per-call state moved during the call) is not asked again in that pass while its key and the memo's
+  stamp are unchanged.
+  - Key: every stored field of every node of the site's tree (not `==`, not `identity_key`: two equal nodes
+    that differ in a display name or a binder's dummy get different keys), with the scope of the site. A
+    caller's node, value, range, rule or registry class makes the site bypass the memo.
+  - Stamp: a process-wide engine epoch (`register` moves it), a process-wide registry epoch
+    (`jacopy.core.registry.registry_epoch`, moved with every registry's version), the proof context and the
+    context variables the gate's rules read. Read at the start of every step and after every query the memo did
+    not answer; the memo is emptied the moment it moves.
+  - Never shared with a nested computation (a rule's own normalization opens its own), never opened inside
+    `certify` or the chain replay.
+- **Off by default.** `JACOPY_EMPTY_MEMO=1` turns it on; `JACOPY_EMPTY_MEMO_SHADOW=1` computes every query and
+  compares it with what the memo would have answered (a mismatch raises `SystemExit` with the mismatch as its
+  message: no boundary of the library catches it; the caller's interrupt is not compared);
+  `JACOPY_EMPTY_MEMO_READS=1` (stage 2a, measured in shadow mode only) also keeps a refusal that left reads,
+  only where no read log is open around the query; `JACOPY_EMPTY_MEMO_LOG=<path>` writes the counters and the
+  mismatches as JSON lines. With the memo off the code path is the old one; no chain, `requires` or verdict
+  changes in either mode (`tests/test_f26_i3_empty_memo.py`).
+- **Measured** (nine representatives, two runs each, CPU): the chains are identical with the memo off, on and in
+  shadow mode; shadow mode found no mismatch (stage 1 and stage 2a). With stage 1 on: Courant 3.4×, Koszul
+  1.4×, theta 1.4× (same work), Nambu / residual / delta 1.0–1.1×. Stage 2a (not on by default) in one run:
+  Nambu 2 5.4×, Koszul 3.6×, Nambu 1 3.0×, residual 2.2×.
+
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
 - **A registry-free typing is kept per node for the run.** Building a pairing asks `kind_of(x)` with no
