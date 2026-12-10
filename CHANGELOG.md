@@ -36,6 +36,100 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
+
+- **A registry-free typing is kept per node for the run.** Building a pairing asks `kind_of(x)` with no
+  registry (the storage order of `⟨·, ·⟩`); each call typed the whole tree afresh, because the node's typing
+  cache was closed to that path (a calculus hook reads the proof context's registry). The node cache now keeps
+  such a typing too, keyed by the context it reads: the context registry's identity and version and the typing
+  mode. Only inside a typing run (one `prove` / `certify`), only for a pure library tree whose whole payload is
+  library-plain (no caller's calculus, hook or callable), with library reads only, never while an operand
+  abstraction is open; an error is never kept; a hit replays the recorded reads
+  (`tests/test_contract_kind_context_cache.py`).
+- **A matching pass shares a plain library node's typing with the later passes of the same proof.** Each
+  `ExpansionEngine._firings` call opened its own typing memo, so every pass typed the same atoms again.
+  `kind_cache(registry, run=True)` (opened by `_firings`) also reads and writes a table of the typing run,
+  keyed by the registry's identity and version and the typing mode; only a library atom without slots or a
+  pure library tree whose whole payload is library-plain is kept, with library reads only; never a caller's
+  node, never inside an abstraction, never an error. The table lives for the outermost proof entry: nothing is
+  shared between two proofs run one after the other, while a `prove` nested in another (a strategy's, the
+  proving engine's zero query) shares the enclosing run's table; `certify` opens a run of its own (see the
+  correction below) (`tests/test_contract_kind_run_memo.py`). No chain, `requires` or verdict changes. An atom
+  with slots (`Interior`, `LieDerivative`, …) is still typed in every pass: it is never marked a pure tree (a
+  separate, audited change).
+
+### Fixed (K-SAG F26 speed phase 2, correction 1: the typing memories and THE zero judgment; THE kernel's run)
+
+- **No typing crosses THE library zero judgment's border.** Inside the judgment's own normalization a power's
+  definedness does not read the library's normal form, so a power types differently there
+  (`((2^(1/2))^2 - 2)^(-1)`: a mismatch outside, unknown inside). The node cache, the registry-free context cache
+  and the run's shared table had no part of their key for it: a tree (or an equal new one) typed inside was
+  answered outside in the same run, and the reverse. While the judgment is open these memories are now neither
+  read nor written, and a call's memo (`kind_cache`) is that of the judgment only (it is emptied when the
+  judgment opens or closes, as on a typing-mode change). Of the 20 context variables and thread-local flags the
+  typing may meet, only this one changed a type in a measured sample; no stale answer was seen in 20 test
+  modules' real flow (`tests/test_contract_kind_zero_judgment_memo.py`).
+- **`certify` types in a run of its own.** A `prove` calls `certify` inside its own typing run, so THE kernel's
+  re-walk of the chain could answer from the typings the producer's search left. `certify` now always opens a
+  fresh run, with no call's memo open, and resumes the enclosing run and memo afterwards: a wrong typing planted
+  in the producer's memories is not read. No chain, `requires` or verdict changes over the nine speed
+  representatives; the CPU cost is within the run-to-run spread.
+### Fixed (K-SAG F26: the order-scan record is kept per slice)
+
+- **A step that moves a factor records the factor's absent `NonCommuting` declarations, whatever ran before it.**
+  An accepted move of a factor rests on the raw reads "no node of this tree is declared `NonCommuting`"
+  (`record_order_scan`). The record was made once per open read log, but the log is consumed in slices (each
+  candidate rule's firing keeps its own part): when a candidate that read the same factor was refused first, the
+  rule that fired after it lost the reads, so its step carried no `NonCommuting` fact and, when nothing else in the
+  proof read the factor, `requires` did not state the condition. The tree is still walked once per log; a later ask
+  replays the same entry objects, so each slice holds them (once). With caller rules the refused-then-fired case
+  now records the fact in the step and in `requires` (`tests/test_contract_order_scan_slices.py`). Over the
+  290 constructors that returned in a full constructor run (351 results, 17,293 steps) 7 proofs gain the fact
+  in 1 to 2 steps (a `graded Leibniz / Act linearity` step); no `requires`, status or chain changes there,
+  because a later step of the same proof read the same factor.
+
+### Changed (K-SAG F26 speed phase 1: the read log is not copied over and over)
+
+- **The read log holds each entry once per slice.** A `kind_of` computation kept every read its slice of the log
+  held, and each nested memo hit had replayed its whole record into that slice, so the records grew with the
+  nesting: in one entry gate of a Nambu `prove` the gate's log held 2,217,606 entries of 6 objects. The typing
+  memo now keeps its slice with each entry object once (first-seen order; keyed by `id`, no `__eq__` /
+  `__hash__` asked) and leaves the live slice the same; a closing `track_reads` / `begin_reads` log hands its
+  entries to the enclosing log with each object once within the handed block (the closed log itself is left as
+  it was). The same gate log now holds 206 entries. The key is per slice: an entry an earlier candidate rule or
+  an earlier sibling typing read is kept again in a later slice, so every step records the reads it rests on
+  (`tests/test_contract_read_log_slices.py`). No chain, `requires` or verdict changes. A caller that counted the
+  entries of a `track_reads` log sees fewer duplicates of the same entry object; the set of entries and their
+  first-seen order are unchanged.
+- **The gate steps convert only what they pass on.** `gate_declarations_step` and the step-definedness step
+  turned every entry of their log into a fact and then kept only the caller's and the structures'
+  declarations; a library registry read is no longer converted when its conversion runs no caller code. A read
+  of a caller's node (or with a caller's value in its payload) is converted as before.
+### Fixed (K-SAG F26 ADSIRA: a rule decision never reads a display name)
+
+- `tilde_calculus.InteriorAnticommuteDefinition` ordered `ι_X ι_Y` by the printed text of the subscripts
+  (`_repr_inner()`). A display name is no part of the identity of several nodes (`lie_bracket_vf(X, Y, name="A")
+  == lie_bracket_vf(X, Y, name="Z")`), so two equal terms got two different chains and the name the caller chose
+  changed the proof (the number of steps too). The rule now orders by THE structural order
+  (`jacopy.core.order.precedes`), as its twin `r_twisted.TildeInteriorAnticommuteDefinition` does; a sharp
+  (`NambuSharpVF`) subscript still goes outermost. Chains through the rule may orient the other way (a sign
+  and the order of the two interiors; the verdicts do not change).
+- A ratchet scans every rule's decision path (`matches`, `_matches_shape`, `_parts`, `rewrite`, `apply` and
+  what they call) for a printed text or a display name read outside a message; the remaining reads are listed
+  with their reason.
+
+### Fixed (K-SAG F26 B03: the tilde engine cites the derived FI pairing swap)
+
+- `nambu_tilde_engine(N, reg)` of a structure that declares the fundamental identity (or with `declare_fi=True`)
+  carries the new rule `tilde_calculus.FIPairingSwapConsequence` (role `theorem`). At each pairing-swap site
+  `Π(dι_{Πa}b)` (the old rule's site test, `pairing_swap_site`) it derives the record `fi_pairing_swap` from the
+  declared FI and cites it: the step's `cites` is that record, `requires` names the FI declaration only, and the
+  record's chain replays. A site the derivation does not reach is left alone. Since `FISharpPairingSwapDefinition`
+  was removed only the builders cited the record, so `ExpandAndSimplify` on the engine itself (the paper suite's
+  use, B03 checks 13 and 27, `p = 2, 3`) left `Π(dι_{Πη}ω) + Π(dι_{Πω}η)` as the residual; it closes again.
+  Without the declaration the engine holds no such rule. The engine holds one rule more when the FI is declared
+  (`len(engine.definitions)`).
+
 ### Changed (K-SAG Phase 2.6, Closed round)
 
 - **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no

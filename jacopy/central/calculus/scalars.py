@@ -373,8 +373,14 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
     (``lookup(record=True)``; KS-8, K-SAG F26-KO K-3). A citing registry that
     declares one of them later answers differently, so the certificate is
     unmet there. The absent answers aggregate into the one "relies on
-    undeclared properties" record. Once per factor per open read log (no
-    log: nothing to record)."""
+    undeclared properties" record. The tree is walked once per factor per
+    open read log (no log: nothing to record); every later ask in that log
+    replays the walk's entry OBJECTS (K-SAG F26 order-scan reads). The log
+    is consumed in SLICES (a rule's firing keeps ``log[start:]``): a
+    refused candidate that asked first holds the record in its own slice,
+    and the rule that fires after it rests on the same absent declarations,
+    so its slice records them again. A slice that holds the record twice
+    keeps it once (the same objects: :func:`~jacopy.core.registry.unique_reads`)."""
     if registry is None or not isinstance(c, Expr):
         return
     from jacopy.core.registry import _READS  # noqa: WPS433 - the registry's own read log (as kind.py)
@@ -386,9 +392,11 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
     key = (id(log), id(c), id(registry), registry.version)
     hit = _SCAN_RECORDED.get(key)
     if hit is not None and hit[0] is log and hit[1] is c and hit[2] is registry:
+        log.extend(hit[3])  # the walk's own entries: this slice rests on them too (never "already in the log")
         return
     from jacopy.core.fields import iter_identity_nodes
 
+    start = len(log)
     count = 0
     try:
         for n in iter_identity_nodes(c):
@@ -405,9 +413,12 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
 
     if abstraction_open():
         return  # the log / factor may hold a placeholder: never kept (K-SAG lane E)
+    if getattr(_READS, "stack", None) is not stack or not stack or stack[-1] is not log or len(log) < start:
+        return  # the walk left another log on top (or rewrote this one): its entries are not known here
     if len(_SCAN_RECORDED) >= _SCAN_RECORDED_LIMIT:
         _SCAN_RECORDED.clear()
-    _SCAN_RECORDED[key] = (log, c, registry)  # kept alive: their ids are not reused while the key stands
+    # log, c and registry kept alive: their ids are not reused while the key stands
+    _SCAN_RECORDED[key] = (log, c, registry, tuple(log[start:]))
 
 
 def record_order_declarations(n: Expr, registry: PropertyRegistry) -> bool:

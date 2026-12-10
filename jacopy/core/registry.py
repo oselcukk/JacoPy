@@ -70,6 +70,24 @@ def begin_reads() -> list:
     return log
 
 
+def unique_reads(entries) -> list:
+    """``entries`` with each entry OBJECT once, first-seen order (K-SAG F26
+    speed phase 1, item 2). The key is the object's identity (``id``; the
+    caller holds the entries meanwhile, so no id is reused), never value
+    equality: an entry's ``__eq__`` / ``__hash__`` is not asked. A log is
+    consumed in SLICES (``log[start:]``: a rule's firing, a typing memo's
+    computation), so this is applied to ONE slice or one handed block, never
+    against the entries before it."""
+    seen: set = set()
+    out = []
+    for entry in entries:
+        k = id(entry)
+        if k not in seen:
+            seen.add(k)
+            out.append(entry)
+    return out
+
+
 def _close(log: list, hand_over: bool) -> None:
     stack = getattr(_READS, "stack", None) or []
     # find THIS log by identity (list.remove compares by value — an
@@ -79,8 +97,11 @@ def _close(log: list, hand_over: bool) -> None:
         if stack[i] is log:
             del stack[i]
             if hand_over and i > 0:
-                # the log it was opened INSIDE — not a later-opened one
-                stack[i - 1].extend(log)
+                # the log it was opened INSIDE — not a later-opened one. The block goes on with each entry
+                # once (speed phase 1, item 2): every slice of the enclosing log that is open now starts at or
+                # before the block's start, so it holds the whole block; an entry the enclosing log held BEFORE the block
+                # is handed again (a later slice rests on it too). The closed log itself is left as it was
+                stack[i - 1].extend(unique_reads(log))
             return
 
 

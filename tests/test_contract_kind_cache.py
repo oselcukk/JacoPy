@@ -86,6 +86,8 @@ def test_a_memo_entry_made_with_no_log_open_holds_its_reads():
 
 
 def test_wrong_fix_a_warm_answer_without_its_reads(monkeypatch):
+    """The wrong fix is seen in the reads a warm ``kind_of`` leaves in the caller's log (``certify`` types in a
+    run of its own, K-SAG F26 speed phase 2 correction 1, so a ``prove``'s ``requires`` no longer shows it)."""
     real = kind_cache._Memo.store
 
     def store(self, key, node, value):  # WRONG-FIX: the answer kept, the reads dropped (no replay)
@@ -95,10 +97,15 @@ def test_wrong_fix_a_warm_answer_without_its_reads(monkeypatch):
     monkeypatch.setattr(kind_cache._Memo, "store", store)
     monkeypatch.setattr("jacopy.central.objects.kind._node_cache_get", lambda node, registry, version: None)
     reg, f2, lhs = _dgn_world()
+    with track_reads() as cold:
+        k_cold = kind_of(D, reg)  # no memo open: computed, its reads in the log
     with kind_cache(reg):
-        kind_of(D, reg)
-        warm = prove(lhs, Integer(0), engine=tangent_engine(registry=reg), registry=reg)
-    assert not any("equals its own degree" in q for q in _requires(warm))
+        kind_of(D, reg)  # warmed with no read log open
+        with track_reads() as warm:
+            k_warm = kind_of(D, reg)
+    assert k_warm == k_cold
+    assert any("equals its own degree" in str(e) for e in cold), cold
+    assert not any("equals its own degree" in str(e) for e in warm), warm
 
 
 # --------------------------------------------------------------------- #
