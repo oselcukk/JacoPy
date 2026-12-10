@@ -94,7 +94,9 @@ of commit `0b00e1b` (2026-09-30).
   node's fields: two equal sites `X(c1)`, `X(c2)` with a predicate `e is c2` declaring `Scalar` were answered
   alike with the memo on (0 steps instead of 1). A registry holding a predicate declaration (the context's, the
   engine's, one a rule holds, one a node holds) now makes the pass or the site bypass the memo
-  (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`).
+  (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`). The memo asks the registry through a query of
+  its own, `PropertyRegistry.has_predicate_declarations()`, and no longer reads the registry's predicate store
+  outside `registry.py` (the single-degree-reader contract's `registry-store` check was red on it).
 - **`ShadowMismatch` is a class of its own** (`class ShadowMismatch(BaseException)`, was an alias of
   `SystemExit`). A mismatch in a worker thread is now reported by `threading.excepthook` (a `SystemExit` ended
   the thread silently), and `except ShadowMismatch` / `pytest.raises(ShadowMismatch)` no longer catch the

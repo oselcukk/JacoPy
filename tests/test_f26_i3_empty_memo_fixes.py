@@ -800,3 +800,16 @@ def test_a_node_holding_a_predicate_registry_bypasses(monkeypatch):
     monkeypatch.setattr(M, "_LIBRARY", {})
     chain, stats = _same_everywhere(monkeypatch, _predicate_node_build(), library_like=True)
     assert chain[2] == 1 and stats["on"].get("bypass:node", 0) >= 1
+
+
+def test_has_predicate_declarations_is_the_query_the_memo_reads():
+    """The memo asks the registry (``has_predicate_declarations``), never its store: false on a fresh registry and
+    after an exact declaration, true after a predicate declaration."""
+    reg = PropertyRegistry()
+    assert reg.has_predicate_declarations() is False
+    reg.declare(Symbol("a"), Scalar())
+    assert reg.has_predicate_declarations() is False
+    assert M._registry_refusal(reg) is None
+    reg.declare_for_predicate(lambda e: False, Scalar())
+    assert reg.has_predicate_declarations() is True
+    assert M._registry_refusal(reg) == "predicate"

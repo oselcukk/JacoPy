@@ -1617,6 +1617,13 @@ class PropertyRegistry:
         # expression (exact or class level) shadows it (E-FIX-3)
         self._by_predicate.append((predicate, prop))
 
+    def has_predicate_declarations(self) -> bool:
+        """Does this registry hold a declaration made by
+        :meth:`declare_for_predicate`? Such a declaration answers by the
+        caller's code, which may read a node's identity or outside state
+        (the pass memo steps aside for it: :mod:`jacopy.proof.empty_memo`)."""
+        return bool(self._by_predicate)
+
     @staticmethod
     def _predicate_order_refusal(prop: Property) -> None:
         """THE predicate-route guard (K-SAG lane E, E-FIX-3): an ORDER
