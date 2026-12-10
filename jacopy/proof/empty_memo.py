@@ -17,52 +17,83 @@ within the pass while nothing it could depend on changed:
   outside their ``_key`` — a display name, a binder's dummy — get different
   keys), with the scope of the site (each binder's variable, dummy and
   range). Only library classes are read; a caller's node, value or range
-  makes the site bypass the memo (it is asked as before);
+  makes the site bypass the memo (it is asked as before), and so does a
+  registry holding a caller's PREDICATE declaration (the context's, the
+  engine's, one a rule holds: its answers are the caller's code's);
 * the STAMP of the memo (engine epoch, registry epoch, the proof context and
   the context variables the gate's rules read) is read at the start of every
   step and after every query the memo did not answer; when it moved, the memo
   is emptied at once;
 * the memo lives in one pass only (a local of the pass), is never shared with
   a nested computation (a rule's own normalization opens its own), and is
-  never opened inside :func:`jacopy.proof.result.certify` or the chain replay.
+  never opened inside :func:`jacopy.proof.result.certify` or the chain replay
+  (a context variable their entries set, :func:`kernel_entry`).
 
-Off by default. Environment (read once, at import):
+On by default, stage 1 and stage 2a. Environment (read once, at import;
+:func:`_settings_from`):
 
-* ``JACOPY_EMPTY_MEMO=1`` — use the memo (stage 1: pure refusals only);
+* ``JACOPY_EMPTY_MEMO=0`` — turn the memo off (stage 1 and stage 2a); unset,
+  empty or ``1`` — on (stage 1: pure refusals);
+* ``JACOPY_EMPTY_MEMO_READS=0`` — turn stage 2a off only; unset, empty or
+  ``1`` — stage 2a follows ``JACOPY_EMPTY_MEMO`` (on unless the memo is
+  off): a refusal that left registry reads (no claim, no event) is kept too,
+  but only when no read log was open around the query, and it answers only
+  where none is open either;
 * ``JACOPY_EMPTY_MEMO_SHADOW=1`` — shadow mode: every query is still
   computed; where the memo WOULD have answered, its answer is compared with
   the computed one (answer, read count, claim count, rule events, exception
   type). A mismatch is counted, the first ones kept (:data:`MISMATCHES`), and
-  :data:`ShadowMismatch` (``SystemExit``: no engine boundary swallows it) is
-  raised;
-* ``JACOPY_EMPTY_MEMO_READS=1`` — stage 2a: a refusal that left registry
-  reads (no claim, no event) is kept too, but only when no read log was open
-  around the query, and it answers only where none is open either;
+  :class:`ShadowMismatch` (a ``BaseException`` of its own: no engine
+  boundary swallows it) is raised;
 * ``JACOPY_EMPTY_MEMO_LOG=<path>`` — append the counters (at exit) and every
   shadow mismatch to ``path`` as JSON lines.
 """
 
 from __future__ import annotations
 
+import contextvars
+import functools
 import os
-import sys
 from fractions import Fraction
 
-__all__ = ["ShadowMismatch", "Observation", "EmptyMemo", "open_memo", "STATS", "MISMATCHES", "settings"]
+__all__ = ["ShadowMismatch", "Observation", "EmptyMemo", "open_memo", "in_kernel", "kernel_entry", "STATS",
+           "MISMATCHES", "settings"]
 
 
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in ("1", "on", "true", "yes")
+_ON = ("1", "on", "true", "yes")
+_OFF = ("0", "off", "false", "no")
 
 
-#: use the memo (stage 1)
-ENABLED = _flag("JACOPY_EMPTY_MEMO")
-#: shadow mode (compute every query, compare with the memo's answer)
-SHADOW = _flag("JACOPY_EMPTY_MEMO_SHADOW")
-#: stage 2a (refusals that left reads, only with no read log open around the query)
-READS = _flag("JACOPY_EMPTY_MEMO_READS")
-#: JSON-lines log of the counters and the shadow mismatches
-LOG = os.environ.get("JACOPY_EMPTY_MEMO_LOG") or None
+def _flag(environ, name: str) -> bool:
+    """An opt-in switch: on only for an explicit on value."""
+    return environ.get(name, "").strip().lower() in _ON
+
+
+def _switch(environ, name: str, default: bool) -> bool:
+    """A switch that is ``default`` unless set: off for an explicit off value, on for an explicit on value."""
+    value = environ.get(name, "").strip().lower()
+    if value in _OFF:
+        return False
+    if value in _ON:
+        return True
+    return default
+
+
+def _settings_from(environ) -> tuple:
+    """``(enabled, shadow, reads, log)`` from an environment mapping. The memo (stage 1) is on unless
+    ``JACOPY_EMPTY_MEMO`` is off; stage 2a is on unless ``JACOPY_EMPTY_MEMO_READS`` is off, and its default
+    follows the memo's (``JACOPY_EMPTY_MEMO=0`` turns both off). Shadow mode and the log are opt-in."""
+    enabled = _switch(environ, "JACOPY_EMPTY_MEMO", True)
+    shadow = _flag(environ, "JACOPY_EMPTY_MEMO_SHADOW")
+    reads = _switch(environ, "JACOPY_EMPTY_MEMO_READS", enabled)
+    log = environ.get("JACOPY_EMPTY_MEMO_LOG") or None
+    return enabled, shadow, reads, log
+
+
+#: use the memo (stage 1), shadow mode (compute every query, compare with the memo's answer), stage 2a
+#: (refusals that left reads, only with no read log open around the query), the JSON-lines log of the counters
+#: and the shadow mismatches
+ENABLED, SHADOW, READS, LOG = _settings_from(os.environ)
 
 #: entries per pass before the memo is emptied (bounds memory, never correctness)
 MAX_ENTRIES = 200_000
@@ -83,49 +114,55 @@ def _count(name: str, n: int = 1) -> None:
     STATS[name] = STATS.get(name, 0) + n
 
 
-#: what shadow mode raises when the memo's answer and the computed answer
-#: differ: ``SystemExit`` (with the mismatch as its message), the one
-#: ``BaseException`` every boundary of the library lets through
-#: (:func:`jacopy.core.interrupt.caller_interrupt`) and a test run reports as
-#: a failure. No exception class of its own: every library exception class is
-#: a ``JacoPyError`` (an ``Exception``), which an engine boundary may catch.
-ShadowMismatch = SystemExit
+class ShadowMismatch(BaseException):
+    """What shadow mode raises when the memo's answer and the computed answer differ (the mismatch is its
+    message). A ``BaseException`` of its own, not a ``JacoPyError``: an engine boundary may catch an
+    ``Exception``, and every boundary of the library lets a non-``Exception`` through
+    (:func:`jacopy.core.interrupt.caller_interrupt`). Not ``SystemExit``: a thread reports it (a ``SystemExit``
+    ends a thread silently), and it is never confused with the caller's ``sys.exit()``. A diagnostic of shadow
+    mode only (off by default)."""
 
 
 # --------------------------------------------------------------------- #
-# kernel detection                                                      #
+# the kernel switch                                                     #
 # --------------------------------------------------------------------- #
 
-_KERNEL_CODES: list = []
+#: set while THE proof kernel runs (:func:`jacopy.proof.result.certify`, the chain replay
+#: :func:`jacopy.proof.replay.replay`; :func:`kernel_entry`): no pass memo is opened under it
+_KERNEL = contextvars.ContextVar("jacopy_empty_memo_kernel", default=False)
 
 
-def _kernel_code_ids() -> frozenset:
-    if not _KERNEL_CODES:
-        import inspect
-
-        from jacopy.proof import replay as _replay  # noqa: WPS433
-        from jacopy.proof import result as _result  # noqa: WPS433
-
-        codes = []
-        for fn in (_result.certify, _replay.replay):
-            inner = inspect.unwrap(fn)
-            code = getattr(inner, "__code__", None)
-            if code is not None:
-                codes.append(code)
-        _KERNEL_CODES.append((tuple(codes), frozenset(id(c) for c in codes)))
-    return _KERNEL_CODES[0][1]
+def in_kernel() -> bool:
+    """Is THE proof kernel (:func:`~jacopy.proof.result.certify`, the chain replay) running in this context?"""
+    return _KERNEL.get()
 
 
-def _in_kernel() -> bool:
-    """Is :func:`~jacopy.proof.result.certify` (or the chain replay) running
-    on this thread's stack? Asked once per pass, only while the memo is on."""
-    ids = _kernel_code_ids()
-    f = sys._getframe(1)
-    while f is not None:
-        if id(f.f_code) in ids:
-            return True
-        f = f.f_back
-    return False
+def kernel_entry(fn):
+    """Mark ``fn`` as an entry of THE proof kernel: while it runs (in this context, nested calls included) the
+    pass memo is never opened, and the kernel reads no cached judgment a memo-answered pass computed
+    (:func:`memo_answers`)."""
+
+    @functools.wraps(fn)
+    def kernel(*args, **kwargs):
+        token = _KERNEL.set(True)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _KERNEL.reset(token)
+
+    return kernel
+
+
+#: the mark a judgment cache puts on the key of an answer computed while :func:`memo_answers` held
+MEMO_ANSWERED = ("computed while the pass memo answered",)
+
+
+def memo_answers() -> bool:
+    """Would a pass opened now take the memo's answers (the memo on, not in shadow mode, outside the kernel)?
+    A judgment cache the kernel reads (:func:`jacopy.proof.result.library_reading`,
+    :func:`jacopy.proof.result.engine_zero`) keeps an answer computed while this holds under a key marked
+    :data:`MEMO_ANSWERED`, which the kernel never looks up: THE kernel's verdict never rests on the memo."""
+    return ENABLED and not SHADOW and not _KERNEL.get()
 
 
 # --------------------------------------------------------------------- #
@@ -157,22 +194,22 @@ def _stamp_vars() -> list:
 
 
 #: the library objects the hot path reads, bound once (:func:`_bind`; the modules import this one lazily)
-_ENGINE_EPOCH = _REGISTRY_EPOCH = _READS = _PENDING = _RUN_TOKEN = _EXPR = _BOUND_VAR = None
+_ENGINE_EPOCH = _REGISTRY_EPOCH = _READS = _PENDING = _RUN_TOKEN = _EXPR = _BOUND_VAR = _REGISTRY = None
 
 
 def _bind() -> None:
-    global _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING, _RUN_TOKEN, _EXPR, _BOUND_VAR
+    global _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING, _RUN_TOKEN, _EXPR, _BOUND_VAR, _REGISTRY
     if _EXPR is not None:
         return
     from jacopy.central.objects.kind import _run_token  # noqa: WPS433
     from jacopy.core.binding import BoundVar  # noqa: WPS433
     from jacopy.core.expr import Expr  # noqa: WPS433
-    from jacopy.core.registry import _EPOCH, _READS as reads  # noqa: WPS433
+    from jacopy.core.registry import _EPOCH, _READS as reads, PropertyRegistry  # noqa: WPS433
     from jacopy.proof.expansion import _ENGINE_EPOCH as engine_epoch  # noqa: WPS433
     from jacopy.proof.theorems import _PENDING as pending  # noqa: WPS433
 
     _ENGINE_EPOCH, _REGISTRY_EPOCH, _READS, _PENDING = engine_epoch, _EPOCH, reads, pending
-    _RUN_TOKEN, _BOUND_VAR = _run_token, BoundVar
+    _RUN_TOKEN, _BOUND_VAR, _REGISTRY = _run_token, BoundVar, PropertyRegistry
     _stamp_vars()
     _EXPR = Expr
 
@@ -334,21 +371,24 @@ class EmptyMemo:
         ctx = current_context()
         regs = [ctx[0] if ctx else None, getattr(self.engine, "_registry", None)]
         for reg in regs:
-            if reg is not None and not _plain_registry(reg):
-                _count("bypass:registry")
+            why = None if reg is None else _registry_refusal(reg)
+            if why is not None:
+                _count("bypass:" + why)
                 return False
         return True
 
     # -- the key -------------------------------------------------------- #
 
-    def _candidates_ok(self, site) -> bool:
+    def _candidates_refusal(self, site):
+        """Why the candidates of ``site`` make it bypass the memo (``"rule"``: a caller's rule; ``"registry"`` /
+        ``"predicate"``: a registry a rule holds), or ``None``. Judged once per site class while the stamp stands."""
         t = type(site)
-        hit = self.cands.get(t)
-        if hit is not None:
+        hit = self.cands.get(t, False)
+        if hit is not False:
             return hit
         from jacopy.algebra.derivation import Act  # noqa: WPS433
 
-        ok = True
+        why = None
         rules = [d for _, d in self.engine._candidates(site)]
         if isinstance(site, Act):
             from jacopy.proof.expansion import _SCALAR_CONTRACT  # noqa: WPS433
@@ -356,14 +396,16 @@ class EmptyMemo:
             rules.append(_SCALAR_CONTRACT)
         for d in rules:
             if not _library_rule(d):
-                ok = False
+                why = "rule"
                 break
-            reg = getattr(d, "_registry", None)
-            if reg is not None and not _plain_registry(reg):
-                ok = False
+            for reg in _held_registries(d):
+                why = _registry_refusal(reg)
+                if why is not None:
+                    break
+            if why is not None:
                 break
-        self.cands[t] = ok
-        return ok
+        self.cands[t] = why
+        return why
 
     def node(self, x):
         """The number of ``x``'s tree in this memo: equal numbers = the same class and the same stored fields, all
@@ -420,6 +462,8 @@ class EmptyMemo:
         if t is _BOUND_VAR:
             e = self.enc(v.key)
             return _NO if e is _NO else ("bound-var", v.sort, e)
+        if t is _REGISTRY and v._by_predicate:
+            return _NO  # a registry with a caller's predicate declaration answers by the caller's code
         if (isinstance(v, type) and _library(v)) or _library(t):
             self.keep.append(v)  # its id is not reused while the memo stands
             return ("is", id(v))
@@ -430,8 +474,9 @@ class EmptyMemo:
         if self.state[1]:
             return None
         try:
-            if not self._candidates_ok(site):
-                _count("bypass:rule")
+            why = self._candidates_refusal(site)
+            if why is not None:
+                _count("bypass:" + why)
                 return None
             n = self.node(site)
             if n is _NO:
@@ -574,14 +619,33 @@ def _text(x) -> str:
         return f"<{type(x).__name__}>"
 
 
-def _plain_registry(reg) -> bool:
-    """A registry of the library's exact class (a subclass may answer by its own code). A caller's PREDICATE
-    declaration is not looked for here (the registry's stores are read by the registry only): like every
-    registry-keyed memo of the library (the typing memos), the memo takes a declaration's answers to be a function
-    of the node and the registry's version."""
+def _registry_refusal(reg):
+    """Why the memo may not rest on the answers of ``reg``, or ``None``. ``"registry"``: not of the library's exact
+    class (a subclass may answer by its own code). ``"predicate"``: it holds a caller's PREDICATE declaration
+    (:meth:`~jacopy.core.registry.PropertyRegistry.declare_for_predicate`): its answer is the caller's code's,
+    which may read a node's identity or outside state, not a function of the node's fields and the registry's
+    version (a declaration made later moves the registry epoch, so the context is judged again)."""
     from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
 
-    return type(reg) is PropertyRegistry
+    if type(reg) is not PropertyRegistry:
+        return "registry"
+    if reg._by_predicate:
+        return "predicate"
+    return None
+
+
+def _held_registries(rule) -> list:
+    """The registries a rule holds: its stored fields, and the stored fields of the non-node objects among them
+    (a structure, an algebra, a calculus holding its own registry)."""
+    from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
+
+    out = []
+    for _, v in _field_values(rule):
+        if isinstance(v, PropertyRegistry):
+            out.append(v)
+        elif not isinstance(v, (_EXPR, str, int, float, tuple, list, dict, frozenset, set, type)) and v is not None:
+            out.extend(w for _, w in _field_values(v) if isinstance(w, PropertyRegistry))
+    return out
 
 
 def open_memo(engine):
@@ -593,7 +657,7 @@ def open_memo(engine):
 
     if type(engine) is not ExpansionEngine:
         return None
-    if _in_kernel():
+    if _KERNEL.get():
         _count("off:kernel")
         return None
     _count("passes")

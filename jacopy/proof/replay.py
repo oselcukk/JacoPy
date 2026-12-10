@@ -54,6 +54,7 @@ from typing import Optional, Tuple
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.trust import same_value
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.empty_memo import kernel_entry
 
 ENDPOINT_FORMS = ("reflexive", "lhs→rhs", "rhs→lhs", "lhs−rhs→0", "rhs−lhs→0")
 
@@ -188,6 +189,7 @@ def _requirements(step) -> tuple:
     return requirements_among(getattr(step, "registry_facts", ()))
 
 
+@kernel_entry  # THE kernel: no pass memo under it (K-SAG F26 I3)
 def replay(start: Expr, steps, carried: Optional[list] = None,
            claim: Optional[dict] = None) -> Tuple[Optional[Expr], str]:
     """Run ``steps`` from ``start``; ``(final, "")`` or ``(None, reason)``.

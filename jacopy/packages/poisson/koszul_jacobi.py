@@ -682,23 +682,30 @@ def koszul_jacobi_certificate(
     FINDS the coefficients; nothing it computes is evidence —
     :func:`prove_koszul_zero_by_certificate` checks them.
     :class:`ProofFailure` when no certificate is found. ``max_rounds`` is
-    kept for the signature (the solve has no rounds)."""
+    kept for the signature (the solve has no rounds).
+
+    The search is ONE typing run (:class:`~jacopy.central.objects.kind.typing_run`): its seed and target
+    normalizations share the typings of this call only (inside a ``prove`` it is that run, as a nested
+    ``prove`` is; the checking ``certify`` still types in a run of its own). K-SAG F26 speed phase 2,
+    correction 2."""
+    from jacopy.central.objects.kind import typing_run
     from jacopy.proof.zero_span import ZeroCandidate, solve_zero_span
 
     del max_rounds
     if target is None:
         target = _koszul_jacobiator(P, alpha, beta, gamma, X)
-    engine = _rich_engine(P, registry, declare=True)
-    vectors, _ = _seed_records(
-        P, engine, alpha, beta, gamma, X, f, registry
-    )
-    candidates = [
-        ZeroCandidate(label=f"{i}:{seed.family}:{sign:+d}", expr=seed.expr, normal_form=lhs,
-                      record=(lambda seed=seed: _checked_zero(seed)))
-        for i, (sign, seed, lhs) in enumerate(vectors)
-    ]
-    residual = _normalize(engine, target, registry)
-    solution = solve_zero_span(residual, candidates)
+    with typing_run():
+        engine = _rich_engine(P, registry, declare=True)
+        vectors, _ = _seed_records(
+            P, engine, alpha, beta, gamma, X, f, registry
+        )
+        candidates = [
+            ZeroCandidate(label=f"{i}:{seed.family}:{sign:+d}", expr=seed.expr, normal_form=lhs,
+                          record=(lambda seed=seed: _checked_zero(seed)))
+            for i, (sign, seed, lhs) in enumerate(vectors)
+        ]
+        residual = _normalize(engine, target, registry)
+        solution = solve_zero_span(residual, candidates)
     if not solution.closes:
         raise ProofFailure(
             "Koszul certificate search: residual survives — "

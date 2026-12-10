@@ -36,6 +36,27 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 I3: the pass memo is on by default, stage 1 and stage 2a)
+
+- **The pass memo of pure refusals is on by default** (`jacopy/proof/empty_memo.py`), and so is stage 2a (a
+  refusal that left registry reads is kept too, only where no read log is open around the query). Where the
+  entries below say "off by default", "`JACOPY_EMPTY_MEMO=1` turns it on" or "stage 2a, measured in shadow mode
+  only", this entry supersedes them.
+- **How to turn it off.** `JACOPY_EMPTY_MEMO=0` turns the memo off (stage 1 and stage 2a: the old code path);
+  `JACOPY_EMPTY_MEMO_READS=0` turns stage 2a off only. Unset, empty or `1` keeps the default. The variables are
+  read once, at import. Shadow mode (`JACOPY_EMPTY_MEMO_SHADOW=1`) and the log (`JACOPY_EMPTY_MEMO_LOG=<path>`)
+  are unchanged and stay opt-in; shadow mode now compares stage 2a too unless `JACOPY_EMPTY_MEMO_READS=0`.
+- No chain, `requires` or verdict changes in either mode (`tests/test_f26_i3_empty_memo.py`,
+  `tests/test_f26_i3_empty_memo_fixes.py`: the memo's tests set each mode explicitly and still cover off, on
+  and shadow; `test_settings_from_the_environment` covers the switches).
+
+### Changed (K-SAG F26 speed phase 2, correction 2: the Koszul certificate search is one typing run)
+
+- **`koszul_jacobi_certificate` runs its search in one typing run** (`jacopy.central.objects.kind.typing_run`):
+  its seed and target normalizations share the typings of this call only. Inside a `prove` it is that run, as a
+  nested `prove` is; the checking `certify` still types in a run of its own. No chain, `requires` or verdict
+  changes.
+
 ### Added (K-SAG F26 I3: an expansion pass does not ask a site again where it saw no rule; off by default)
 
 - **The pass memo of pure refusals** (`jacopy/proof/empty_memo.py`). Within ONE expansion pass
@@ -65,6 +86,37 @@ of commit `0b00e1b` (2026-09-30).
   shadow mode; shadow mode found no mismatch (stage 1 and stage 2a). With stage 1 on: Courant 3.4×, Koszul
   1.4×, theta 1.4× (same work), Nambu / residual / delta 1.0–1.1×. Stage 2a (not on by default) in one run:
   Nambu 2 5.4×, Koszul 3.6×, Nambu 1 3.0×, residual 2.2×.
+
+### Fixed (K-SAG F26 I3 correction 1: the findings of the pass memo's adversarial review; the memo stays off)
+
+- **A caller's predicate declaration makes the memo step aside.** A predicate
+  (`PropertyRegistry.declare_for_predicate`) may answer by a node's identity or by outside state, not by the
+  node's fields: two equal sites `X(c1)`, `X(c2)` with a predicate `e is c2` declaring `Scalar` were answered
+  alike with the memo on (0 steps instead of 1). A registry holding a predicate declaration (the context's, the
+  engine's, one a rule holds, one a node holds) now makes the pass or the site bypass the memo
+  (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`).
+- **`ShadowMismatch` is a class of its own** (`class ShadowMismatch(BaseException)`, was an alias of
+  `SystemExit`). A mismatch in a worker thread is now reported by `threading.excepthook` (a `SystemExit` ended
+  the thread silently), and `except ShadowMismatch` / `pytest.raises(ShadowMismatch)` no longer catch the
+  caller's `sys.exit()`. It is the one exception class outside `JacoPyError`, listed with its reason in
+  `tests/test_contract_errors.py`.
+- **The kernel switch is a context variable.** `certify` and the chain replay (`jacopy.proof.replay.replay`)
+  carry `jacopy.proof.empty_memo.kernel_entry`, which sets a context variable while they run; the memo is
+  never opened under it. The memo no longer scans the call stack for the kernel's code objects, a detection
+  that a replaced code object (IPython's `%autoreload`) defeated.
+- **The kernel reads no judgment a memo-answered pass computed.** THE library zero judgment's process-wide
+  cache (`library_reading`) and the entry run's engine-zero cache (`engine_zero`) served `certify` answers the
+  entry gate had computed with the memo on. An answer computed while the memo answers
+  (`empty_memo.memo_answers()`: on, not shadow mode, outside the kernel) is now kept under a marked key the
+  kernel never looks up; the kernel computes its own, with the memo off. With the memo off nothing changes
+  (the kernel reads the cache as before). Cost: none of the nine representatives reaches either cache; the
+  recomputation is paid only by goals holding a non-natural power, with the memo on.
+- **Every condition of the memo has a test that turns red without it.** Of the review's 24 wrong fixes, 16
+  left the memo's tests green (the purity conditions, the node class in the key, the inherited collector, the
+  registry class, the stamp's context variables, the engine epoch, the two conditions of stage 2a, a full
+  memo's last query, the node-number identity check, a caller's value). Each now has its own test (unit tests
+  of the observation, the key, the stamp and stage 2a; a refusal that leaves a membership claim; a node
+  holding a registry with a predicate), shown red against the wrong fix.
 
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
@@ -159,6 +211,17 @@ of commit `0b00e1b` (2026-09-30).
   use, B03 checks 13 and 27, `p = 2, 3`) left `Π(dι_{Πη}ω) + Π(dι_{Πω}η)` as the residual; it closes again.
   Without the declaration the engine holds no such rule. The engine holds one rule more when the FI is declared
   (`len(engine.definitions)`).
+
+### Fixed (K-SAG F26 B03 fix: the order of structures no longer decides the FI pairing swap)
+
+- `assemble_engine(..., structures=...)` gave `FIPairingSwapConsequence` only to an FI-declaring structure that
+  came FIRST (the one hosting the tilde engine); as a later member it got its `engine_rules` and no swap. So the
+  B03 identity `Π(dι_{Πb}a) + Π(dι_{Πa}b) = 0` closed with `structures=(N1, N2)` and was left RESIDUAL with
+  `(N2, N1)`, and the engine's rule keys differed by order. Every FI-declaring structure now gets the swap,
+  first or not: the new `tilde_calculus.fi_consequence_rules(N, registry)` is the one source for the hosted
+  engine and for a member (`engine_assembly`; report line `[consequence of N's declarations]`).
+- The swap rule is bound to its structure: its key is `("FIPairingSwapConsequence", N.name)` (was the class and
+  a fixed display text), so two FI-declaring structures carry two rules where one was deduplicated away.
 
 ### Changed (K-SAG Phase 2.6, Closed round)
 
