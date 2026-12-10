@@ -66,6 +66,37 @@ of commit `0b00e1b` (2026-09-30).
   1.4×, theta 1.4× (same work), Nambu / residual / delta 1.0–1.1×. Stage 2a (not on by default) in one run:
   Nambu 2 5.4×, Koszul 3.6×, Nambu 1 3.0×, residual 2.2×.
 
+### Fixed (K-SAG F26 I3 correction 1: the findings of the pass memo's adversarial review; the memo stays off)
+
+- **A caller's predicate declaration makes the memo step aside.** A predicate
+  (`PropertyRegistry.declare_for_predicate`) may answer by a node's identity or by outside state, not by the
+  node's fields: two equal sites `X(c1)`, `X(c2)` with a predicate `e is c2` declaring `Scalar` were answered
+  alike with the memo on (0 steps instead of 1). A registry holding a predicate declaration (the context's, the
+  engine's, one a rule holds, one a node holds) now makes the pass or the site bypass the memo
+  (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`).
+- **`ShadowMismatch` is a class of its own** (`class ShadowMismatch(BaseException)`, was an alias of
+  `SystemExit`). A mismatch in a worker thread is now reported by `threading.excepthook` (a `SystemExit` ended
+  the thread silently), and `except ShadowMismatch` / `pytest.raises(ShadowMismatch)` no longer catch the
+  caller's `sys.exit()`. It is the one exception class outside `JacoPyError`, listed with its reason in
+  `tests/test_contract_errors.py`.
+- **The kernel switch is a context variable.** `certify` and the chain replay (`jacopy.proof.replay.replay`)
+  carry `jacopy.proof.empty_memo.kernel_entry`, which sets a context variable while they run; the memo is
+  never opened under it. The memo no longer scans the call stack for the kernel's code objects, a detection
+  that a replaced code object (IPython's `%autoreload`) defeated.
+- **The kernel reads no judgment a memo-answered pass computed.** THE library zero judgment's process-wide
+  cache (`library_reading`) and the entry run's engine-zero cache (`engine_zero`) served `certify` answers the
+  entry gate had computed with the memo on. An answer computed while the memo answers
+  (`empty_memo.memo_answers()`: on, not shadow mode, outside the kernel) is now kept under a marked key the
+  kernel never looks up; the kernel computes its own, with the memo off. With the memo off nothing changes
+  (the kernel reads the cache as before). Cost: none of the nine representatives reaches either cache; the
+  recomputation is paid only by goals holding a non-natural power, with the memo on.
+- **Every condition of the memo has a test that turns red without it.** Of the review's 24 wrong fixes, 16
+  left the memo's tests green (the purity conditions, the node class in the key, the inherited collector, the
+  registry class, the stamp's context variables, the engine epoch, the two conditions of stage 2a, a full
+  memo's last query, the node-number identity check, a caller's value). Each now has its own test (unit tests
+  of the observation, the key, the stamp and stage 2a; a refusal that leaves a membership claim; a node
+  holding a registry with a predicate), shown red against the wrong fix.
+
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
 - **A registry-free typing is kept per node for the run.** Building a pairing asks `kind_of(x)` with no

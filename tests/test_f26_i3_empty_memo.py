@@ -549,21 +549,20 @@ def test_engine_expand_uses_the_memo(monkeypatch):
 
 
 def test_memo_is_off_inside_the_kernel(monkeypatch):
-    """Never inside ``certify`` (nor the chain replay): the memo is not opened while its code is on the stack."""
-    import inspect
-
-    from jacopy.proof import result as R
-
-    assert id(inspect.unwrap(R.certify).__code__) in M._kernel_code_ids()
-
+    """Never inside ``certify`` (nor the chain replay): the memo is not opened while the kernel's context variable
+    is set (:func:`jacopy.proof.empty_memo.kernel_entry`, which both entries carry)."""
+    @M.kernel_entry
     def kernel_like():
         eng, expr, reg, passes = _shared()
         return _norm(eng, expr, reg, passes)
 
     _set_mode(monkeypatch, "on")
-    monkeypatch.setattr(M, "_kernel_code_ids", lambda: frozenset({id(kernel_like.__code__)}))
     kernel_like()
     assert M.STATS.get("off:kernel", 0) >= 1 and M.STATS.get("passes", 0) == 0
+    assert not M.in_kernel()
+    eng, expr, reg, passes = _shared()
+    _norm(eng, expr, reg, passes)
+    assert M.STATS.get("passes", 0) >= 1  # outside the kernel the memo opens again
 
 
 def test_off_by_default_does_nothing(monkeypatch):
