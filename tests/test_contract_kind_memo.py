@@ -69,8 +69,48 @@ def _writes_state(fn: ast.FunctionDef) -> bool:
 
 
 def _bumps(fn: ast.FunctionDef) -> bool:
-    return any(isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) and n.target.attr == "_version"
-               for n in ast.walk(fn))
+    """A bump is ``self._version += ...`` or a call of the module-level ``_bump(self)``
+    (pinned by :func:`test_the_bump_helper_moves_the_version`); no other call counts."""
+    for n in ast.walk(fn):
+        if isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) and n.target.attr == "_version":
+            return True
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_bump" \
+                and len(n.args) == 1 and not n.keywords \
+                and isinstance(n.args[0], ast.Name) and n.args[0].id == "self":
+            return True
+    return False
+
+
+def _bump_helper_moves_the_version(fn: ast.FunctionDef) -> bool:
+    """Does the helper's own body hold ``<first arg>._version += 1``?"""
+    if not fn.args.args:
+        return False
+    arg = fn.args.args[0].arg
+    return any(isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add)
+               and isinstance(n.target, ast.Attribute) and n.target.attr == "_version"
+               and isinstance(n.target.value, ast.Name) and n.target.value.id == arg
+               and isinstance(n.value, ast.Constant) and n.value.value == 1
+               for stmt in fn.body for n in ast.walk(stmt))
+
+
+def test_the_bump_helper_moves_the_version():
+    from jacopy.core import registry
+    tree = ast.parse(inspect.getsource(registry))
+    helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_bump"]
+    assert len(helpers) == 1, helpers
+    assert _bump_helper_moves_the_version(helpers[0])
+
+
+def test_wrong_fix_a_bump_helper_without_the_increment_is_seen():
+    src = "def _bump(registry):\n    _EPOCH[0] += 1\n"
+    assert not _bump_helper_moves_the_version(ast.parse(src).body[0])
+
+
+def test_wrong_fix_a_call_under_another_name_is_not_a_bump():
+    for call in ("_touch(self)", "self._bump()", "_bump(other)", "_bump()"):
+        src = f"class R:\n    def declare(self, e, p):\n        self._props[e] = p\n        {call}\n"
+        fn = ast.parse(src).body[0].body[0]
+        assert _writes_state(fn) and not _bumps(fn), call
 
 
 def _methods():
