@@ -348,3 +348,118 @@ def test_kernel_switch_is_set_by_certify_and_replay(monkeypatch):
         RP.replay(Symbol("a"), [step])
     assert seen == [True, True]
     assert M.in_kernel() is False
+
+
+# --------------------------------------------------------------------- #
+# 4. the kernel reads no cached answer a memo-answered pass computed      #
+# --------------------------------------------------------------------- #
+
+
+def _cache_spy(monkeypatch, name):
+    """Spy on ``result.<name>`` (``library_reading`` / ``engine_zero``): per call, whether the kernel runs and
+    whether the call computed (a pass was opened, or refused inside the kernel) or answered from its cache; and
+    where each base was last computed (in the kernel or outside it, with the memo on)."""
+    from jacopy.proof import result as R
+
+    depth, log, last = [0], [], {}
+    real_certify, real = R.certify, getattr(R, name)
+
+    def certify(*a, **k):
+        depth[0] += 1
+        try:
+            return real_certify(*a, **k)
+        finally:
+            depth[0] -= 1
+
+    def work():
+        return M.STATS.get("passes", 0) + M.STATS.get("off:kernel", 0)
+
+    def spy(b, *rest, **kw):
+        key = R._identity_key(b)
+        before = work()
+        out = real(b, *rest, **kw)
+        computed = work() > before
+        if computed:
+            last[key] = depth[0] > 0
+        log.append((depth[0] > 0, computed, last.get(key)))
+        return out
+
+    monkeypatch.setattr(R, "certify", certify)
+    monkeypatch.setattr(R, name, spy)
+    return log
+
+
+def _kernel_read_a_memo_answer(log):
+    return [e for e in log if e[0] and not e[1] and e[2] is False]
+
+
+@pytest.mark.parametrize("mode", ("on", "off"))
+def test_kernel_reads_no_memo_computed_engine_zero(monkeypatch, mode):
+    """``_ENGINE_ZERO_RUN``: the entry gate asks the proving engine whether ``g + f − g`` is zero with the memo
+    on; THE kernel asks again and must compute its own answer (memo off under it)."""
+    from jacopy.core.expr import Integer, Neg, Power
+    from jacopy.proof import prove
+    from jacopy.proof.expansion import ExplicitAssumption
+
+    _set_mode(monkeypatch, mode)
+    log = _cache_spy(monkeypatch, "engine_zero")
+    reg = PropertyRegistry()
+    f, g, h = functions("f g h", registry=reg)
+    eng = ExpansionEngine([ExplicitAssumption(f, h)], registry=reg)
+    P = Power(Sum(g, f, Neg(g)), Integer(-1))
+    r = prove(P, P, engine=eng, registry=reg)
+    assert any(e[0] for e in log)  # the kernel asked
+    assert _kernel_read_a_memo_answer(log) == []
+    if mode == "on":
+        assert any(not e[0] and e[1] for e in log)  # the entry computed it with the memo on
+    assert r.status == "RESIDUAL"
+
+
+@pytest.mark.parametrize("mode", ("on", "off"))
+def test_kernel_reads_no_memo_computed_library_reading(monkeypatch, mode):
+    """``_ZERO_MEMO`` (process-wide): the library zero judgment of ``f + 2g − g`` computed outside the kernel
+    with the memo on is not what THE kernel reads."""
+    from jacopy.proof import prove
+
+    _set_mode(monkeypatch, mode)
+    log = _cache_spy(monkeypatch, "library_reading")
+    P, reg = _inverse_power_goal(2)
+    r = prove(P, P, registry=reg)
+    assert any(e[0] for e in log)
+    assert _kernel_read_a_memo_answer(log) == []
+    assert r.status == "RESIDUAL"
+
+
+def test_kernel_reads_the_cache_with_the_memo_off(monkeypatch):
+    """With the memo off nothing changes: the kernel answers from the cache the entry filled (no recomputation;
+    the cost of the fix is paid only with the memo on)."""
+    from jacopy.proof import prove
+
+    _set_mode(monkeypatch, "off")
+    computed = []
+    from jacopy.proof import result as R
+
+    real_normalize_lr = R.library_reading
+    depth = [0]
+    real_certify = R.certify
+
+    def certify(*a, **k):
+        depth[0] += 1
+        try:
+            return real_certify(*a, **k)
+        finally:
+            depth[0] -= 1
+
+    def spy(b, registry=None):
+        memo = R._ZERO_MEMO_NONE if registry is None else (R._ZERO_MEMO or {}).get(registry, {})
+        key = R._identity_key(b) if registry is None else (registry.version, R._identity_key(b))
+        computed.append((depth[0] > 0, key, key not in memo))
+        return real_normalize_lr(b, registry)
+
+    monkeypatch.setattr(R, "certify", certify)
+    monkeypatch.setattr(R, "library_reading", spy)
+    P, reg = _inverse_power_goal(4)
+    prove(P, P, registry=reg)
+    outside = {key for kernel, key, miss in computed if not kernel and miss}
+    again = [miss for kernel, key, miss in computed if kernel and key in outside]
+    assert outside and again and not any(again)  # what the entry computed, the kernel read from the cache

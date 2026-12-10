@@ -75,6 +75,7 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
+from jacopy.proof import empty_memo as _empty_memo
 from jacopy.proof.empty_memo import kernel_entry
 from jacopy.proof.expansion import caller_interrupt, callers_rewrite, is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
@@ -1301,6 +1302,11 @@ def library_reading(b: Expr, registry=None):
         memo, key = _ZERO_MEMO.setdefault(registry, {}), (registry.version, _identity_key(b))
     if key in memo:
         return memo[key]
+    if _empty_memo.memo_answers():
+        # computed by passes that take the pass memo's answers: kept apart, never read by THE kernel (K-SAG F26 I3)
+        key = (_empty_memo.MEMO_ANSWERED, key)
+        if key in memo:
+            return memo[key]
     from contextlib import nullcontext
 
     from jacopy.central.tangent.tangent_expansion import tangent_engine
@@ -1556,10 +1562,15 @@ def engine_zero(b: Expr, registry, engine):
     run = _ENGINE_ZERO_RUN.get()
     key = (id(engine), getattr(engine, "version", None), id(registry), getattr(registry, "version", None),
            _identity_key(b))
-    if run is not None and key in run:
-        held_engine, held_registry, held = run[key]
-        if held_engine is engine and held_registry is registry:
-            return held
+    for marked in ((False, True) if _empty_memo.memo_answers() else (False,)):
+        if marked:
+            # computed by passes that take the pass memo's answers: kept apart, never read by THE kernel (K-SAG
+            # F26 I3)
+            key = (_empty_memo.MEMO_ANSWERED, key)
+        if run is not None and key in run:
+            held_engine, held_registry, held = run[key]
+            if held_engine is engine and held_registry is registry:
+                return held
     from contextlib import nullcontext
 
     from jacopy.proof.kernel.scalar_polynomial import is_zero_polynomial

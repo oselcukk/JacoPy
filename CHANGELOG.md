@@ -83,6 +83,13 @@ of commit `0b00e1b` (2026-09-30).
   carry `jacopy.proof.empty_memo.kernel_entry`, which sets a context variable while they run; the memo is
   never opened under it. The memo no longer scans the call stack for the kernel's code objects, a detection
   that a replaced code object (IPython's `%autoreload`) defeated.
+- **The kernel reads no judgment a memo-answered pass computed.** THE library zero judgment's process-wide
+  cache (`library_reading`) and the entry run's engine-zero cache (`engine_zero`) served `certify` answers the
+  entry gate had computed with the memo on. An answer computed while the memo answers
+  (`empty_memo.memo_answers()`: on, not shadow mode, outside the kernel) is now kept under a marked key the
+  kernel never looks up; the kernel computes its own, with the memo off. With the memo off nothing changes
+  (the kernel reads the cache as before). Cost: none of the nine representatives reaches either cache; the
+  recomputation is paid only by goals holding a non-natural power, with the memo on.
 
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 

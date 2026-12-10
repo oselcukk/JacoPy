@@ -113,7 +113,8 @@ def in_kernel() -> bool:
 
 def kernel_entry(fn):
     """Mark ``fn`` as an entry of THE proof kernel: while it runs (in this context, nested calls included) the
-    pass memo is never opened."""
+    pass memo is never opened, and the kernel reads no cached judgment a memo-answered pass computed
+    (:func:`memo_answers`)."""
 
     @functools.wraps(fn)
     def kernel(*args, **kwargs):
@@ -124,6 +125,18 @@ def kernel_entry(fn):
             _KERNEL.reset(token)
 
     return kernel
+
+
+#: the mark a judgment cache puts on the key of an answer computed while :func:`memo_answers` held
+MEMO_ANSWERED = ("computed while the pass memo answered",)
+
+
+def memo_answers() -> bool:
+    """Would a pass opened now take the memo's answers (the memo on, not in shadow mode, outside the kernel)?
+    A judgment cache the kernel reads (:func:`jacopy.proof.result.library_reading`,
+    :func:`jacopy.proof.result.engine_zero`) keeps an answer computed while this holds under a key marked
+    :data:`MEMO_ANSWERED`, which the kernel never looks up: THE kernel's verdict never rests on the memo."""
+    return ENABLED and not SHADOW and not _KERNEL.get()
 
 
 # --------------------------------------------------------------------- #
