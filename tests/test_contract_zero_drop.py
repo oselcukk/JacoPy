@@ -277,6 +277,11 @@ ALLOWED_ZERO_DROPS = {
         _NOT_ZERO + " (an even root of an interval reaching below 0 has no bounds: nothing is said, nothing dropped)",
     ("proof/result.py", "with_incidents", "drop: not text or result.status not in ('RESIDUAL', 'BUDGET')"): _NOT_ZERO,
     ("proof/result.py", "_registry_of_requirements", "filter: f.declared and (not f.raw)"): _NOT_ZERO + " (fact flags)",
+    # K-SAG F26 ratchet 3: Requirement.hypothesis is a bool property (does the requirement restrict its
+    # variable, i.e. is its range not the unrestricted one); a requirement over the unrestricted range is
+    # skipped as no hypothesis -- no operand, term or expression is dropped, the scan only answers yes/no
+    ("proof/result.py", "_rests_on_an_index_hypothesis", "drop: not requirement.hypothesis"):
+        _NOT_ZERO + " (Requirement.hypothesis: a requirement over the unrestricted range is no hypothesis)",
     # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,
     # `x in (0, …)`, local `_is_zero` / `.is_zero`, module aliases, a returned
     # zero-tested variable, and asks WHAT the judgment is asked about
