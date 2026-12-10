@@ -74,6 +74,11 @@ of commit `0b00e1b` (2026-09-30).
   alike with the memo on (0 steps instead of 1). A registry holding a predicate declaration (the context's, the
   engine's, one a rule holds, one a node holds) now makes the pass or the site bypass the memo
   (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`).
+- **`ShadowMismatch` is a class of its own** (`class ShadowMismatch(BaseException)`, was an alias of
+  `SystemExit`). A mismatch in a worker thread is now reported by `threading.excepthook` (a `SystemExit` ended
+  the thread silently), and `except ShadowMismatch` / `pytest.raises(ShadowMismatch)` no longer catch the
+  caller's `sys.exit()`. It is the one exception class outside `JacoPyError`, listed with its reason in
+  `tests/test_contract_errors.py`.
 
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 

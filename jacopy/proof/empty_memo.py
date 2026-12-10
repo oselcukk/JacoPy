@@ -35,8 +35,8 @@ Off by default. Environment (read once, at import):
   computed; where the memo WOULD have answered, its answer is compared with
   the computed one (answer, read count, claim count, rule events, exception
   type). A mismatch is counted, the first ones kept (:data:`MISMATCHES`), and
-  :data:`ShadowMismatch` (``SystemExit``: no engine boundary swallows it) is
-  raised;
+  :class:`ShadowMismatch` (a ``BaseException`` of its own: no engine
+  boundary swallows it) is raised;
 * ``JACOPY_EMPTY_MEMO_READS=1`` — stage 2a: a refusal that left registry
   reads (no claim, no event) is kept too, but only when no read log was open
   around the query, and it answers only where none is open either;
@@ -85,13 +85,13 @@ def _count(name: str, n: int = 1) -> None:
     STATS[name] = STATS.get(name, 0) + n
 
 
-#: what shadow mode raises when the memo's answer and the computed answer
-#: differ: ``SystemExit`` (with the mismatch as its message), the one
-#: ``BaseException`` every boundary of the library lets through
-#: (:func:`jacopy.core.interrupt.caller_interrupt`) and a test run reports as
-#: a failure. No exception class of its own: every library exception class is
-#: a ``JacoPyError`` (an ``Exception``), which an engine boundary may catch.
-ShadowMismatch = SystemExit
+class ShadowMismatch(BaseException):
+    """What shadow mode raises when the memo's answer and the computed answer differ (the mismatch is its
+    message). A ``BaseException`` of its own, not a ``JacoPyError``: an engine boundary may catch an
+    ``Exception``, and every boundary of the library lets a non-``Exception`` through
+    (:func:`jacopy.core.interrupt.caller_interrupt`). Not ``SystemExit``: a thread reports it (a ``SystemExit``
+    ends a thread silently), and it is never confused with the caller's ``sys.exit()``. A diagnostic of shadow
+    mode only (off by default)."""
 
 
 # --------------------------------------------------------------------- #

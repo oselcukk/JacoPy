@@ -1,7 +1,8 @@
 """Contract: the error hierarchy (jacopy.errors).
 
 Every exception class defined anywhere in the package is collected
-AUTOMATICALLY (no hand list): each must derive from ``JacoPyError`` and
+AUTOMATICALLY (no hand list): each must derive from ``JacoPyError`` (save
+the reasoned exceptions of :data:`OUTSIDE_JACOPYERROR`) and
 survive pickle (every protocol), copy and deepcopy with type, args,
 str() and payload intact. A class with no sample below fails the
 inventory test, so a new exception cannot skip the contract."""
@@ -22,6 +23,14 @@ import jacopy.errors as E
 from jacopy.core.expr import Symbol
 
 x = Symbol("x")
+
+#: the exception classes that are deliberately NOT a ``JacoPyError`` (``module.qualname``), each with its reason
+OUTSIDE_JACOPYERROR = {
+    # shadow mode's diagnostic of the pass memo (K-SAG F26 I3 correction 1, item 2): a BaseException of its own so
+    # that no engine boundary catching an Exception swallows it, and not SystemExit (a thread would end silently,
+    # and it would be confused with the caller's sys.exit())
+    "jacopy.proof.empty_memo.ShadowMismatch",
+}
 
 
 def _all_exception_classes():
@@ -54,6 +63,7 @@ def _samples():
     from jacopy.oracle.hook import OracleAmbiguity, OracleDisagreement
     from jacopy.oracle.models.tangent import OracleSelfCheckError
     from jacopy.oracle.values import Budget, DomainError, Unsupported
+    from jacopy.proof.empty_memo import ShadowMismatch
     from jacopy.proof.normalize import NormalizationBudgetExceeded
 
     return {
@@ -92,6 +102,7 @@ def _samples():
         OracleDisagreement: lambda: OracleDisagreement("report text"),
         OracleAmbiguity: lambda: OracleAmbiguity("report text"),
         OracleSelfCheckError: lambda: OracleSelfCheckError("bad model"),
+        ShadowMismatch: lambda: ShadowMismatch("empty-memo shadow mismatch: ['rule event'] at x"),
     }
 
 
@@ -114,7 +125,8 @@ def _same(a, b):
 def test_every_exception_class_is_in_the_hierarchy_and_sampled():
     classes = _all_exception_classes()
     assert classes, "inventory is empty: the walk is broken"
-    outside = sorted(c.__qualname__ for c in classes if not issubclass(c, E.JacoPyError) and c is not E.ReconstructibleError)
+    outside = sorted(c.__qualname__ for c in classes if not issubclass(c, E.JacoPyError) and c is not E.ReconstructibleError
+                     and f"{c.__module__}.{c.__qualname__}" not in OUTSIDE_JACOPYERROR)
     assert not outside, f"exception classes outside JacoPyError: {outside}"
     missing = sorted(f"{c.__module__}.{c.__qualname__}" for c in classes if c not in _samples())
     assert not missing, f"add a reconstruction sample for: {missing}"

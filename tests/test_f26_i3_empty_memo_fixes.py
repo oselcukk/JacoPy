@@ -159,3 +159,104 @@ def test_predicate_declared_mid_pass_turns_the_memo_aside(monkeypatch):
 
     chain, stats = _same_everywhere(monkeypatch, build)
     assert chain[2] == 1
+
+
+# --------------------------------------------------------------------- #
+# 2. ShadowMismatch is a class of its own                                #
+# --------------------------------------------------------------------- #
+
+
+def _raises_once_at_x():
+    """A rule that raises at ``x`` on its first call and fires there afterwards (an impure refusal first)."""
+    from jacopy.proof.expansion import Definition, ExplicitAssumption
+
+    reg = PropertyRegistry()
+    x, y, y2 = functions("x y y2", registry=reg)
+
+    class RaisesThenFires(Definition):
+        name = "test: raises once at x, then x -> y2"
+        anchor = Symbol
+
+        def matches(self, expr):
+            if expr != x:
+                return False
+            self._calls = getattr(self, "_calls", 0) + 1
+            if self._calls <= 1:
+                raise ValueError("first call")
+            return True
+
+        def rewrite(self, expr):
+            return y2
+
+    return ExpansionEngine([RaisesThenFires(), ExplicitAssumption(y, y2)], registry=reg), Sum(x, y), reg, ()
+
+
+def _provoke_mismatch(monkeypatch):
+    """Shadow mode with the "no rule event" purity condition dropped: the next normalization disagrees."""
+    real_end = M.Observation.end
+
+    def lax_end(self, out, matched, raised, reads, claims, foreign):
+        real_end(self, out, matched, False, reads, claims, foreign)
+
+    _set_mode(monkeypatch, "shadow", library_like=True)
+    monkeypatch.setattr(M.Observation, "end", lax_end)
+
+
+def test_shadow_mismatch_is_its_own_base_exception():
+    assert issubclass(M.ShadowMismatch, BaseException)
+    assert not issubclass(M.ShadowMismatch, (Exception, SystemExit, KeyboardInterrupt))
+    assert M.ShadowMismatch is not SystemExit
+
+
+def test_shadow_mismatch_never_catches_sys_exit():
+    import sys
+
+    with pytest.raises(SystemExit) as info:
+        try:
+            sys.exit(3)
+        except M.ShadowMismatch:  # must not catch the caller's exit
+            pytest.fail("ShadowMismatch caught sys.exit()")
+    assert info.value.code == 3
+
+
+def test_shadow_mismatch_is_reported_by_a_thread(monkeypatch):
+    """A mismatch in a worker thread is reported by the default ``threading.excepthook`` (which ends a thread
+    raising ``SystemExit`` silently)."""
+    import io
+    import sys
+    import threading
+
+    _provoke_mismatch(monkeypatch)
+    seen = []
+    text = io.StringIO()
+
+    def hook(args):
+        seen.append(args.exc_type)
+        real_err = sys.stderr
+        sys.stderr = text
+        try:
+            threading.__excepthook__(args)  # the default hook, writing to ``text``
+        finally:
+            sys.stderr = real_err
+
+    monkeypatch.setattr(threading, "excepthook", hook)
+    done = []
+
+    def work():
+        eng, expr, reg, passes = _raises_once_at_x()
+        _norm(eng, expr, reg, passes)
+        done.append(True)
+
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert seen == [M.ShadowMismatch] and not done
+    assert M.STATS.get("shadow:mismatch", 0) == 1
+    assert "ShadowMismatch" in text.getvalue()  # reported, not swallowed
+
+
+def test_shadow_mismatch_passes_every_library_boundary(monkeypatch):
+    _provoke_mismatch(monkeypatch)
+    eng, expr, reg, passes = _raises_once_at_x()
+    with pytest.raises(M.ShadowMismatch, match="shadow mismatch"):
+        _norm(eng, expr, reg, passes)
