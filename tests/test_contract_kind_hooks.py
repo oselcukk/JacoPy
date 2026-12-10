@@ -37,6 +37,9 @@ ALLOWED = {
         "operator, never a value (sort_product._swap_class moved into THE type judge, gate r3 ruling 1b)",
     ("central/objects/kind.py", "is_one_form_leg", "ValueError"):
         "degree_of's documented 'undetermined' answer (the leg is then no 1-form)",
+    ("central/objects/kind.py", "_context_key", "(TypeError, AttributeError)"):
+        "speed phase 2 item A: a registry that takes no weak reference or has no version gives no cache "
+        "key (None), so the typing is computed afresh, never answered unknown",
     ("central/calculus/bracket_calculus.py", "form_degree", "ValueError"):
         "degree_of's documented 'undetermined' answer, then the caller's stated wedge_degree is read",
 }

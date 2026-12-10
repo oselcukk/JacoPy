@@ -201,6 +201,8 @@ EQ_ALLOWED = {
     ("proof/result.py", "_is_step_conditions_step", "_t_key_of(s) == STEP_DEFINEDNESS_KEY"),
     ("proof/result.py", "_dominant", "owner_name(c) == owner_name(owner)"),  # owner names
     ("proof/result.py", "_classify", "a.name == text"),  # display text
+    # a read-log entry's marker string (``type(...) is str`` checked first), K-SAG F26 speed phase 1
+    ("proof/result.py", "_library_read", "entry[3] != RAW_READ"),
 }
 
 

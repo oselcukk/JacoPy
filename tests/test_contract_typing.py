@@ -122,6 +122,9 @@ ALLOWED = {
     ("central/algebroid/declarations.py", "SymmetricPartDeclaration", "symmetry rule"): _AXIOM + " (T2a S3, lane R)",
     ("packages/generalized/bourbaki_exact.py", "SymPartChiSwapDeclaration", "symmetry rule"): _AXIOM,
     ("packages/generalized/courant_axioms.py", "SkewSwapCompositeDefinition", "symmetry rule"): _AXIOM,
+    ("packages/drinfeld/tilde_calculus.py", "FIPairingSwapConsequence", "symmetry rule"):
+        "K-SAG F26 B03: cites the pairing-swap record DERIVED at the site from the declared FI (its chain "
+        "replays, the FI declaration is its requirement); fires only on a typed_site; no slot-symmetry decision",
     ("proof/diagnostic_rules.py", "_is_derivation_combination", "type predicate"):
         "a DIAGNOSTIC hint for a failed proof (no rewrite, no verdict)",
 }
