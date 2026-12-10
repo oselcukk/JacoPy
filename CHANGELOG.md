@@ -66,6 +66,15 @@ of commit `0b00e1b` (2026-09-30).
   1.4×, theta 1.4× (same work), Nambu / residual / delta 1.0–1.1×. Stage 2a (not on by default) in one run:
   Nambu 2 5.4×, Koszul 3.6×, Nambu 1 3.0×, residual 2.2×.
 
+### Fixed (K-SAG F26 I3 correction 1: the findings of the pass memo's adversarial review; the memo stays off)
+
+- **A caller's predicate declaration makes the memo step aside.** A predicate
+  (`PropertyRegistry.declare_for_predicate`) may answer by a node's identity or by outside state, not by the
+  node's fields: two equal sites `X(c1)`, `X(c2)` with a predicate `e is c2` declaring `Scalar` were answered
+  alike with the memo on (0 steps instead of 1). A registry holding a predicate declaration (the context's, the
+  engine's, one a rule holds, one a node holds) now makes the pass or the site bypass the memo
+  (`bypass:predicate`; `tests/test_f26_i3_empty_memo_fixes.py`).
+
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
 - **A registry-free typing is kept per node for the run.** Building a pairing asks `kind_of(x)` with no
