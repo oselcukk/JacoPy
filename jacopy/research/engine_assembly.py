@@ -369,6 +369,16 @@ def _has(engine: ExpansionEngine, cls, key=None) -> bool:
     return False
 
 
+def _declared_consequences(structure, registry) -> List[Definition]:
+    """The rules a MEMBER structure's declarations license beyond its
+    ``engine_rules`` — the same ones its hosted engine carries
+    (:func:`~jacopy.packages.drinfeld.tilde_calculus.fi_consequence_rules`;
+    empty for any structure that is not an FI-declaring Nambu structure)."""
+    from jacopy.packages.drinfeld.tilde_calculus import fi_consequence_rules
+
+    return fi_consequence_rules(structure, registry)
+
+
 def assemble_engine(
     *exprs: Expr,
     registry: Optional[PropertyRegistry] = None,
@@ -436,6 +446,16 @@ def assemble_engine(
                 eng.register(rule)
                 registered.add(_t_key_of(rule))
                 report.append(f"+ {rule.name}  [rules of {s.name}]")
+            # ... and the consequences ITS declarations license, exactly as
+            # when it hosts the engine (K-SAG F26 B03 fix: the FI pairing
+            # swap of an FI-declaring member; the order of structures never
+            # decides what is available)
+            for rule in _declared_consequences(s, registry):
+                if _t_key_of(rule) in registered:
+                    continue
+                eng.register(rule)
+                registered.add(_t_key_of(rule))
+                report.append(f"+ {rule.name}  [consequence of {s.name}'s declarations]")
             report.append(kind.member_report(s))
     else:
         eng = tangent_engine(registry=registry)

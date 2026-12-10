@@ -506,6 +506,33 @@ class FIPairingSwapConsequence(Definition):
         return build
 
 
+def fi_consequence_rules(N, registry=None) -> List[Definition]:
+    """The rules ``N``'s declared fundamental identity licenses BEYOND its
+    own ``engine_rules``: :class:`FIPairingSwapConsequence` when ``N`` is a
+    Nambu structure that declares the FI, else nothing.
+
+    ONE source for every engine that carries ``N``: the tilde engine ``N``
+    hosts (:func:`_tilde_engine`) and an assembled engine where ``N`` is a
+    member (:func:`~jacopy.research.engine_assembly.assemble_engine`), so
+    the order of structures never decides whether the swap is available.
+    Each rule is bound to ``N`` (owner sealed; key ``(class, N's name)``):
+    two FI-declaring structures carry two rules, never one deduplicated.
+
+    The declaration is read through the structure's own provider: the
+    swap rides exactly where ``N`` contributes its declared FI rule
+    (:class:`NambuMorphismDeclaration`, ``engine_rules(phase="declared")``)."""
+    from jacopy.core.trust import _bind_structure
+    from jacopy.packages.poisson.nambu import NambuPoissonStructure
+
+    if not isinstance(N, NambuPoissonStructure):
+        return []
+    if not any(type(r) is NambuMorphismDeclaration for r in N.engine_rules(registry, phase="declared")):
+        return []
+    rule = FIPairingSwapConsequence(N, registry)
+    _bind_structure(rule, N, identity=(type(rule).__name__, N.name))
+    return [rule]
+
+
 def tilde_zero_result(N, node: Expr, *, registry, declare_fi: bool, max_steps: int) -> ProofResult:
     """``node = 0`` by :class:`~jacopy.proof.strategies.ExpandAndSimplify`
     on :func:`nambu_tilde_engine`, the FI pairing swap cited as derived
@@ -620,8 +647,9 @@ def _tilde_engine(N, registry, *, declare_fi: bool = False, swap: bool = True):
         eng.register(rule)
     for rule in N.engine_rules(registry, phase="declared"):
         eng.register(rule)
-    if swap and N.declares("fundamental-identity"):
-        eng.register(FIPairingSwapConsequence(N, registry))
+    if swap:
+        for rule in fi_consequence_rules(N, registry):
+            eng.register(rule)
     return eng
 
 
