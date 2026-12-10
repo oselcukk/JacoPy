@@ -463,3 +463,340 @@ def test_kernel_reads_the_cache_with_the_memo_off(monkeypatch):
     outside = {key for kernel, key, miss in computed if not kernel and miss}
     again = [miss for kernel, key, miss in computed if kernel and key in outside]
     assert outside and again and not any(again)  # what the entry computed, the kernel read from the cache
+
+
+# --------------------------------------------------------------------- #
+# 5. every condition has a test that turns red when it is dropped        #
+#    (the wrong fixes of the review's mutation list)                     #
+# --------------------------------------------------------------------- #
+
+
+def _memo():
+    M._bind()
+    return M.EmptyMemo(ExpansionEngine([], registry=PropertyRegistry()))
+
+
+def _observed(**moves):
+    """An observation of one query: ``begin``, then ``moves`` (``engine`` / ``registry``: an epoch moves;
+    ``pending``: the citation per-call state is replaced), then ``end`` with a refusal's answer and ``kw``."""
+    from jacopy.proof import theorems
+
+    obs = M.Observation()
+    obs.begin()
+    token = None
+    if moves.pop("engine", False):
+        M._ENGINE_EPOCH[0] += 1
+    if moves.pop("registry", False):
+        M._REGISTRY_EPOCH[0] += 1
+    if moves.pop("pending", False):
+        token = theorems._PENDING.set(object())
+    end = dict(out=[], matched=False, raised=False, reads=0, claims=0, foreign=None)
+    end.update(moves)
+    try:
+        obs.end(**end)
+    finally:
+        if token is not None:
+            theorems._PENDING.reset(token)
+    return obs
+
+
+def test_purity_baseline():
+    assert _observed().pure
+
+
+@pytest.mark.parametrize("what", [
+    {"claims": 1},          # a membership claim (wrong fix "claims")
+    {"foreign": True},      # a caller node abstracted ("foreign")
+    {"matched": True},      # a candidate matched, then refused ("matched")
+    {"raised": True},       # a rule event ("raised")
+    {"engine": True},       # the engine epoch moved during the call ("moved", "moved_epochs")
+    {"registry": True},     # the registry epoch moved ("moved", "moved_epochs")
+    {"pending": True},      # the citation per-call state was replaced ("pending")
+    {"out": [object()]},    # an answer
+], ids=lambda d: next(iter(d)))
+def test_purity_condition(what):
+    obs = _observed(**what)
+    assert not obs.pure
+
+
+def test_a_refusal_with_a_claim_is_never_kept(monkeypatch):
+    """("iddia yok"): a library-like rule asks a membership question whose "in" rests on the free-index
+    convention (a claim of the firing) and refuses; the refusal is not pure, never kept, never answered."""
+    from jacopy.central.objects.frame import frame
+    from jacopy.core.index import IndexLabel, holds
+    from jacopy.proof.expansion import Definition, ExplicitAssumption
+
+    E = frame("e")
+
+    def build():
+        reg = PropertyRegistry()
+        x, y, y2 = functions("x y y2", registry=reg)
+
+        class ClaimsAndRefuses(Definition):
+            name = "test: asks whether a is an index of e, never fires"
+            anchor = Symbol
+
+            def matches(self, expr):
+                assert holds(IndexLabel(name="a"), E)
+                return False
+
+            def rewrite(self, expr):
+                return expr
+
+        return ExpansionEngine([ClaimsAndRefuses(), ExplicitAssumption(y, y2)], registry=reg), Sum(x, y, x), reg, ()
+
+    chain, stats = _same_everywhere(monkeypatch, build, library_like=True)
+    assert stats["on"].get("unstored:claims", 0) >= 1 and stats["on"].get("hits", 0) == 0
+
+
+def test_shadow_compares_the_claims(monkeypatch):
+    """Shadow mode reports a kept refusal that leaves claims when computed (the "claims 0 -> n" comparison)."""
+    real_end = M.Observation.end
+
+    def lax_end(self, out, matched, raised, reads, claims, foreign):
+        real_end(self, out, matched, raised, reads, 0, foreign)  # the claim count is hidden from the purity ...
+        self._rec[M._CLAIMS_N] = claims  # ... but observed
+
+    from jacopy.central.objects.frame import frame
+    from jacopy.core.index import IndexLabel, holds
+    from jacopy.proof.expansion import Definition, ExplicitAssumption
+
+    E = frame("e")
+    reg = PropertyRegistry()
+    x, y, y2 = functions("x y y2", registry=reg)
+
+    class ClaimsAndRefuses(Definition):
+        name = "test: asks whether a is an index of e, never fires"
+        anchor = Symbol
+
+        def matches(self, expr):
+            holds(IndexLabel(name="a"), E)
+            return False
+
+        def rewrite(self, expr):
+            return expr
+
+    _set_mode(monkeypatch, "shadow", library_like=True)
+    monkeypatch.setattr(M.Observation, "end", lax_end)
+    eng = ExpansionEngine([ClaimsAndRefuses(), ExplicitAssumption(y, y2)], registry=reg)
+    with pytest.raises(M.ShadowMismatch, match="claims 0 -> "):
+        _norm(eng, Sum(x, y, x), reg)
+
+
+def test_key_holds_the_node_class(monkeypatch):
+    """Two nodes of different classes with the same stored fields get different numbers ("class")."""
+    class Other(Symbol):
+        __slots__ = ()
+
+    monkeypatch.setattr(M, "_is_library_class", lambda cls: True)
+    monkeypatch.setattr(M, "_LIBRARY", {})
+    memo = _memo()
+    assert memo.node(Symbol("q")) != memo.node(Other("q"))
+    assert memo.node(Symbol("q")) == memo.node(Symbol("q"))
+
+
+def test_node_number_is_checked_against_the_object():
+    """A stale entry of a reused ``id`` is not taken for the new object ("idcheck")."""
+    memo = _memo()
+    a, b = Symbol("a"), Symbol("b")
+    n_a = memo.node(a)
+    memo.nodes[id(b)] = (a, n_a)  # what a reused id would leave behind
+    assert memo.node(b) != n_a
+
+
+def test_a_callers_value_is_not_encoded():
+    """A field value of a caller's class is never encoded (no caller's ``__eq__`` / ``__hash__`` / identity is
+    trusted): the site bypasses ("caller_value")."""
+    class CallersValue:
+        pass
+
+    memo = _memo()
+    assert memo.enc(CallersValue()) is M._NO
+    assert memo.enc((1, CallersValue())) is M._NO
+
+
+def test_a_full_memo_keeps_nothing_of_the_query_that_filled_it(monkeypatch):
+    """Emptied when full, the query that found it full is not kept: its key holds node numbers that were just
+    dropped and would be given to other trees ("full_stale")."""
+    monkeypatch.setattr(M, "MAX_ENTRIES", 1)
+    memo = _memo()
+    memo._store("first", 0)
+    assert memo.table == {"first": 0}
+    memo._store("second", 0)
+    assert memo.table == {}
+
+
+def test_inherited_collector_turns_the_memo_aside(monkeypatch):
+    """A computation started about an asking site (``inherit_site``: the firing's collector stays open) never
+    uses the memo ("inherited")."""
+    from jacopy.core.expr import Neg
+    from jacopy.core.index import close_claims, inherit_site, open_claims
+    from jacopy.proof.expansion import ExplicitAssumption
+
+    def build():
+        reg = PropertyRegistry()
+        x, y = functions("x y", registry=reg)
+        return ExpansionEngine([ExplicitAssumption(x, y)], registry=reg), Sum(x, Neg(x), x), reg, ()
+
+    _set_mode(monkeypatch, "on")
+    token, _sink = open_claims()
+    try:
+        with inherit_site():
+            eng, expr, reg, passes = build()
+            inside = _norm(eng, expr, reg, passes)
+    finally:
+        close_claims(token)
+    assert M.STATS.get("bypass:inherited-collector", 0) >= 1 and M.STATS.get("hits", 0) == 0
+    M.STATS.clear()
+    eng, expr, reg, passes = build()
+    assert _norm(eng, expr, reg, passes) == inside
+    assert M.STATS.get("hits", 0) >= 1  # outside it the same pass is answered
+
+
+def test_a_registry_subclass_turns_the_memo_aside(monkeypatch):
+    """A registry of a caller's subclass may answer by its own code ("plainreg")."""
+    from jacopy.core.expr import Neg
+    from jacopy.proof.expansion import ExplicitAssumption
+
+    class CallersRegistry(PropertyRegistry):
+        pass
+
+    def build():
+        reg = CallersRegistry()
+        x, y = functions("x y", registry=reg)
+        return ExpansionEngine([ExplicitAssumption(x, y)], registry=reg), Sum(x, Neg(x), x), reg, ()
+
+    chain, stats = _same_everywhere(monkeypatch, build)
+    assert stats["on"].get("bypass:registry", 0) >= 1 and stats["on"].get("hits", 0) == 0
+
+
+def _moved_value(var):
+    """A value of ``var`` that is not the current one (the stamp compares by identity)."""
+    from jacopy.core.index import Scope
+
+    now = var.get()
+    if isinstance(now, bool):
+        return not now
+    if isinstance(now, int):
+        return now + 1
+    if isinstance(now, Scope):
+        return Scope()
+    if var.name == "jacopy_nested_start":
+        return (Scope(), ())
+    if isinstance(now, tuple):
+        return now + ((),)
+    if isinstance(now, frozenset):
+        return frozenset({"moved"})
+    return object()
+
+
+def _stamp_var_names():
+    M._bind()
+    return [v.name for v in M._stamp_vars()]
+
+
+@pytest.mark.parametrize("name", _stamp_var_names())
+def test_every_stamp_variable_empties_the_memo(name):
+    """Each of the stamp's context variables, moved, empties the memo at the next stamp reading ("stampvars")."""
+    from jacopy.proof.registry_facts import registry_context
+
+    var = next(v for v in M._stamp_vars() if v.name == name)
+    memo = _memo()
+    memo.refresh()
+    memo.table["kept"] = 0
+    memo.refresh()
+    assert memo.table == {"kept": 0}  # nothing moved: kept
+    if name == "jacopy_proof_registry_context":
+        with registry_context(PropertyRegistry()):
+            memo.refresh()
+    else:
+        token = var.set(_moved_value(var))
+        try:
+            memo.refresh()
+        finally:
+            var.reset(token)
+    assert memo.table == {}
+
+
+@pytest.mark.parametrize("epoch", ("engine", "registry"))
+def test_each_epoch_empties_the_memo(epoch):
+    """("engepoch", "regepoch")"""
+    memo = _memo()
+    memo.refresh()
+    memo.table["kept"] = 0
+    (M._ENGINE_EPOCH if epoch == "engine" else M._REGISTRY_EPOCH)[0] += 1
+    memo.refresh()
+    assert memo.table == {}
+
+
+def test_stage_2a_keeps_no_refusal_with_reads_under_an_open_log(monkeypatch):
+    """Stage 2a: a refusal that left reads while a read log was open around the query is not kept ("upper"),
+    whatever answers later."""
+    monkeypatch.setattr(M, "READS", True)
+    memo = _memo()
+    memo.refresh()
+    obs = M.Observation()
+    rec = obs._rec
+    rec[M._PURE], rec[M._READS_N], rec[M._CLAIMS_N], rec[M._UPPER_FREE] = True, 3, 0, False
+    memo.after(None, None, "key", obs, None)
+    assert "key" not in memo.table
+    rec[M._UPPER_FREE] = True
+    memo.after(None, None, "key", obs, None)
+    assert memo.table == {"key": 3}
+
+
+def test_stage_2a_answers_no_refusal_with_reads_under_an_open_log(monkeypatch):
+    """Stage 2a: a kept refusal that left reads is not answered where a read log is open ("openlog")."""
+    from jacopy.core.registry import track_reads
+
+    monkeypatch.setattr(M, "ENABLED", True)
+    monkeypatch.setattr(M, "SHADOW", False)
+    monkeypatch.setattr(M, "READS", True)
+    memo = _memo()
+    memo.table["key"] = 3
+    with track_reads():
+        assert not memo.skips("key")
+    assert memo.skips("key")
+    memo.table["pure"] = 0
+    with track_reads():
+        assert memo.skips("pure")  # a read-free refusal hands nothing to the log: answered there too
+
+
+def _predicate_node_build():
+    """A node of a (library-counted) class holding a registry with a caller's identity predicate: the two
+    equal sites ``q`` (same name, same registry) differ for the predicate."""
+    from jacopy.core.expr import Integer
+    from jacopy.proof.expansion import Definition
+
+    class Holder(Symbol):
+        __slots__ = ("_reg",)
+
+    def build():
+        reg = PropertyRegistry()
+        own = PropertyRegistry()
+        q1, q2 = Holder("q"), Holder("q")
+        object.__setattr__(q1, "_reg", own)
+        object.__setattr__(q2, "_reg", own)
+        own.declare_for_predicate(lambda e: e is q2, Scalar())
+
+        class ZeroWhenScalar(Definition):
+            name = "test: a holder that is Scalar in the registry it holds is 0"
+            anchor = Holder
+
+            def matches(self, expr):
+                return expr._reg.peek(expr, Scalar) is not None
+
+            def rewrite(self, expr):
+                return Integer(0)
+
+        return ExpansionEngine([ZeroWhenScalar()], registry=reg), Sum(q1, q2), reg, ()
+
+    return build
+
+
+def test_a_node_holding_a_predicate_registry_bypasses(monkeypatch):
+    """("node_reg")"""
+    monkeypatch.setattr(M, "_is_library_class", lambda cls: True)
+    monkeypatch.setattr(M, "_LIBRARY", {})
+    chain, stats = _same_everywhere(monkeypatch, _predicate_node_build(), library_like=True)
+    assert chain[2] == 1 and stats["on"].get("bypass:node", 0) >= 1

@@ -90,6 +90,12 @@ of commit `0b00e1b` (2026-09-30).
   kernel never looks up; the kernel computes its own, with the memo off. With the memo off nothing changes
   (the kernel reads the cache as before). Cost: none of the nine representatives reaches either cache; the
   recomputation is paid only by goals holding a non-natural power, with the memo on.
+- **Every condition of the memo has a test that turns red without it.** Of the review's 24 wrong fixes, 16
+  left the memo's tests green (the purity conditions, the node class in the key, the inherited collector, the
+  registry class, the stamp's context variables, the engine epoch, the two conditions of stage 2a, a full
+  memo's last query, the node-number identity check, a caller's value). Each now has its own test (unit tests
+  of the observation, the key, the stamp and stage 2a; a refusal that leaves a membership claim; a node
+  holding a registry with a predicate), shown red against the wrong fix.
 
 ### Changed (K-SAG F26 speed phase 2: the typing is not asked again within one proof)
 
