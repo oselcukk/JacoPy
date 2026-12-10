@@ -160,6 +160,17 @@ of commit `0b00e1b` (2026-09-30).
   Without the declaration the engine holds no such rule. The engine holds one rule more when the FI is declared
   (`len(engine.definitions)`).
 
+### Fixed (K-SAG F26 B03 fix: the order of structures no longer decides the FI pairing swap)
+
+- `assemble_engine(..., structures=...)` gave `FIPairingSwapConsequence` only to an FI-declaring structure that
+  came FIRST (the one hosting the tilde engine); as a later member it got its `engine_rules` and no swap. So the
+  B03 identity `Π(dι_{Πb}a) + Π(dι_{Πa}b) = 0` closed with `structures=(N1, N2)` and was left RESIDUAL with
+  `(N2, N1)`, and the engine's rule keys differed by order. Every FI-declaring structure now gets the swap,
+  first or not: the new `tilde_calculus.fi_consequence_rules(N, registry)` is the one source for the hosted
+  engine and for a member (`engine_assembly`; report line `[consequence of N's declarations]`).
+- The swap rule is bound to its structure: its key is `("FIPairingSwapConsequence", N.name)` (was the class and
+  a fixed display text), so two FI-declaring structures carry two rules where one was deduplicated away.
+
 ### Changed (K-SAG Phase 2.6, Closed round)
 
 - **A `Closed` declaration is read** (mk-41). `registry.declare(omega, Closed())` used to be an annotation no
