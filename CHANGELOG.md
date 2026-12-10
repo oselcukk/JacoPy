@@ -36,6 +36,13 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Changed (K-SAG F26 speed phase 2, correction 2: the Koszul certificate search is one typing run)
+
+- **`koszul_jacobi_certificate` runs its search in one typing run** (`jacopy.central.objects.kind.typing_run`):
+  its seed and target normalizations share the typings of this call only. Inside a `prove` it is that run, as a
+  nested `prove` is; the checking `certify` still types in a run of its own. No chain, `requires` or verdict
+  changes.
+
 ### Added (K-SAG F26 I3: an expansion pass does not ask a site again where it saw no rule; off by default)
 
 - **The pass memo of pure refusals** (`jacopy/proof/empty_memo.py`). Within ONE expansion pass
