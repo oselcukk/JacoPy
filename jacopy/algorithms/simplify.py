@@ -52,7 +52,7 @@ from jacopy.algorithms.factor_terms import collect_pairings, factor_common
 from jacopy.algorithms.flatten import flatten
 from jacopy.algorithms.normalize_alternating import normalize_alternating
 from jacopy.algorithms.sort_product import apply_sign, sort_product
-from jacopy.core.expr import Expr, Integer, Product, library_numeral
+from jacopy.core.expr import Expr, Integer, Neg, Product, library_numeral
 from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.registry import PropertyRegistry
 
@@ -237,8 +237,8 @@ def _opened_size(expr: Expr) -> int:
 def _open_slots(expr: Expr, registry) -> Expr:
     """``expr`` with every evaluation slot opened (bottom-up; see
     :func:`_expanded_comparison`): ``ω(…, U + V, …) → ω(…, U, …) + ω(…, V, …)``,
-    ``ω(…, f·V, …) → f·ω(…, V, …)`` in any argument slot, and the same for
-    either operand of a pairing. ``expr`` itself when nothing opens."""
+    ``ω(…, f·V, …) → f·ω(…, V, …)``, ``ω(…, −V, …) → −ω(…, V, …)`` in any
+    argument slot, and the same for either operand of a pairing. ``expr`` itself when nothing opens."""
     from jacopy.algorithms.base import map_edges  # noqa: WPS433
     from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
     from jacopy.core.pairing import Pairing  # noqa: WPS433
@@ -273,7 +273,13 @@ def _open_multi_eval(e: Expr, registry):
                 return None
             return Sum(*(e.with_args(*(args[:i] + [t] + args[i + 1:])) for t in a.children))
     for i, a in enumerate(args):
-        split = _unconditional_pull(a, written_before_slot(e, i, registry), registry)
+        passed = written_before_slot(e, i, registry)
+        negated = _unconditional_negation(a, passed, registry)
+        if negated is not None:
+            if not typed_site(e, registry):
+                return None
+            return Neg(e.with_args(*(args[:i] + [negated] + args[i + 1:])))
+        split = _unconditional_pull(a, passed, registry)
         if split is not None:
             if not typed_site(e, registry):
                 return None
@@ -299,12 +305,35 @@ def _open_pairing(e: Expr, registry):
         # operand unless that operand is a vector (a section of the slot's module)
         other = e.X if slot is e.alpha else e.alpha
         passed = () if kind_of(other, registry).kind in ("vector", "multivector") else (other,)
+        negated = _unconditional_negation(slot, passed, registry)
+        if negated is not None:
+            if not typed_site(e, registry):
+                return None
+            return Neg(with_role_replaced(e, slot, negated))
         split = _unconditional_pull(slot, passed, registry)
         if split is not None:
             if not typed_site(e, registry):
                 return None
             scalar, rest = split
             return Product(scalar, with_role_replaced(e, slot, rest))
+    return None
+
+
+def _unconditional_negation(slot: Expr, passed, registry):
+    """The negated operand of a negation in a slot, read as the scalar ``−1`` pulled out
+    (``ω(…, −V, …) = −ω(…, V, …)``; an explicit ``−1`` coefficient is a negation after canonicalize), under
+    the rule of :func:`_unconditional_pull`: ``−1`` passes ``passed`` only when every requirement of the
+    pass is ``DEFINED`` by THE order judgment (K-SAG F26 gate r12 SA S1: a negation left in a slot went to
+    the collecting phases, whose grouping the names decide). The operand or ``None``."""
+    from jacopy.central.calculus.scalars import slot_pass_requirements  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+    from jacopy.proof.judgment import Status, judge  # noqa: WPS433
+
+    if not library_instance(slot, Neg):
+        return None
+    reqs = slot_pass_requirements(tuple(passed), (Integer(-1),), registry)
+    if all(judge(r, registry).status is Status.DEFINED for r in reqs):
+        return slot.arg
     return None
 
 
