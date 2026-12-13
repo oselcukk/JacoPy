@@ -1110,10 +1110,19 @@ def test_wrong_fix_the_zero_judgment_ignores_the_declaration(monkeypatch):
     from jacopy.central.objects import kind as K
     import jacopy.proof.kernel.extensionality as X
 
+    from jacopy.core.pairing import Pairing
+
+    # the goal reaches the zero judgment directly: ⟨h, 0⟩ = 0 (the expanded comparison of the simplifier
+    # opens no slot here; it closes ⟨h, X + Y⟩ = ⟨h, X⟩ + ⟨h, Y⟩ by positive typing — K-SAG F26 name dependence)
+    lhs, _ = _linear_goal()
+    zero_goal = (Pairing(lhs.alpha, Integer(0)), Integer(0))  # was: _linear_goal() — no longer reaches the judgment alone
+    res, shown = _both_entries(*zero_goal)
+    assert res.status == "CLOSED" and shown is not None  # new: the goal closes with the declaration read
     real = K.user_declared_kind
     monkeypatch.setattr(X, "_typed", (lambda orig: (lambda c, slot, reg: False if real(c) is not None else orig(c, slot, reg)))(X._typed))
-    res, shown = _both_entries(*_linear_goal())
+    res, shown = _both_entries(*zero_goal)  # was: _both_entries(*_linear_goal()) — see the goal above
     assert shown is None
+    assert res.status != "CLOSED"  # new: the mutant leaves prove open too
 # --------------------------------------------------------------------- #
 # Y §8.6: simplify does not cancel an ill-typed x − x (no EQUAL claim)   #
 # --------------------------------------------------------------------- #
