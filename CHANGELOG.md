@@ -56,6 +56,15 @@ of commit `0b00e1b` (2026-09-30).
   Verdicts: these identities close under every permutation of their names in `prove`'s default engine and in
   `tangent_engine` (the contraction family in `tangent_engine`: the default engine has no interior rules), with
   the same requirements; their false twins stay open (`tests/test_name_permutation_verdicts.py`).
+- **The kernel reads a recorded power condition by its code, not its text.** `refuted_record` chose what a
+  recorded condition is about by the prefix of its text, the exponent's first: for a function named `-1/2`,
+  `prove(f^(−1/2), f^(−1/2))` read the base condition `-1/2 > 0: …` as a condition on the exponent `−1/2`,
+  refuted it, and gave `INVALID` where the function named `f` gives `CLOSED`. `power_domain` now records its
+  condition as a `Condition` (`jacopy.proof.kernel.power_domain`): the text plus the structural fields `code`
+  and `role` (`"base"` / `"exponent"`), carried unchanged through the record and its replay (it compares as its
+  text and pickles with its fields); `refuted_record` dispatches on those fields only. A statement without them
+  is no condition of this judgment and is not refuted. Conditions the library refutes (a zero or negative base,
+  a non-positive exponent of a power of zero) stay `INVALID` (`tests/test_power_condition_by_code.py`).
 
 ### Changed (K-SAG F26 I3: the pass memo is on by default, stage 1 and stage 2a)
 

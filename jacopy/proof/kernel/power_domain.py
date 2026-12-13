@@ -88,7 +88,7 @@ from jacopy.core.numeral import Reading, numeral_value, writable, written
 from jacopy.errors import JacoPyError
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
-__all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
+__all__ = ["power_domain", "Condition", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
            "negative_exponent", "INSTANCE_BUDGET", "PointVerdict", "family_of", "family_power", "member_text",
            "power_conditions", "scoped_powers", "Together", "conditions_together"]
 
@@ -170,8 +170,47 @@ def _exponent_is_zero(e: Expr, ev: Reading, untyped: bool, registry, mode: Mode)
     return is_zero(e, registry, mode)
 
 
+class Condition(str):
+    """A condition :func:`power_domain` records: its text, and as STRUCTURAL
+    fields the condition's ``code`` (the verdict code: ``positive``,
+    ``nonzero``, ``nonnegative``, ``real_power``, ``power_of_zero``,
+    ``integer_exponent``) and the ``role`` of the operand it is about
+    (``"base"`` or ``"exponent"``). The text is what a reader sees; the
+    kernel's check of the record (:func:`refuted_record`) dispatches on the
+    fields, never on the text: a function named ``-1/2`` writes the same text
+    as the exponent ``-1/2`` (K-SAG F26 name dependence, item 3). The object
+    travels unchanged through the record (``note_user_assumption`` →
+    ``UserDeclaration.statement``) and its replay; it compares and hashes as
+    its text, and pickles with its fields."""
+
+    def __new__(cls, text: str, *, code: str, role: str) -> "Condition":
+        obj = super().__new__(cls, text)
+        obj.code = code
+        obj.role = role
+        return obj
+
+    def __reduce__(self):
+        return (_condition, (str(self), self.code, self.role))
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _condition(text: str, code: str, role: str) -> Condition:
+    return Condition(text, code=code, role=role)
+
+
+#: the operand each condition code is about
+_ROLES = {"integer_exponent": "exponent", "power_of_zero": "exponent", "real_power": "base",
+          "nonnegative": "base", "positive": "base", "nonzero": "base"}
+
+
 def _conditional(code: str, text: str, p: Power, budget: bool) -> Verdict:
-    return Verdict(Status.CONDITIONAL, code + (":budget" if budget else ""), text, p)
+    return Verdict(Status.CONDITIONAL, code + (":budget" if budget else ""),
+                   Condition(text, code=code, role=_ROLES[code]), p)
 
 
 def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
@@ -308,26 +347,33 @@ def refuted_record(subject: Expr, statement: str, registry) -> Optional[str]:
     base of a ``b ≠ 0`` / ``b > 0`` record is a zero, the base of a
     ``b ≥ 0`` / ``b > 0`` record is a negative number. Returns why, or ``None``
     when the record stands (the library cannot read the subject: the honest
-    caller assumption). A proof under a refuted assumption is no proof."""
+    caller assumption). A proof under a refuted assumption is no proof.
+
+    What the condition is about is read from the record's STRUCTURAL fields
+    (:class:`Condition`: ``code`` and ``role``), never from its text — a
+    function named ``-1/2`` writes the text of the exponent ``-1/2`` (K-SAG
+    F26 name dependence, item 3). A statement without those fields is no
+    condition of this judgment: the record stands."""
     if not isinstance(subject, Power) or not writable(subject):
         return None  # no condition is ever recorded about an unwritable power (power_domain: budget)
+    code, role = getattr(statement, "code", None), getattr(statement, "role", None)
+    if not isinstance(statement, Condition) or code not in _ROLES or _ROLES[code] != role:
+        return None
     b, e = subject.base, subject.exp
     es, bs = e._repr_inner(), b._repr_inner()
-    if statement.startswith(f"{es} > 0"):
+    if code == "power_of_zero":  # e > 0
         ev = base_value(e, registry, mode=FULL)
         if (ev.kind == "exact" and ev.value <= 0) or (ev.kind == "unevaluated" and ev.sign == -1) \
                 or is_zero(e, registry, FULL):
             return f"the recorded condition '{es} > 0' is refuted: THE library reads {es} as a zero or a non-positive number"
         return None
-    about_base = (statement.startswith(f"{bs} is nonzero") or statement.startswith(f"{bs} > 0")
-                  or statement.startswith(f"{bs} ≥ 0"))
-    if not about_base:
-        return None
+    if role != "base":
+        return None  # integer_exponent: the library refutes no such record here
     bv = base_value(b, registry, mode=FULL)
-    if statement.startswith(f"{bs} is nonzero") or statement.startswith(f"{bs} > 0"):
+    if code in ("nonzero", "positive", "real_power"):
         if (bv.kind == "exact" and bv.value == 0) or is_zero(b, registry, FULL):
             return f"the recorded condition on {bs} is refuted: THE library reads {bs} as a zero"
-    if statement.startswith(f"{bs} ≥ 0") or statement.startswith(f"{bs} > 0"):
+    if code in ("nonnegative", "positive", "real_power"):
         if (bv.kind == "exact" and bv.value < 0) or (bv.kind == "unevaluated" and bv.sign == -1):
             return f"the recorded condition on {bs} is refuted: THE library reads {bs} as a negative number"
     return None
