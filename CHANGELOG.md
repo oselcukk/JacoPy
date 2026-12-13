@@ -36,6 +36,27 @@ of commit `0b00e1b` (2026-09-30).
   on it may now close. The root engines hold one rule more (`len(engine.definitions)`). See "Changed (K-SAG
   Phase 2.6, Closed round)".
 
+### Fixed (K-SAG F26 name dependence: a verdict no longer depends on the names of the objects)
+
+- **The simplifier compares the opened expression before it collects.** The collecting phases of `simplify`
+  group evaluations by every slot but the last (a coefficient folded into the last slot) and products by their
+  leading factor; which atom stands last or leads is decided by the structural order, which compares names
+  last. So `prove(ι_X ι_(f·V) B, f·ι_X ι_V B, engine=tangent_engine())` closed for `X, Y` and stayed
+  `RESIDUAL` for `X, V`; `B(X, V + Z) = B(X, V) + B(X, Z)`, `C(X, Z, f·V) = f·C(X, Z, V)` and
+  `⟨α, P⟩⟨β, Q⟩ + ⟨α, P⟩⟨β, R⟩ = ⟨α, P⟩⟨β, Q + R⟩` flipped the same way. A new comparison phase
+  (`algorithms/simplify.py`, `_expanded_comparison`) runs before the collecting phases: in every `MultiEval`
+  argument slot and either `Pairing` operand of a typed site, a sum is distributed and a typed scalar is pulled
+  out of ANY slot (item 1, the position-independent scalar pull, lives inside this phase: no new engine rule),
+  and the opened expression runs through the expansion loop again. Only its verdict "zero" is taken; otherwise
+  the collected form stands, and the opened form is never fed back to the collecting phases (no split / collect
+  cycle). A pull moves only where THE order judgment admits it without a condition (`scalar_split` with what is
+  written before the slot: the principle `collect_pairings` folds by), so the phase records no requirement; in a
+  proof it is part of the recorded simplifier step, which the kernel replays. An expression whose opening would
+  build more than `EXPANDED_COMPARISON_LIMIT` (256) terms, a name-independent estimate, is not opened.
+  Verdicts: these identities close under every permutation of their names in `prove`'s default engine and in
+  `tangent_engine` (the contraction family in `tangent_engine`: the default engine has no interior rules), with
+  the same requirements; their false twins stay open (`tests/test_name_permutation_verdicts.py`).
+
 ### Changed (K-SAG F26 I3: the pass memo is on by default, stage 1 and stage 2a)
 
 - **The pass memo of pure refusals is on by default** (`jacopy/proof/empty_memo.py`), and so is stage 2a (a

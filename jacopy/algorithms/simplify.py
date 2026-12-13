@@ -9,9 +9,12 @@ One round runs, in this order:
     → collect_terms
 
 (* only when a registry is given). Rounds repeat until one makes no
-change. Afterwards two collecting phases run outside the loop,
-``factor_common`` and then ``collect_pairings``; each result is kept
-only when it makes the tree smaller.
+change. Then the expanded comparison asks whether the expression is zero
+once every evaluation slot is opened (sums distributed, typed scalars
+pulled out of any slot; :func:`_expanded_comparison`) — a comparison the
+name order of the atoms does not decide. Otherwise two collecting phases
+run outside the loop, ``factor_common`` and then ``collect_pairings``;
+each result is kept only when it makes the tree smaller.
 
 The canonicalize step (:mod:`jacopy.algorithms.canonicalize`) folds
 constants and Neg (``−(−x) → x``, ``−(a + b) → (−a) + (−b)``),
@@ -122,6 +125,188 @@ def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
 
     if not library_rewrite_allowed(expr, pipeline=True):
         return _simplify_around(expr, registry, max_iterations)
+    current = _expansion_loop(expr, registry, max_iterations)
+
+    # The expanded comparison (before the collecting phases; see
+    # :func:`_expanded_comparison`): the name order decides nothing there.
+    if _expanded_comparison(current, registry, max_iterations):
+        return Integer(0)
+
+    # Final collecting phases (outside the expansion loop; see
+    # docstring). Both run in the reverse direction of ``distribute``,
+    # so they only keep their result under the smaller-or-zero
+    # acceptance criterion.
+    for pass_fn in (
+        factor_common,
+        lambda e: collect_pairings(e, registry),
+    ):
+        for _ in range(8):
+            candidate = pass_fn(current)
+            if candidate == current:
+                break
+            candidate = canonicalize(collect_terms(flatten(candidate)))
+            if _node_count(candidate) < _node_count(current):
+                current = candidate
+            else:
+                break
+    return current
+
+
+#: The largest number of terms the expanded comparison may build (a
+#: name-independent estimate: the product of the slot sums' lengths, summed
+#: over the terms); a larger expression keeps the collected comparison only.
+EXPANDED_COMPARISON_LIMIT = 256
+
+
+def _expanded_comparison(expr: Expr, registry, max_iterations: int) -> bool:
+    """Is ``expr`` zero once every evaluation slot is opened? The comparison
+    phase that no name order decides (K-SAG F26 name dependence, items 1
+    and 2).
+
+    The collecting phases below group evaluations by their written shape —
+    by all slots but the last, with a coefficient folded into the last slot,
+    and products by their leading factor — and which atom stands last or
+    leads is the structural order's, so the names decide it: ``B(X, f·V)``
+    and ``f·B(X, V)`` met or missed by the spelling of ``X`` and ``V``. Here,
+    before those phases, the expression is opened instead: in every
+    :class:`~jacopy.core.multi_eval.MultiEval` argument slot and in either
+    operand of a :class:`~jacopy.core.pairing.Pairing`, a sum is distributed
+    (multilinearity) and a typed scalar factor is pulled out of ANY slot
+    (``C^∞``-linearity; THE pull-out
+    :func:`~jacopy.central.calculus.scalars.scalar_split` with what is
+    written before the slot, so only a pull THE order judgment admits without
+    a condition moves — the principle of the collecting direction,
+    :func:`~jacopy.algorithms.factor_terms.collect_pairings`). Only a typed
+    site is opened (:func:`~jacopy.proof.kernel.extensionality.typed_site`).
+    The opened expression runs through the expansion loop once more; its
+    signed monomials, coefficients outside, cancel whatever the names.
+
+    Only the verdict "zero" is taken from here: otherwise the collected form
+    of the expression stands (the shape a cited bracket identity needs), and
+    the opened form is never fed back to the collecting phases (no
+    split / collect cycle). Within a proof this is part of the recorded
+    simplifier step, which the kernel replays. An expression whose opening
+    would build more than :data:`EXPANDED_COMPARISON_LIMIT` terms (a
+    name-independent size estimate) is not opened."""
+    from jacopy.core.expr import Sum  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    if not library_instance(expr, Sum) or not _has_evaluation(expr):
+        return False
+    if _opened_size(expr) > EXPANDED_COMPARISON_LIMIT:
+        return False
+    opened = _open_slots(expr, registry)
+    if opened is expr:
+        return False
+    return _expansion_loop(opened, registry, max_iterations) == Integer(0)
+
+
+def _has_evaluation(expr: Expr) -> bool:
+    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
+    from jacopy.core.pairing import Pairing  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    return any(library_instance(n, (MultiEval, Pairing)) for n in iter_pass_nodes(expr))
+
+
+def _opened_size(expr: Expr) -> int:
+    """The number of terms opening ``expr`` builds at most: per summand, the
+    product over its evaluation slots of the slot sum's length."""
+    from jacopy.core.expr import Sum  # noqa: WPS433
+    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
+    from jacopy.core.pairing import Pairing  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    total = 0
+    for term in expr.children:
+        size = 1
+        for n in iter_pass_nodes(term):
+            if library_instance(n, MultiEval):
+                slots = n.args
+            elif library_instance(n, Pairing):
+                slots = (n.alpha, n.X)
+            else:
+                continue
+            for s in slots:
+                if library_instance(s, Sum):
+                    size *= len(s.children)
+        total += size
+    return total
+
+
+def _open_slots(expr: Expr, registry) -> Expr:
+    """``expr`` with every evaluation slot opened (bottom-up; see
+    :func:`_expanded_comparison`): ``ω(…, U + V, …) → ω(…, U, …) + ω(…, V, …)``,
+    ``ω(…, f·V, …) → f·ω(…, V, …)`` in any argument slot, and the same for
+    either operand of a pairing. ``expr`` itself when nothing opens."""
+    from jacopy.algorithms.base import map_edges  # noqa: WPS433
+    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
+    from jacopy.core.pairing import Pairing  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    e = map_edges(expr, lambda c: _open_slots(c, registry))
+    if library_instance(e, MultiEval):
+        opened = _open_multi_eval(e, registry)
+    elif library_instance(e, Pairing):
+        opened = _open_pairing(e, registry)
+    else:
+        return e
+    return e if opened is None else _open_slots(opened, registry)
+
+
+def _open_multi_eval(e: Expr, registry):
+    from jacopy.central.calculus.scalars import scalar_split, written_before_slot  # noqa: WPS433
+    from jacopy.core.expr import Sum  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+    from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+    args = list(e.args)
+    for i, a in enumerate(args):
+        if library_instance(a, Sum):
+            if not typed_site(e, registry):
+                return None
+            return Sum(*(e.with_args(*(args[:i] + [t] + args[i + 1:])) for t in a.children))
+    for i, a in enumerate(args):
+        split = scalar_split(a, registry, passes=written_before_slot(e, i, registry), anywhere=True,
+                             single_core=True)
+        if split is not None:
+            if not typed_site(e, registry):
+                return None
+            scalar, rest = split
+            return Product(scalar, e.with_args(*(args[:i] + [rest] + args[i + 1:])))
+    return None
+
+
+def _open_pairing(e: Expr, registry):
+    from jacopy.central.calculus.scalars import scalar_split  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.core.expr import Sum  # noqa: WPS433
+    from jacopy.core.pairing import Pairing, with_role_replaced  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+    from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+    for slot in (e.alpha, e.X):
+        if library_instance(slot, Sum):
+            if not typed_site(e, registry):
+                return None
+            return Sum(*(with_role_replaced(e, slot, t) for t in slot.children))
+    for slot in (e.alpha, e.X):
+        # as PairingVectorScalarDefinition reads it: the factor leaving a slot passes the other
+        # operand unless that operand is a vector (a section of the slot's module)
+        other = e.X if slot is e.alpha else e.alpha
+        passes = () if kind_of(other, registry).kind in ("vector", "multivector") else (other,)
+        split = scalar_split(slot, registry, passes=passes, anywhere=True, single_core=True)
+        if split is not None:
+            if not typed_site(e, registry):
+                return None
+            scalar, rest = split
+            return Product(scalar, with_role_replaced(e, slot, rest))
+    return None
+
+
+def _expansion_loop(expr: Expr, registry, max_iterations: int) -> Expr:
+    """The expansion-oriented fix-point of :func:`simplify` (one round: the
+    module docstring's order)."""
     current = expr
     for _ in range(max_iterations):
         # 1. Flatten associative chains.
@@ -151,24 +336,6 @@ def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
         if step == current:
             break
         current = step
-
-    # Final collecting phases (outside the expansion loop; see
-    # docstring). Both run in the reverse direction of ``distribute``,
-    # so they only keep their result under the smaller-or-zero
-    # acceptance criterion.
-    for pass_fn in (
-        factor_common,
-        lambda e: collect_pairings(e, registry),
-    ):
-        for _ in range(8):
-            candidate = pass_fn(current)
-            if candidate == current:
-                break
-            candidate = canonicalize(collect_terms(flatten(candidate)))
-            if _node_count(candidate) < _node_count(current):
-                current = candidate
-            else:
-                break
     return current
 
 
