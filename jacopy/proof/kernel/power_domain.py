@@ -174,7 +174,7 @@ class Condition(str):
     """A condition :func:`power_domain` records: its text, and as STRUCTURAL
     fields the condition's ``code`` (the verdict code: ``positive``,
     ``nonzero``, ``nonnegative``, ``real_power``, ``power_of_zero``,
-    ``integer_exponent``) and the ``role`` of the operand it is about
+    ``integer_exponent``) and the ``operand`` it is about
     (``"base"`` or ``"exponent"``). The text is what a reader sees; the
     kernel's check of the record (:func:`refuted_record`) dispatches on the
     fields, never on the text: a function named ``-1/2`` writes the same text
@@ -183,14 +183,14 @@ class Condition(str):
     ``UserDeclaration.statement``) and its replay; it compares and hashes as
     its text, and pickles with its fields."""
 
-    def __new__(cls, text: str, *, code: str, role: str) -> "Condition":
+    def __new__(cls, text: str, *, code: str, operand: str) -> "Condition":
         obj = super().__new__(cls, text)
         obj.code = code
-        obj.role = role
+        obj.operand = operand
         return obj
 
     def __reduce__(self):
-        return (_condition, (str(self), self.code, self.role))
+        return (_condition, (str(self), self.code, self.operand))
 
     def __copy__(self):
         return self
@@ -199,8 +199,8 @@ class Condition(str):
         return self
 
 
-def _condition(text: str, code: str, role: str) -> Condition:
-    return Condition(text, code=code, role=role)
+def _condition(text: str, code: str, operand: str) -> Condition:
+    return Condition(text, code=code, operand=operand)
 
 
 #: the operand each condition code is about
@@ -210,7 +210,7 @@ _ROLES = {"integer_exponent": "exponent", "power_of_zero": "exponent", "real_pow
 
 def _conditional(code: str, text: str, p: Power, budget: bool) -> Verdict:
     return Verdict(Status.CONDITIONAL, code + (":budget" if budget else ""),
-                   Condition(text, code=code, role=_ROLES[code]), p)
+                   Condition(text, code=code, operand=_ROLES[code]), p)
 
 
 def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
@@ -337,6 +337,23 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
                         "tangent calculus found no zero)", p, budget)
 
 
+def _text_code(statement, es: str, bs: str) -> Optional[str]:
+    """The condition code a PLAIN-TEXT record states, read by its form, or
+    ``None`` when it states none or more than one (see :func:`refuted_record`)."""
+    if not isinstance(statement, str):
+        return None
+    readings = set()
+    if statement.startswith(f"{es} > 0"):
+        readings.add("power_of_zero")
+    if statement.startswith(f"{bs} is nonzero"):
+        readings.add("nonzero")
+    if statement.startswith(f"{bs} > 0"):
+        readings.add("positive")
+    if statement.startswith(f"{bs} ≥ 0"):
+        readings.add("nonnegative")
+    return readings.pop() if len(readings) == 1 else None
+
+
 def refuted_record(subject: Expr, statement: str, registry) -> Optional[str]:
     """THE kernel's check of a RECORDED condition (K-SAG F25-6 pilot P1
     correction round 2, rule (ii): the record form of G4-1). ``subject`` is
@@ -349,25 +366,33 @@ def refuted_record(subject: Expr, statement: str, registry) -> Optional[str]:
     when the record stands (the library cannot read the subject: the honest
     caller assumption). A proof under a refuted assumption is no proof.
 
-    What the condition is about is read from the record's STRUCTURAL fields
-    (:class:`Condition`: ``code`` and ``role``), never from its text — a
-    function named ``-1/2`` writes the text of the exponent ``-1/2`` (K-SAG
-    F26 name dependence, item 3). A statement without those fields is no
-    condition of this judgment: the record stands."""
+    What a condition of :func:`power_domain` is about is read from the
+    record's STRUCTURAL fields (:class:`Condition`: ``code`` and
+    ``operand``), never from its text — a function named ``-1/2`` writes the
+    text of the exponent ``-1/2`` (K-SAG F26 name dependence, item 3). A
+    plain-text statement (one written by hand, not by the judgment) is read
+    by its form only when the form is unambiguous: a text that reads both as
+    a condition on the exponent and as one on the base (the base and the
+    exponent spelled alike) is not refuted — the record stands."""
     if not isinstance(subject, Power) or not writable(subject):
         return None  # no condition is ever recorded about an unwritable power (power_domain: budget)
-    code, role = getattr(statement, "code", None), getattr(statement, "role", None)
-    if not isinstance(statement, Condition) or code not in _ROLES or _ROLES[code] != role:
-        return None
     b, e = subject.base, subject.exp
     es, bs = e._repr_inner(), b._repr_inner()
+    if isinstance(statement, Condition):
+        code, operand = statement.code, statement.operand
+        if code not in _ROLES or _ROLES[code] != operand:
+            return None
+    else:
+        code = _text_code(statement, es, bs)
+        if code is None:
+            return None
     if code == "power_of_zero":  # e > 0
         ev = base_value(e, registry, mode=FULL)
         if (ev.kind == "exact" and ev.value <= 0) or (ev.kind == "unevaluated" and ev.sign == -1) \
                 or is_zero(e, registry, FULL):
             return f"the recorded condition '{es} > 0' is refuted: THE library reads {es} as a zero or a non-positive number"
         return None
-    if role != "base":
+    if _ROLES[code] != "base":
         return None  # integer_exponent: the library refutes no such record here
     bv = base_value(b, registry, mode=FULL)
     if code in ("nonzero", "positive", "real_power"):

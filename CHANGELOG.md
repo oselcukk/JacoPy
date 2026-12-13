@@ -46,7 +46,8 @@ of commit `0b00e1b` (2026-09-30).
   `⟨α, P⟩⟨β, Q⟩ + ⟨α, P⟩⟨β, R⟩ = ⟨α, P⟩⟨β, Q + R⟩` flipped the same way. A new comparison phase
   (`algorithms/simplify.py`, `_expanded_comparison`) runs before the collecting phases: in every `MultiEval`
   argument slot and either `Pairing` operand of a typed site, a sum is distributed and a typed scalar is pulled
-  out of ANY slot (item 1, the position-independent scalar pull, lives inside this phase: no new engine rule),
+  out of ANY slot (item 1, the position-independent scalar pull, lives inside this phase: no new engine rule;
+  a site is opened only when it and everything below it are the library's own, the engine's gate of a rule site),
   and the opened expression runs through the expansion loop again. Only its verdict "zero" is taken; otherwise
   the collected form stands, and the opened form is never fed back to the collecting phases (no split / collect
   cycle). A pull moves only where THE order judgment admits it without a condition (`scalar_split` with what is
@@ -61,9 +62,11 @@ of commit `0b00e1b` (2026-09-30).
   `prove(f^(−1/2), f^(−1/2))` read the base condition `-1/2 > 0: …` as a condition on the exponent `−1/2`,
   refuted it, and gave `INVALID` where the function named `f` gives `CLOSED`. `power_domain` now records its
   condition as a `Condition` (`jacopy.proof.kernel.power_domain`): the text plus the structural fields `code`
-  and `role` (`"base"` / `"exponent"`), carried unchanged through the record and its replay (it compares as its
-  text and pickles with its fields); `refuted_record` dispatches on those fields only. A statement without them
-  is no condition of this judgment and is not refuted. Conditions the library refutes (a zero or negative base,
+  and `operand` (`"base"` / `"exponent"`), carried unchanged through the record and its replay (it compares as
+  its text and pickles with its fields); `refuted_record` dispatches on those fields for every record the
+  judgment makes. A plain-text statement (written by hand, not by the judgment) is read by its form only when the
+  form is unambiguous: a text that reads both as a condition on the exponent and as one on the base is not
+  refuted. Conditions the library refutes (a zero or negative base,
   a non-positive exponent of a power of zero) stay `INVALID` (`tests/test_power_condition_by_code.py`).
 
 ### Changed (K-SAG F26 I3: the pass memo is on by default, stage 1 and stage 2a)

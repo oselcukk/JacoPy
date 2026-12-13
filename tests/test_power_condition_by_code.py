@@ -63,18 +63,18 @@ def test_refuted_record_reads_the_code_not_the_text():
     reg = jacopy.PropertyRegistry()
     g, = functions("-1/2", registry=reg)
     p = Power(g, Rational(-1, 2))
-    base_positive = Condition("-1/2 > 0: (-1/2)^(-1/2) is defined only then", code="positive", role="base")
+    base_positive = Condition("-1/2 > 0: (-1/2)^(-1/2) is defined only then", code="positive", operand="base")
     assert refuted_record(p, base_positive, reg) is None
     # the same text with the exponent's role and code: the exponent −1/2 is no positive number
-    exp_positive = Condition("-1/2 > 0: …", code="power_of_zero", role="exponent")
+    exp_positive = Condition("-1/2 > 0: …", code="power_of_zero", operand="exponent")
     assert refuted_record(p, exp_positive, reg) is not None
     # a zero base refutes a base condition whatever the text
     z = Power(Sum(g, Neg(g)), Rational(-1, 2))
-    assert refuted_record(z, Condition("anything", code="nonzero", role="base"), reg) is not None
+    assert refuted_record(z, Condition("anything", code="nonzero", operand="base"), reg) is not None
 
 
 def test_condition_survives_pickling():
-    c = Condition("f > 0: f^(-1/2) is defined only then", code="positive", role="base")
+    c = Condition("f > 0: f^(-1/2) is defined only then", code="positive", operand="base")
     back = pickle.loads(pickle.dumps(c))
     assert back == c and type(back) is Condition
-    assert (back.code, back.role) == ("positive", "base")
+    assert (back.code, back.operand) == ("positive", "base")
