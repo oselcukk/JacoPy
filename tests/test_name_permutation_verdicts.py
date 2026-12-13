@@ -16,7 +16,8 @@ default engine and ``tangent_engine``; the contraction family needs the
 interior rules, so the tangent root only), with the same requirements once
 the names are carried over. Each false twin stays open under every
 permutation. Gate r12 (SA S1) added the sign families: a negation, an
-explicit −1 coefficient or a difference in a slot.
+explicit −1 coefficient or a difference in a slot; gate r12 (SA S2, K1 R2)
+the shapes above the expanded comparison's size limit.
 """
 
 from __future__ import annotations
@@ -205,3 +206,55 @@ def test_opened_comparison_repeats_no_split_collect_pair():
         for before, after in pairs:
             assert (after, before) not in pairs, names
         assert len(r.chain.steps) <= 4, (names, len(r.chain.steps))
+
+
+# above the expanded comparison's size limit (gate r12 SA S2): ``u·⟨b, U⟩ + u·⟨b, W⟩ = u·⟨b, U + W⟩`` with
+# ``u = ⟨a, X₀ + … + Xₙ₋₁⟩`` (4n opened terms) closed or stayed open by the names of a and b once 4n > 256;
+# the largest sites now stay closed instead of the collecting phases deciding
+
+def _over_limit(n, first, second, root, wrong_sign=False):
+    reg = PropertyRegistry()
+    a, b = forms(f"{first} {second}", degree=1)
+    U, W = vector_fields("U W")
+    u = Pairing(a, sum(vector_fields(" ".join(f"X{j}" for j in range(n)))))
+    lhs = u * Pairing(b, U) + u * Pairing(b, W)
+    rhs = u * Pairing(b, U - W if wrong_sign else U + W)
+    eng = None if root == "default" else tangent_engine(registry=reg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return prove(lhs, rhs, engine=eng, registry=reg)
+
+
+@pytest.mark.parametrize("root", ("default", "tangent"))
+@pytest.mark.parametrize("n", (64, 65, 128, 200))
+def test_common_factor_over_the_limit_closes_under_both_name_orders(n, root):
+    for names in (("a", "b"), ("b", "a")):
+        r = _over_limit(n, *names, root)
+        assert r.status == "CLOSED", (n, names, r.status)
+
+
+@pytest.mark.parametrize("n", (65, 200))
+def test_common_factor_over_the_limit_wrong_sign_stays_open(n):
+    for names in (("a", "b"), ("b", "a")):
+        assert _over_limit(n, *names, "default", wrong_sign=True).status != "CLOSED", (n, names)
+
+
+def test_many_slot_scalars_at_the_limit_one_verdict_per_size():
+    """K1 r12 R2: n copies of ``B(X_k, f·V_k) = f·B(X_k, V_k)`` (2n terms, no
+    slot sum): CLOSED at n = 128 and, at n = 129, one verdict for both name
+    orders (a completeness cliff, not a name dependence)."""
+    from jacopy.core.expr import Sum
+
+    def run(n, xp, vp):
+        reg = PropertyRegistry()
+        f, = functions("f", registry=reg)
+        B, = forms("B", degree=2)
+        Xs = vector_fields(" ".join(f"{xp}{k:03d}" for k in range(n)))
+        Vs = vector_fields(" ".join(f"{vp}{k:03d}" for k in range(n)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return prove(Sum(*[m(B, X, f * V) for X, V in zip(Xs, Vs)]),
+                         Sum(*[f * m(B, X, V) for X, V in zip(Xs, Vs)]), registry=reg).status
+
+    assert {run(128, "a", "m"), run(128, "m", "a")} == {"CLOSED"}
+    assert len({run(129, "a", "m"), run(129, "m", "a")}) == 1
