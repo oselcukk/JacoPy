@@ -15,7 +15,8 @@ plain, meaningless, Unicode and number-like names, in both roots (``prove``'s
 default engine and ``tangent_engine``; the contraction family needs the
 interior rules, so the tangent root only), with the same requirements once
 the names are carried over. Each false twin stays open under every
-permutation.
+permutation. Gate r12 (SA S1) added the sign families: a negation, an
+explicit −1 coefficient or a difference in a slot.
 """
 
 from __future__ import annotations
@@ -105,6 +106,36 @@ FALSE = [
 ]
 
 
+# a negation in a slot (gate r12 SA S1): ``B(X, −V)`` and ``B(X, V − Z)`` closed or stayed open by the
+# name order of X and V; a negation (or an explicit −1 coefficient) is opened like a scalar −1 pulled out
+SIGNS = [
+    ("slot_neg", False, lambda o: (m(o["B"], o["X"], -o["V"]), -m(o["B"], o["X"], o["V"]))),
+    ("slot_minus_one", False, lambda o: (m(o["B"], o["X"], -1 * o["V"]), -m(o["B"], o["X"], o["V"]))),
+    ("slot_difference", False,
+     lambda o: (m(o["B"], o["X"], o["V"] - o["Z"]), m(o["B"], o["X"], o["V"]) - m(o["B"], o["X"], o["Z"]))),
+    ("three_form_neg", False,
+     lambda o: (m(o["C"], o["X"], -o["Z"], o["V"]), -m(o["C"], o["X"], o["Z"], o["V"]))),
+    ("pairing_difference", False,
+     lambda o: (Pairing(o["D"], o["X"] - o["V"]), Pairing(o["D"], o["X"]) - Pairing(o["D"], o["V"]))),
+    ("slot_neg_of_scalar", False,
+     lambda o: (m(o["B"], o["X"], -(o["f"] * o["V"])), -(o["f"] * m(o["B"], o["X"], o["V"])))),
+]
+
+# their false twins: the sign of one term is wrong
+SIGNS_FALSE = [
+    ("slot_neg_sign", False, lambda o: (m(o["B"], o["X"], -o["V"]), m(o["B"], o["X"], o["V"]))),
+    ("slot_minus_one_sign", False, lambda o: (m(o["B"], o["X"], -1 * o["V"]), m(o["B"], o["X"], o["V"]))),
+    ("slot_difference_sign", False,
+     lambda o: (m(o["B"], o["X"], o["V"] - o["Z"]), m(o["B"], o["X"], o["V"]) + m(o["B"], o["X"], o["Z"]))),
+    ("three_form_neg_sign", False,
+     lambda o: (m(o["C"], o["X"], -o["Z"], o["V"]), m(o["C"], o["X"], o["Z"], o["V"]))),
+    ("pairing_difference_sign", False,
+     lambda o: (Pairing(o["D"], o["X"] - o["V"]), Pairing(o["D"], o["X"]) + Pairing(o["D"], o["V"]))),
+    ("slot_neg_of_scalar_sign", False,
+     lambda o: (m(o["B"], o["X"], -(o["f"] * o["V"])), o["f"] * m(o["B"], o["X"], o["V"]))),
+]
+
+
 def _roots(needs_interior):
     return ("tangent",) if needs_interior else ("default", "tangent")
 
@@ -138,7 +169,7 @@ def _cases(table):
             for name, needs, build in table for root in _roots(needs) for base in NAME_SETS]
 
 
-@pytest.mark.parametrize("build, root, base", _cases(TRUE + VARIANTS))
+@pytest.mark.parametrize("build, root, base", _cases(TRUE + VARIANTS + SIGNS))
 def test_true_identity_closes_under_every_name_permutation(build, root, base):
     seen = {}
     for names in permutations(base):
@@ -148,7 +179,7 @@ def test_true_identity_closes_under_every_name_permutation(build, root, base):
     assert len(set(seen.values())) == 1, seen
 
 
-@pytest.mark.parametrize("build, root, base", _cases(FALSE))
+@pytest.mark.parametrize("build, root, base", _cases(FALSE + SIGNS_FALSE))
 def test_false_twin_stays_open_under_every_name_permutation(build, root, base):
     for names in permutations(base):
         r = _run(build, root, names)
