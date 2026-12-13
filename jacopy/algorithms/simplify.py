@@ -244,7 +244,13 @@ def _open_slots(expr: Expr, registry) -> Expr:
     from jacopy.core.pairing import Pairing  # noqa: WPS433
     from jacopy.core.trust import library_instance  # noqa: WPS433
 
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
     e = map_edges(expr, lambda c: _open_slots(c, registry))
+    if not library_instance(e, (MultiEval, Pairing)) or not library_rewrite_allowed(e, deep=True):
+        # an evaluation site is opened only when the site and everything below it are the library's own
+        # (the engine's gate of a rule site: a caller's node, numeral or atom is not read through)
+        return e
     if library_instance(e, MultiEval):
         opened = _open_multi_eval(e, registry)
     elif library_instance(e, Pairing):
