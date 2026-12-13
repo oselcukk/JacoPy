@@ -185,20 +185,89 @@ def _expanded_comparison(expr: Expr, registry, max_iterations: int) -> bool:
     of the expression stands (the shape a cited bracket identity needs), and
     the opened form is never fed back to the collecting phases (no
     split / collect cycle). Within a proof this is part of the recorded
-    simplifier step, which the kernel replays. An expression whose opening
-    would build more than :data:`EXPANDED_COMPARISON_LIMIT` terms (a
-    name-independent size estimate) is not opened."""
+    simplifier step, which the kernel replays. When opening every site would
+    build more than :data:`EXPANDED_COMPARISON_LIMIT` terms (a
+    name-independent size estimate), the largest sites stay closed
+    (:func:`_closed_sites`; gate r12 SA S2: above the limit the collecting
+    phases decided again, by the names); when no choice fits, nothing opens."""
     from jacopy.core.expr import Sum  # noqa: WPS433
     from jacopy.core.trust import library_instance  # noqa: WPS433
 
     if not library_instance(expr, Sum) or not _has_evaluation(expr):
         return False
-    if _opened_size(expr) > EXPANDED_COMPARISON_LIMIT:
+    closed = _closed_sites(expr)
+    if closed is None:
         return False
-    opened = _open_slots(expr, registry)
+    opened = _open_slots(expr, registry, closed)
     if opened is expr:
         return False
     return _expansion_loop(opened, registry, max_iterations) == Integer(0)
+
+
+def _closed_sites(expr: Expr):
+    """The evaluation sites the expanded comparison leaves closed: none when
+    opening every site fits :data:`EXPANDED_COMPARISON_LIMIT`; otherwise every
+    site whose own opened size (:func:`_site_size`) is at least ``t``, for the
+    largest ``t`` with which the estimate fits; ``None`` when none fits.
+
+    Leaving a site closed is sound (opening is an equivalence; a zero reached
+    with a closed site is a zero) and costs only completeness. The set is read
+    from sizes and structural equality alone (every occurrence of an equal
+    site is closed alike), so no name order chooses it: ``u·⟨b, U⟩ + u·⟨b, W⟩
+    − u·⟨b, U + W⟩`` with a large ``u = ⟨a, X₀ + … + Xₙ₋₁⟩`` cancels with ``u``
+    closed under every name order (K-SAG F26 gate r12 SA S2)."""
+    closed = frozenset()
+    if _opened_size(expr, closed) <= EXPANDED_COMPARISON_LIMIT:
+        return closed
+    sizes = {}
+    for n in _evaluation_sites(expr, closed):
+        if n not in sizes:
+            sizes[n] = _site_size(n)
+    for t in sorted({s for s in sizes.values() if s > 1}, reverse=True):
+        closed = frozenset(n for n, s in sizes.items() if s >= t)
+        if _opened_size(expr, closed) <= EXPANDED_COMPARISON_LIMIT:
+            return closed
+    return None
+
+
+def _evaluation_sites(expr: Expr, closed):
+    """The evaluation sites (MultiEval, Pairing) in ``expr`` outside the
+    ``closed`` ones (a closed site and everything below it are skipped)."""
+    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
+    from jacopy.core.pairing import Pairing  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    stack = [expr]
+    while stack:
+        node = stack.pop()
+        if closed and node in closed:
+            continue
+        if library_instance(node, (MultiEval, Pairing)):
+            yield node
+        stack.extend(e for e in reversed(pass_edges(node)) if isinstance(e, Expr))
+
+
+def _slot_growth(site: Expr) -> int:
+    """The product of the slot sums' lengths of one evaluation site."""
+    from jacopy.core.expr import Sum  # noqa: WPS433
+    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    slots = site.args if library_instance(site, MultiEval) else (site.alpha, site.X)
+    size = 1
+    for s in slots:
+        if library_instance(s, Sum):
+            size *= len(s.children)
+    return size
+
+
+def _site_size(site: Expr) -> int:
+    """The number of terms opening ``site`` and every site below it builds at
+    most (the count of :func:`_opened_size` for one site)."""
+    size = 1
+    for n in _evaluation_sites(site, frozenset()):
+        size *= _slot_growth(n)
+    return size
 
 
 def _has_evaluation(expr: Expr) -> bool:
@@ -209,36 +278,25 @@ def _has_evaluation(expr: Expr) -> bool:
     return any(library_instance(n, (MultiEval, Pairing)) for n in iter_pass_nodes(expr))
 
 
-def _opened_size(expr: Expr) -> int:
+def _opened_size(expr: Expr, closed=frozenset()) -> int:
     """The number of terms opening ``expr`` builds at most: per summand, the
-    product over its evaluation slots of the slot sum's length."""
-    from jacopy.core.expr import Sum  # noqa: WPS433
-    from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
-    from jacopy.core.pairing import Pairing  # noqa: WPS433
-    from jacopy.core.trust import library_instance  # noqa: WPS433
-
+    product over its evaluation slots of the slot sum's length (a site in
+    ``closed``, and everything below it, counts as nothing to open)."""
     total = 0
     for term in expr.children:
         size = 1
-        for n in iter_pass_nodes(term):
-            if library_instance(n, MultiEval):
-                slots = n.args
-            elif library_instance(n, Pairing):
-                slots = (n.alpha, n.X)
-            else:
-                continue
-            for s in slots:
-                if library_instance(s, Sum):
-                    size *= len(s.children)
+        for n in _evaluation_sites(term, closed):
+            size *= _slot_growth(n)
         total += size
     return total
 
 
-def _open_slots(expr: Expr, registry) -> Expr:
+def _open_slots(expr: Expr, registry, closed=frozenset()) -> Expr:
     """``expr`` with every evaluation slot opened (bottom-up; see
     :func:`_expanded_comparison`): ``ω(…, U + V, …) → ω(…, U, …) + ω(…, V, …)``,
     ``ω(…, f·V, …) → f·ω(…, V, …)``, ``ω(…, −V, …) → −ω(…, V, …)`` in any
-    argument slot, and the same for either operand of a pairing. ``expr`` itself when nothing opens."""
+    argument slot, and the same for either operand of a pairing. A site in
+    ``closed`` is left as it is, with everything below it. ``expr`` itself when nothing opens."""
     from jacopy.algorithms.base import map_edges  # noqa: WPS433
     from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
     from jacopy.core.pairing import Pairing  # noqa: WPS433
@@ -246,7 +304,9 @@ def _open_slots(expr: Expr, registry) -> Expr:
 
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
-    e = map_edges(expr, lambda c: _open_slots(c, registry))
+    if closed and expr in closed:
+        return expr
+    e = map_edges(expr, lambda c: _open_slots(c, registry, closed))
     if not library_instance(e, (MultiEval, Pairing)) or not library_rewrite_allowed(e, deep=True):
         # an evaluation site is opened only when the site and everything below it are the library's own
         # (the engine's gate of a rule site: a caller's node, numeral or atom is not read through)
@@ -257,7 +317,7 @@ def _open_slots(expr: Expr, registry) -> Expr:
         opened = _open_pairing(e, registry)
     else:
         return e
-    return e if opened is None else _open_slots(opened, registry)
+    return e if opened is None else _open_slots(opened, registry, closed)
 
 
 def _open_multi_eval(e: Expr, registry):
