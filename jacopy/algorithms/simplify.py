@@ -261,7 +261,7 @@ def _open_slots(expr: Expr, registry) -> Expr:
 
 
 def _open_multi_eval(e: Expr, registry):
-    from jacopy.central.calculus.scalars import scalar_split, written_before_slot  # noqa: WPS433
+    from jacopy.central.calculus.scalars import written_before_slot  # noqa: WPS433
     from jacopy.core.expr import Sum  # noqa: WPS433
     from jacopy.core.trust import library_instance  # noqa: WPS433
     from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
@@ -273,8 +273,7 @@ def _open_multi_eval(e: Expr, registry):
                 return None
             return Sum(*(e.with_args(*(args[:i] + [t] + args[i + 1:])) for t in a.children))
     for i, a in enumerate(args):
-        split = scalar_split(a, registry, passes=written_before_slot(e, i, registry), anywhere=True,
-                             single_core=True)
+        split = _unconditional_pull(a, written_before_slot(e, i, registry), registry)
         if split is not None:
             if not typed_site(e, registry):
                 return None
@@ -284,7 +283,6 @@ def _open_multi_eval(e: Expr, registry):
 
 
 def _open_pairing(e: Expr, registry):
-    from jacopy.central.calculus.scalars import scalar_split  # noqa: WPS433
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433
     from jacopy.core.expr import Sum  # noqa: WPS433
     from jacopy.core.pairing import Pairing, with_role_replaced  # noqa: WPS433
@@ -300,13 +298,33 @@ def _open_pairing(e: Expr, registry):
         # as PairingVectorScalarDefinition reads it: the factor leaving a slot passes the other
         # operand unless that operand is a vector (a section of the slot's module)
         other = e.X if slot is e.alpha else e.alpha
-        passes = () if kind_of(other, registry).kind in ("vector", "multivector") else (other,)
-        split = scalar_split(slot, registry, passes=passes, anywhere=True, single_core=True)
+        passed = () if kind_of(other, registry).kind in ("vector", "multivector") else (other,)
+        split = _unconditional_pull(slot, passed, registry)
         if split is not None:
             if not typed_site(e, registry):
                 return None
             scalar, rest = split
             return Product(scalar, with_role_replaced(e, slot, rest))
+    return None
+
+
+def _unconditional_pull(slot: Expr, passed, registry):
+    """THE pull-out of ``slot`` (:func:`~jacopy.central.calculus.scalars.scalar_split`: the moves inside the
+    product) whose pulled factors pass ``passed`` — what is written before the slot — with no condition:
+    every requirement of the pass (:func:`~jacopy.central.calculus.scalars.slot_pass_requirements`) is
+    ``DEFINED`` by THE order judgment, so the simplifier step needs no declaration (a conditional or refused
+    pass leaves the slot closed). ``(scalar, rest)`` or ``None``."""
+    from jacopy.central.calculus.scalars import scalar_split, slot_pass_requirements  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+    from jacopy.proof.judgment import Status, judge  # noqa: WPS433
+
+    split = scalar_split(slot, registry, passes=(), anywhere=True, single_core=True)  # the moves inside the slot
+    if split is None:
+        return None
+    scalar, _ = split
+    pulled = scalar.children if library_instance(scalar, Product) else (scalar,)
+    if all(judge(r, registry).status is Status.DEFINED for r in slot_pass_requirements(tuple(passed), pulled, registry)):
+        return split
     return None
 
 

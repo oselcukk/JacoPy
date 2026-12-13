@@ -50,8 +50,9 @@ of commit `0b00e1b` (2026-09-30).
   a site is opened only when it and everything below it are the library's own, the engine's gate of a rule site),
   and the opened expression runs through the expansion loop again. Only its verdict "zero" is taken; otherwise
   the collected form stands, and the opened form is never fed back to the collecting phases (no split / collect
-  cycle). A pull moves only where THE order judgment admits it without a condition (`scalar_split` with what is
-  written before the slot: the principle `collect_pairings` folds by), so the phase records no requirement; in a
+  cycle). A pull moves only where THE order judgment reads every requirement of passing what is written before
+  the slot as `DEFINED` (`slot_pass_requirements`; a conditional or refused pass leaves the slot closed), so the
+  phase records no requirement; in a
   proof it is part of the recorded simplifier step, which the kernel replays. An expression whose opening would
   build more than `EXPANDED_COMPARISON_LIMIT` (256) terms, a name-independent estimate, is not opened.
   Verdicts: these identities close under every permutation of their names in `prove`'s default engine and in
