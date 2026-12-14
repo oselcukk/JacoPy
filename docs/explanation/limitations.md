@@ -33,6 +33,12 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   is not expanded, and a factor of undetermined degree raises an error
   in the product rule. Scalar homogeneity of the Lie bracket is proved
   only for integer constants.
+* **Name independence holds up to a size limit.** Before it collects
+  terms, the simplifier compares the fully opened expression (every
+  slot sum distributed, every scalar pulled out). Up to 512 opened
+  terms (`EXPANDED_COMPARISON_LIMIT`) the verdict does not depend on
+  symbol names. Above it, a true identity may stay `RESIDUAL` under
+  some names; a false identity never closes.
 
 ## Limitations of the trust mechanisms
 

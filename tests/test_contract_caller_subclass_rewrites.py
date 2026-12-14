@@ -339,6 +339,7 @@ GATED_SITES = {
     ("algorithms/simplify.py", "_absorb_inside"),
     ("algorithms/simplify.py", "_zero_linear_node"),
     ("algorithms/simplify.py", "_sort_all_products"),
+    ("algorithms/simplify.py", "_open_slots"),  # the expanded comparison's opening (K-SAG F26 name dependence)
     ("algorithms/product_rule.py", "_expand_act"),
     ("proof/expansion.py", "_holds_foreign_node"),
     # K-SAG F26 C, correction round 5 (KC r5 M-1): the 1^e fold's drop test reads the gate's answer
