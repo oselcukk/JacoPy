@@ -59,6 +59,7 @@ of commit `0b00e1b` (2026-09-30).
   `tangent_engine` (the contraction family in `tangent_engine`: the default engine has no interior rules), with
   the same requirements; their false twins stay open (`tests/test_name_permutation_verdicts.py`).
 - **A negation in a slot is opened like a scalar −1** (gate r12): `B(X, −V) = −B(X, V)`, `B(X, V − Z) = B(X, V) − B(X, Z)`, `C(X, −Z, V)`, `⟨α, X − V⟩` and `B(X, −(f·V))` now close under every name permutation on both roots, under the same `DEFINED` gate as the scalar pull; above the 256-term limit the largest evaluation sites stay closed instead of the collecting phases deciding (`u·⟨b, U⟩ + u·⟨b, W⟩ = u·⟨b, U + W⟩` with a large `u` closes under both name orders).
+- **`EXPANDED_COMPARISON_LIMIT` is 512 (was 256), a measured value** (about 1.5 ms per opened term per call, linear): up to 512 opened terms a verdict does not depend on symbol names; above it a true identity may stay `RESIDUAL` under some names, a false identity never closes (`docs/explanation/limitations.md`).
 - **The kernel reads a recorded power condition by its code, not its text.** `refuted_record` chose what a
   recorded condition is about by the prefix of its text, the exponent's first: for a function named `-1/2`,
   `prove(f^(−1/2), f^(−1/2))` read the base condition `-1/2 > 0: …` as a condition on the exponent `−1/2`,

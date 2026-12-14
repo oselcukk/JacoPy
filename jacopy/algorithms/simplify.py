@@ -154,8 +154,16 @@ def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
 
 #: The largest number of terms the expanded comparison may build (a
 #: name-independent estimate: the product of the slot sums' lengths, summed
-#: over the terms); a larger expression keeps the collected comparison only.
-EXPANDED_COMPARISON_LIMIT = 256
+#: over the terms); a larger expression keeps its largest sites closed (see
+#: :func:`_closed_sites`) or the collected comparison only.
+#:
+#: The value is measured (K-SAG F26 ADBAGLI limit measurement): the comparison
+#: costs about 1.5 ms per opened term per call, linear in the size, so one call
+#: stays within about 1 s at 512. Up to the limit the verdict does not depend
+#: on symbol names. Above it, the verdict of a true identity may still depend on
+#: them (it may stay RESIDUAL under some names); a false identity never closes.
+#: The root fix (a name-independent collecting phase) is deferred.
+EXPANDED_COMPARISON_LIMIT = 512
 
 
 def _expanded_comparison(expr: Expr, registry, max_iterations: int) -> bool:
