@@ -39,6 +39,9 @@ the [C5] declaration each proof stalls with a residual.
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+from jacopy.core.trust import structure_declarations as _t_structure_declarations
+
 from typing import Any, List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
@@ -47,11 +50,13 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.proof.theorems import Theorem
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
     AlgebroidBracket,
@@ -61,6 +66,7 @@ from jacopy.central.algebroid.context import (
 )
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.packages.generalized._cited_rule import (
+    cited_record,
     CitedTheoremMixin,
     fire_declared,
     private_function,
@@ -69,6 +75,7 @@ from jacopy.central.algebroid.theorems import (
     _fresh_section,
     _metric_coefficient_of,
     _normalize,
+    _solve_identity_for,
     _strip_sign,
     _terms,
 )
@@ -88,29 +95,38 @@ class CourantD(Derivation):
     # Not a derivation: D(f) is a section of E; its only law is (L) in f, not Leibniz on an operand.
     section_value = True
 
-    __slots__ = ("_algebroid_name", "_function")
+    __slots__ = ("_algebroid_name", "_function", "_carrier")
+
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
 
     def __init__(
         self,
-        algebroid_name: str,
+        algebroid,
         f: Expr,
         *,
         name: Optional[str] = None,
     ) -> None:
         if not isinstance(f, Expr):
             raise TypeError("CourantD requires an Expr function")
-        display = (
-            name
-            if name is not None
-            else f"D({f._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
-        self._algebroid_name = algebroid_name
+        from jacopy.central.algebroid.context import _structure_fields
+
+        # the algebroid (or its carrier): identity; a bare name: none (K-SAG 2.5 lane K)
+        alg_name, carrier, _ = _structure_fields(algebroid)
+        super().__init__("CourantD", degree=0)
+        self._init_display(name, f"D({f._repr_inner()})")
+        self._algebroid_name = alg_name
         self._function = f
+        self._carrier = carrier
 
     @property
     def algebroid_name(self) -> str:
         return self._algebroid_name
+
+    @property
+    def carrier(self):
+        return self._carrier
 
     @property
     def function(self) -> Expr:
@@ -125,14 +141,41 @@ class CourantD(Derivation):
     def rewritable_slots(self):
         return (self._function,)
 
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
+
+    def with_carrier(self, alg) -> "CourantD":
+        """The same node built by ``alg`` (identity resolution)."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, CourantD(alg, self._function, name=self.custom_name))
+
     def with_slots(self, f: Expr) -> "CourantD":
-        return CourantD(self._algebroid_name, f)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, CourantD(self._carrier or self._algebroid_name, f, name=rebuilt_display_name(self, (f,))))
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``D(f)`` of a function is a section of the
+        algebroid's bundle — the bundle of the carrier the node records (THE
+        identity, :func:`~jacopy.central.algebroid.context.section_bundle`), as
+        for every section-valued algebroid node (K-SAG F25-5, F25G4 K3e S-1: the
+        node dropped it, and ``D f + X`` was typed a vector field of M). A
+        bare-name node records no bundle: its value is a section of an
+        unnamed bundle, judged by no slot of a named one."""
+        from jacopy.central.algebroid.context import section_bundle
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector", bundle=section_bundle(self, registry)),
+                                   ((self.function, "function"),), registry)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
+            self._carrier,
             self._function,
         )
 
@@ -166,22 +209,35 @@ class DLeibnizDefinition(Definition):
         )
 
     def _split(self, expr: Expr):
+        # each factor passes D (``f·D(g)``, ``g·D(f)``: THE order judgment's question for a passed
+        # factor, order_passable) and g moves in front of f (order_movable; K-SAG F26-KO r5 item 1)
+        from jacopy.central.calculus.scalars import order_movable, order_passable
+
         if isinstance(expr, Product) and len(expr.children) >= 2:
             head = expr.children[0]
             rest = expr.children[1:]
             rest_expr = (
                 rest[0] if len(rest) == 1 else Product(*rest)
             )
-            if is_scalar_function(
-                head, self._registry
-            ) and is_scalar_function(rest_expr, self._registry):
+            if is_pullable_scalar(
+                head, self._registry, passes=()  # the passes of a Leibniz split: order_passable (below)
+            ) and is_scalar_function(rest_expr, self._registry) \
+                    and all(order_passable(c, self._registry).admits for c in (head, rest_expr)) \
+                    and order_movable(rest_expr, self._registry).admits:
                 return head, rest_expr
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, CourantD)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._split(expr.function) is not None
         )
 
@@ -212,7 +268,8 @@ class CourantInvarianceDeclaration(Definition):
 
     anchor = Act
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._alg = alg
         self.owner = alg
         self.name = (
@@ -221,12 +278,19 @@ class CourantInvarianceDeclaration(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)
             and isinstance(expr.arg, EMetric)
-            and expr.arg.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.arg)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -234,7 +298,7 @@ class CourantInvarianceDeclaration(Definition):
         y, z = expr.arg.u, expr.arg.v
         g = self._alg.metric
         br = self._alg.bracket
-        D = lambda u, v: CourantD(self._alg.name, g(u, v))
+        D = lambda u, v: CourantD(self._alg, g(u, v))
         return Sum(
             g(br(x, y), z),
             g(D(x, y), z),
@@ -282,7 +346,7 @@ class C3IdentityDeclaration(Definition):
             "[x, f·R] = f·[x,R] + ρ(x)(f)·R − (x,R)·Df"
         )
 
-    def _split(self, slot: Expr):
+    def _split(self, slot: Expr, passes):
         if not (
             isinstance(slot, Product)
             and len(slot.children) >= 2
@@ -290,8 +354,12 @@ class C3IdentityDeclaration(Definition):
             return None
         scalars: List[Expr] = []
         rest = list(slot.children)
-        while rest and is_scalar_function(
-            rest[0], self._registry
+        # THE pull-out test (is_pullable_scalar): a zero factor (the numeral 0,
+        # 0·x) stays in the slot, where THE typed zero judgment decides
+        # (K-SAG F25G K1 K-1: [x, 0·R] was split as 0·[x,R] + …); the pulled
+        # function passes ``x`` written before the slot (``f·[x, R]``)
+        while rest and is_pullable_scalar(
+            rest[0], self._registry, passes=passes
         ):
             scalars.append(rest.pop(0))
             if self._peel == "one":
@@ -307,22 +375,40 @@ class C3IdentityDeclaration(Definition):
         return f, R
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
-            and self._split(expr.v) is not None
+            and owned_by(self._alg, expr)
+            and self._split(expr.v, (expr.u,)) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """The pulled function may move and passes ``x`` written before its slot (THE order judgment;
+        MERGE-F26-OC fix round 2, item 1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, AlgebroidBracket):
+            return ()
+        split = self._split(expr.v, (expr.u,))
+        return () if split is None else pull_requirements(expr.v, [split[0]], registry=self._registry,
+                                                          passes=(expr.u,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         x = expr.u
-        f, R = self._split(expr.v)
+        f, R = self._split(expr.v, (x,))
         return Sum(
             Product(f, self._alg.bracket(x, R)),
             Product(Act(self._alg.anchor(x), f), R),
             Neg(
                 Product(
                     self._alg.metric(x, R),
-                    CourantD(self._alg.name, f),
+                    CourantD(self._alg, f),
                 )
             ),
         )
@@ -363,10 +449,17 @@ class SkewSwapCompositeDefinition(Definition):
             "[f·x, y] = −[y, f·x]"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._alg.declares("antisymmetric")
         ):
             return False
@@ -376,16 +469,15 @@ class SkewSwapCompositeDefinition(Definition):
         return (
             isinstance(u, Product)
             and len(u.children) >= 2
-            and is_scalar_function(
-                u.children[0], self._registry
+            # a shape test: the declared skew swap moves no factor, nothing is pulled
+            and is_pullable_scalar(
+                u.children[0], self._registry, passes=()
             )
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         return Neg(
-            AlgebroidBracket(
-                expr.algebroid_name, expr.v, expr.u
-            )
+            expr.with_slots(expr.v, expr.u)
         )
 
 
@@ -422,24 +514,31 @@ class DPairingUnfoldDefinition(CitedTheoremMixin, Definition):
             return None
         (f,), reg = private_function("f")
         x, y = self._alg.sections("x y")
-        return prove_d_pairing_formula(
+        return cited_record(prove_d_pairing_formula(
             self._alg, x, y, f, registry=reg
-        )[1]
+        ))
 
     def _split(self, expr: EMetric):
         for a, b in ((expr.u, expr.v), (expr.v, expr.u)):
             if (
                 isinstance(a, CourantD)
-                and a.algebroid_name == self._alg.name
+                and owned_by(self._alg, a)
                 and not isinstance(b, CourantD)
             ):
                 return a, b
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._split(expr) is not None
             and self._licensed()
         )
@@ -489,10 +588,17 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
             return None
         return _dd_zero_theorem(self._alg)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._own_d(expr.u)
             and self._own_d(expr.v)
         ):
@@ -500,7 +606,7 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)
             and self._own_d(expr.op.section)
             and self._licensed()
         )
@@ -510,7 +616,7 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
         # algebroid's D_A inside this pairing/anchor is arbitrary
         return (
             isinstance(node, CourantD)
-            and node.algebroid_name == self._alg.name
+            and owned_by(self._alg, node)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -531,14 +637,14 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
 
     (a, b, h), reg = private_function("a b h")
     x, y = alg.sections("x y")
-    Da, Db = CourantD(alg.name, a), CourantD(alg.name, b)
-    _, t22 = prove_d_pairing_formula(alg, x, Db, a, registry=reg)
-    _, t21 = prove_anchor_annihilates_d(alg, x, y, b, a, registry=reg)
+    Da, Db = CourantD(alg, a), CourantD(alg, b)
+    t22 = cited_record(prove_d_pairing_formula(alg, x, Db, a, registry=reg))
+    t21 = cited_record(prove_anchor_annihilates_d(alg, x, y, b, a, registry=reg))
     lhs = alg.metric(Da, Db)
     run = normalize(
         courant_engine(alg, reg, theorems=(t22, t21)), lhs, reg,
         rounds=10, max_steps=1024, record=True,
-    )
+    ).require("(Da, Db) = 0")
     if run.expr != Integer(0):
         raise ProofFailure(
             "(Da, Db) = 0: the cited Prop 2.2 / 2.1(ii) did not close — "
@@ -559,28 +665,30 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
             cite("Uchino2002", "Proposition 2.1(ii)"),
             cite("Uchino2002", "Proposition 2.2"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 class DNumericHomogeneityDeclaration(Definition):
-    """THEOREM-classified rule: ``D(c·h) = c·D(h)`` and ``D(c) = 0``
-    for NUMERIC ``c``.
+    """ASSUMPTION rule (an opt-in hypothesis, recorded as such on every
+    step): ``D(c·h) = c·D(h)`` and ``D(c) = 0`` for NUMERIC ``c``.
 
-    The bare (L) alone does not provide this — but under the same
-    assumptions as Prop 2.2 it is DERIVED, not declared:
+    The bare (L) alone does not provide this. Under the assumptions of
+    Uchino's Proposition 2.2 ([C5] + (L), the LWX data) it is a theorem:
 
         ⟨D(c·f) − c·D(f), y⟩ = ½ρ(y)(c·f) − c·½ρ(y)(f) = 0
 
     for every generic ``y`` (Prop 2.2 twice + ℝ-linearity of the
-    vector-field action), hence ``D(c·f) = c·D(f)`` by
-    non-degeneracy; ``D(c) = 0`` is the ``f = 1`` case combined with
-    ``D(1) = 0`` (from (L): ``D(1·1) = 2·D(1)``). The mechanical
-    derivation is :func:`prove_d_numeric_homogeneity`; the classical
-    Remark 2.2 corollary therefore needs NO extra axiom. (The class
-    name is kept for API stability; ``Declaration`` is historical —
-    the rule cites a theorem.)"""
+    vector-field action), hence ``D(c·f) = c·D(f)`` by non-degeneracy;
+    ``D(c) = 0`` is the ``f = 1`` case combined with ``D(1) = 0`` (from
+    (L): ``D(1·1) = 2·D(1)``). That derivation is mechanized separately,
+    one numeric ``c`` per call (:func:`prove_d_numeric_homogeneity`); THIS
+    rule does not cite it (it fires for every numeric ``c``), so it is an
+    assumption, not a theorem citation (K-SAG F25-5 lane R, T2b L3-4: the
+    docstring called it "THEOREM-classified" and the rule had no
+    source)."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    role = "assumption"  # an opt-in hypothesis; the derivation is the separate prover
+    source = cite("Uchino2002", "Proposition 2.2")
 
     anchor = CourantD
 
@@ -588,14 +696,14 @@ class DNumericHomogeneityDeclaration(Definition):
         self._alg = alg
         self.owner = alg
         self.name = (
-            f"ℝ-homogeneity of D ({alg.name}) — DERIVED from "
-            "Prop 2.2 + non-degeneracy: D(c·h) = c·D(h), D(c) = 0"
+            f"ℝ-homogeneity of D ({alg.name}) — assumed (derivable from "
+            "Prop 2.2 + non-degeneracy): D(c·h) = c·D(h), D(c) = 0"
         )
 
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, CourantD)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         ):
             return False
         if isinstance(expr.function, (Integer, Rational)):
@@ -649,15 +757,16 @@ def courant_engine(
 
     rules: List[Definition] = []
     if invariance:
-        rules.append(CourantInvarianceDeclaration(alg))
+        rules.append(CourantInvarianceDeclaration(alg, registry))
     rules.append(DLeibnizDefinition(alg, registry))
     for t in theorems:
         rules.append(TheoremDefinition(t, allow_legacy=True))  # legacy records: explicit
-    if theorems and alg.declares("antisymmetric"):
-        # The composite-slot swap is useful exactly when a cited
-        # right-Leibniz theorem can open the swapped bracket.
-        rules.append(SkewSwapCompositeDefinition(alg, registry))
-    eng = ExpansionEngine(rules)
+    # The composite-slot swap [f·x, y] = −[y, f·x] is the algebroid's own
+    # AntisymmetryDeclaration (lane R, K3d M-1: the declared antisymmetry at a
+    # composite left slot), registered by algebroid_engine below: ONE rule for
+    # one site (KS-2; SkewSwapCompositeDefinition is no longer registered here,
+    # MERGE-F25-6)
+    eng = ExpansionEngine(rules, registry=registry)
     for d in algebroid_engine(alg, registry=registry).definitions:
         eng.register(d)
     return eng
@@ -703,6 +812,9 @@ def _strip_generic_scalar_factor(
     )
 
 
+@prover(unverified=(
+    "Uchino's two-leg tactic: the legs are collected by hand, the generic probe w is stripped by non-degeneracy and the identity is solved by hand-built steps"
+))
 def prove_left_leibniz_c3(
     alg: Algebroid,
     x: Expr,
@@ -712,7 +824,7 @@ def prove_left_leibniz_c3(
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
     invariance: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.1(i): the LWX axiom [C3]
 
     ``[x, f·y] = f·[x,y] + ρ(x)(f)·y − (x,y)·Df``
@@ -738,7 +850,7 @@ def prove_left_leibniz_c3(
         )
 
     if w is None:
-        w = _fresh_section(alg, x, y, f)
+        w = _fresh_section(alg, x, y, f, registry=registry)
     engine = courant_engine(alg, registry, invariance=invariance)
 
     start = Act(alg.anchor(x), alg.metric(Product(f, y), w))
@@ -753,13 +865,11 @@ def prove_left_leibniz_c3(
             + n0._repr_inner()[:120]
         )
 
-    c5 = CourantInvarianceDeclaration(alg)
-    if not c5.matches(start):
-        raise ProofFailure(  # pragma: no cover - shape fixed above
-            "[C5] does not apply to " + start._repr_inner()
-        )
+    c5 = CourantInvarianceDeclaration(alg, registry)
     # the declared [C5] rule FIRED by a library engine (a stamped step;
-    # a hand-built one would keep a legacy requirement)
+    # a hand-built one would keep a legacy requirement); the firing gate is
+    # the only judge of whether it fires — fire_declared raises ProofFailure
+    # otherwise (no separate .matches pre-check: MERGE-F25-6)
     step_c5 = fire_declared(c5, start)
     after_c5 = step_c5.after
     n_a, steps_a = _normalize(after_c5, engine, registry)
@@ -818,21 +928,9 @@ def prove_left_leibniz_c3(
     )
 
     target = alg.bracket(x, Product(f, y))
-    solved: Optional[Expr] = None
-    x_terms = list(_terms(X))
-    for i, term in enumerate(x_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = x_terms[:i] + x_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, X, engine, registry, what="[x, f·y]"
+    )
     if solved is None:
         raise ProofFailure(
             "Uchino 2.1(i): the section identity "
@@ -840,7 +938,7 @@ def prove_left_leibniz_c3(
             f"{target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve X = 0 for [x, f·y]",
         justification="rearrange the vanishing section identity",
@@ -849,9 +947,9 @@ def prove_left_leibniz_c3(
     rhs = Sum(
         Product(f, alg.bracket(x, y)),
         Product(Act(alg.anchor(x), f), y),
-        Neg(Product(alg.metric(x, y), CourantD(alg.name, f))),
+        Neg(Product(alg.metric(x, y), CourantD(alg, f))),
     )
-    recog = ExpandAndSimplify().prove(
+    recog = certified_chain(ExpandAndSimplify(), 
         solved,
         rhs,
         registry=registry,
@@ -873,6 +971,7 @@ def prove_left_leibniz_c3(
             step_leg_b,
             step_diff,
             step_nondeg,
+            *target_steps,
             step_solve,
             step_recog,
         ]
@@ -903,8 +1002,8 @@ def prove_left_leibniz_c3(
             "against a generic probe section w"
         ),
         source=cite("Uchino2002", "Proposition 2.1(i)"),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
 def _two_leg_difference(
@@ -952,6 +1051,9 @@ def _two_leg_difference(
     return diff, [step_a, step_b, step_d]
 
 
+@prover(unverified=(
+    'two legs collected by hand, the generic pairing factor (x,y) stripped by non-degeneracy, and the ρ∘D = 0 conclusion are hand-built steps'
+))
 def prove_anchor_annihilates_d(
     alg: Algebroid,
     x: Expr,
@@ -961,7 +1063,7 @@ def prove_anchor_annihilates_d(
     *,
     c3: Optional[Theorem] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.1(ii): [C4] is redundant —
 
     ``ρ(Df) = 0``  (probed on the generic scalar ``h``)
@@ -973,9 +1075,9 @@ def prove_anchor_annihilates_d(
     ``(x,y)·ρ(Df)(h)`` and the generic pairing factor strips.
     """
     if c3 is None:
-        _, c3 = prove_left_leibniz_c3(
+        c3 = cited_record(prove_left_leibniz_c3(
             alg, x, y, f, registry=registry
-        )
+        ))
     eng_a = courant_engine(alg, registry)
     eng_b = courant_engine(alg, registry, theorems=(c3,))
 
@@ -1014,7 +1116,7 @@ def prove_anchor_annihilates_d(
         ),
     )
 
-    target = Act(alg.anchor(CourantD(alg.name, f)), h)
+    target = Act(alg.anchor(CourantD(alg, f)), h)
     sign, core = _strip_sign(stripped)
     if core != target:
         raise ProofFailure(
@@ -1053,10 +1155,13 @@ def prove_anchor_annihilates_d(
             "ways; the defect is (x,y)·ρ(Df)(h)"
         ),
         source=cite("Uchino2002", "Proposition 2.1(ii)"),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "Uchino's Prop 2.2 narrative: two-leg collection, non-degeneracy strip and the solved identity are hand-built steps"
+))
 def prove_d_pairing_formula(
     alg: Algebroid,
     x: Expr,
@@ -1064,7 +1169,7 @@ def prove_d_pairing_formula(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.2: the LWX defining relation
     ``D = ½β⁻¹ρ*d`` is redundant — any map ``D`` satisfying [C5]
     and (L) obeys
@@ -1077,22 +1182,19 @@ def prove_d_pairing_formula(
     The difference carries the generic factor ``(x,y)``; stripping
     it leaves the scalar identity.
     """
-    _, c3_yx = prove_left_leibniz_c3(
+    c3_yx = cited_record(prove_left_leibniz_c3(
         alg, y, x, f, registry=registry
-    )
+    ))
     engine = courant_engine(alg, registry, theorems=(c3_yx,))
 
     start = Act(
         alg.anchor(Product(f, x)), alg.metric(y, y)
     )
 
-    c5 = CourantInvarianceDeclaration(alg)
-    if not c5.matches(start):
-        raise ProofFailure(  # pragma: no cover - shape fixed above
-            "[C5] does not apply to " + start._repr_inner()
-        )
+    c5 = CourantInvarianceDeclaration(alg, registry)
     # the declared [C5] rule FIRED by a library engine (a stamped step;
-    # a hand-built one would keep a legacy requirement)
+    # a hand-built one would keep a legacy requirement); the firing gate is
+    # the only judge (fire_declared raises ProofFailure otherwise; MERGE-F25-6)
     step_c5 = fire_declared(c5, start)
     after_c5 = step_c5.after
     n_a, steps_a = _normalize(after_c5, engine, registry)
@@ -1153,10 +1255,15 @@ def prove_d_pairing_formula(
 
     # The stripped identity must be ±(c·(Df,y) − c/2·ρ(y)(f)) = 0;
     # solve it for (Df, y).
-    target = alg.metric(CourantD(alg.name, f), y)
+    target = alg.metric(CourantD(alg, f), y)
     rhs = Product(
         Rational(1, 2), Act(alg.anchor(y), f)
     )
+    # the target as the engine writes it (THE canonical slot order of
+    # the symmetric metric, jacopy.core.order): searched for below and
+    # RECORDED as a step target → normal form; the theorem keeps the
+    # original statement (K-SAG phase 2, K1-10)
+    target_nf, target_steps = _normalize(target, engine, registry)
     zero_check, _ = _normalize(
         Sum(stripped), engine, registry
     )
@@ -1169,17 +1276,17 @@ def prove_d_pairing_formula(
             if isinstance(core, Product)
             else [core]
         )
-        if target in factors:
+        if target_nf in factors:
             num = [
                 c for c in factors
-                if isinstance(c, (Integer, Rational))
+                if type(c) in (Integer, Rational)   # exact numerals: one test for filter and value
             ]
             if len(factors) - len(num) == 1:
                 from fractions import Fraction
 
                 val = Fraction(1)
                 for c in num:
-                    val *= Fraction(c._repr_inner())
+                    val *= Fraction(c.value) if type(c) is Integer else Fraction(c.p, c.q)
                 coeff = val if sign > 0 else -val
                 continue
         rest_terms.append(term)
@@ -1217,8 +1324,17 @@ def prove_d_pairing_formula(
             "½ρ(y)(f); got residual "
             + solved_minus_rhs._repr_inner()[:140]
         )
+    step_target = None
+    if target_nf != target:
+        step_target = ProofStep(
+            target, target_nf,
+            rule="normalize the target (canonical slot order)",
+            justification="engine normal form of (Df, y)",
+        )
+        for s_ in target_steps:
+            step_target.add_child(s_)
     step_solve = ProofStep(
-        target,
+        target_nf,
         rhs,
         rule="solve the stripped identity for (Df, y)",
         justification=(
@@ -1234,8 +1350,9 @@ def prove_d_pairing_formula(
             step_leg_b,
             step_diff,
             step_strip,
-            step_solve,
         ]
+        + ([step_target] if step_target is not None else [])
+        + [step_solve]
     )
     fn, yn = f._repr_inner(), y._repr_inner()
     theorem = Theorem(
@@ -1260,10 +1377,13 @@ def prove_d_pairing_formula(
             "the defect is (x,y)·(2(Df,y) − ρ(y)f)"
         ),
         source=cite("Uchino2002", "Proposition 2.2"),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "the probe vanishes by the engine, but 'non-degeneracy of ( , ) (generic probe y)' is a hand-built step and the chain runs from the probe, not from D(c·f)"
+))
 def prove_d_numeric_homogeneity(
     alg: Algebroid,
     y: Expr,
@@ -1271,7 +1391,7 @@ def prove_d_numeric_homogeneity(
     c: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """DERIVE the ℝ-homogeneity ``D(c·f) = c·D(f)`` (numeric ``c``)
     from Prop 2.2 + non-degeneracy — no extra axiom:
 
@@ -1286,9 +1406,10 @@ def prove_d_numeric_homogeneity(
         raise TypeError(
             "prove_d_numeric_homogeneity expects a numeric c"
         )
-    D = lambda h: CourantD(alg.name, h)
+    D = lambda h: CourantD(alg, h)
     eng = ExpansionEngine(
-        [DPairingUnfoldDefinition(alg)]
+        [DPairingUnfoldDefinition(alg)],
+        registry=registry,
     )
     for d_ in algebroid_engine(
         alg, registry=registry
@@ -1353,10 +1474,13 @@ def prove_d_numeric_homogeneity(
             "homogeneity previously gated behind a declaration is "
             "derivable — ⟨D(cf) − cDf, y⟩ = 0 for generic y"
         ),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    'a narrative derivation: hand-built two-leg / non-degeneracy steps (and it cites the unreplayed Uchino records)'
+))
 def prove_leibniz_from_c3(
     alg: Algebroid,
     x: Expr,
@@ -1365,7 +1489,7 @@ def prove_leibniz_from_c3(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Remark 2.1 — the CONVERSE of Prop 2.1(i): a map ``D``
     satisfying the identity (i) automatically obeys the Leibniz rule
 
@@ -1382,10 +1506,12 @@ def prove_leibniz_from_c3(
     """
     base = algebroid_engine(alg, registry=registry).definitions
     eng_one = ExpansionEngine(
-        [C3IdentityDeclaration(alg, registry, peel="one")]
+        [C3IdentityDeclaration(alg, registry, peel="one")],
+        registry=registry,
     )
     eng_all = ExpansionEngine(
-        [C3IdentityDeclaration(alg, registry, peel="all")]
+        [C3IdentityDeclaration(alg, registry, peel="all")],
+        registry=registry,
     )
     for d in base:
         eng_one.register(d)
@@ -1422,10 +1548,10 @@ def prove_leibniz_from_c3(
         ),
     )
 
-    target = CourantD(alg.name, Product(f, g))
+    target = CourantD(alg, Product(f, g))
     rhs = Sum(
-        Product(f, CourantD(alg.name, g)),
-        Product(g, CourantD(alg.name, f)),
+        Product(f, CourantD(alg, g)),
+        Product(g, CourantD(alg, f)),
     )
     check, _ = _normalize(
         Sum(stripped, Neg(Sum(target, Neg(rhs)))),
@@ -1478,10 +1604,13 @@ def prove_leibniz_from_c3(
             "(L) rule is registered in either engine"
         ),
         source=cite("Uchino2002", "Remark 2.1"),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    'a narrative derivation: hand-built two-leg / non-degeneracy / reduction steps (and it cites the unreplayed Uchino records)'
+))
 def prove_bracket_with_d(
     alg: Algebroid,
     x: Expr,
@@ -1490,7 +1619,7 @@ def prove_bracket_with_d(
     *,
     registry: Optional[PropertyRegistry] = None,
     classical: bool = False,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Rem 2.2, mechanized precisely: under the full Courant
     axioms ([C2] + [C5] + (L)),
 
@@ -1517,7 +1646,7 @@ def prove_bracket_with_d(
     4. strip ``y`` (non-degeneracy) and read off the section
        identity.
     """
-    D = lambda h: CourantD(alg.name, h)
+    D = lambda h: CourantD(alg, h)
 
     # Cited Prop 2.2 instances: at the composite section [x,y] and
     # at the derived scalar ρ(x)(f). Each is re-PROVEN at its
@@ -1526,34 +1655,30 @@ def prove_bracket_with_d(
     # anchor-morphism would derail the probe (ρ([x,y]) opens into
     # Lie brackets) — so they run on the [C2]-free twin context
     # (same name and bundle: identical atoms).
-    alg_no_c2 = Algebroid(
-        alg.name,
-        alg.bundle,
-        anchor_name=alg.anchor_name,
-        declare=tuple(
-            d for d in alg.declarations if d != "anchor-morphism"
-        ),
+    alg_no_c2 = Algebroid.declaring(
+        alg, *(d for d in _t_structure_declarations(alg) if d != "anchor-morphism")
     )
-    aux = _fresh_section(alg, x, y, f)
-    prove_d_pairing_formula(
+    aux = _fresh_section(alg, x, y, f, registry=registry)
+    cited_record(prove_d_pairing_formula(
         alg_no_c2,
         aux,
         alg.bracket(x, y),
         f,
         registry=registry,
-    )
-    prove_d_pairing_formula(
+    ))
+    cited_record(prove_d_pairing_formula(
         alg_no_c2,
         aux,
         y,
         Act(alg.anchor(x), f),
         registry=registry,
-    )
+    ))
 
     eng_a = courant_engine(alg, registry)
     eng_a.register(DDZeroDefinition(alg))
     eng_b = ExpansionEngine(
-        [DPairingUnfoldDefinition(alg), DDZeroDefinition(alg)]
+        [DPairingUnfoldDefinition(alg), DDZeroDefinition(alg)],
+        registry=registry,
     )
     for d_ in algebroid_engine(
         alg, registry=registry
@@ -1686,9 +1811,10 @@ def prove_bracket_with_d(
         # ℝ-homogeneity: (x,Df) = ½ρ(x)f collapses the identity to
         # the classical [x,Df] = D(x,Df). The homogeneity is DERIVED
         # first (Prop 2.2 + non-degeneracy), never declared.
-        hom_chain, hom_thm = prove_d_numeric_homogeneity(
+        hom_thm = cited_record(prove_d_numeric_homogeneity(
             alg, y, f, Rational(1, 2), registry=registry
-        )
+        ))
+        hom_chain = hom_thm.proof
         hom = DNumericHomogeneityDeclaration(alg)
         eng_c = courant_engine(alg, registry)
         eng_c.register(hom)
@@ -1780,5 +1906,5 @@ def prove_bracket_with_d(
             if classical
             else cite("Uchino2002", "Remark 2.2")
         ),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)

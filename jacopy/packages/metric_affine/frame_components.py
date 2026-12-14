@@ -27,6 +27,7 @@ quiet).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple
 
@@ -41,13 +42,18 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
+from jacopy.central.objects.bundle import Bundle
 from jacopy.central.objects.connection import Connection, CovariantOp
 from jacopy.central.objects.frame import (
     CoframeField,
     Frame,
     FrameField,
     IndexLike,
+    _index_base,
+    check_frame_indices,
     frame_index_str,
+    frame_of,
+    stored_index_base,
 )
 from jacopy.central.tangent.anholonomy import anholonomy_coefficient
 from jacopy.central.tangent.exterior import d
@@ -55,6 +61,24 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+
+
+def _bundle_or_tm(b) -> Bundle:
+    from jacopy.central.objects.bundle import TM
+
+    if b is None:
+        return TM
+    if not isinstance(b, Bundle):
+        raise TypeError("bundle must be a Bundle instance")
+    return b
+
+
+def _of_connection(node, conn) -> bool:
+    """THE connection identity test of a frame coefficient: the connection's
+    name AND bundle (a same-named connection of another bundle is another
+    connection)."""
+    return isinstance(conn, Connection) and conn.owns(node)
 
 
 class ConnectionCoefficient(Atom):
@@ -62,7 +86,8 @@ class ConnectionCoefficient(Atom):
     function on the base (degree 0, not constant). No index symmetry
     is imposed."""
 
-    __slots__ = ("_connection_name", "_frame_name", "_upper", "_first", "_second")
+    __slots__ = ("_connection_name", "_frame_name", "_upper", "_first", "_second", "_bundle", "_connection_bundle",
+                 "_connection_structure", "_index_base")
 
     def __init__(
         self,
@@ -71,12 +96,29 @@ class ConnectionCoefficient(Atom):
         upper: str,
         first: str,
         second: str,
+        *,
+        bundle: Optional[Bundle] = None,
+        connection_bundle: Optional[Bundle] = None,
+        connection_structure=None,
+        index_base: Optional[int] = None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
-        self._upper = upper
-        self._first = first
-        self._second = second
+        self._upper = frame_index_str(upper)
+        self._first = frame_index_str(first)
+        self._second = frame_index_str(second)
+        # identity (K-SAG 2.5 lane K, T2b L4-2): the FRAME is (name, bundle,
+        # index base) and the CONNECTION is (name, bundle), as their context
+        # objects; the defaults are TM, the default of Frame / Connection
+        self._bundle = _bundle_or_tm(bundle)
+        self._connection_bundle = _bundle_or_tm(connection_bundle)
+        # the connection's structure (an E-connection's algebroid carrier;
+        # K-SAG F25-5 lane R T5-R1, KS-4)
+        from jacopy.central.objects.connection import connection_structure as _structure
+
+        self._connection_structure = _structure(connection_structure, self._connection_bundle)
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names, "connection coefficient")
 
     @property
     def connection_name(self) -> str:
@@ -85,6 +127,29 @@ class ConnectionCoefficient(Atom):
     @property
     def frame_name(self) -> str:
         return self._frame_name
+
+    @property
+    def bundle(self) -> Bundle:
+        """The frame's bundle (identity)."""
+        return self._bundle
+
+    @property
+    def connection_bundle(self) -> Bundle:
+        return self._connection_bundle
+
+    @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._connection_structure
+
+    @property
+    def frame_identity(self):
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._bundle, stored_index_base(self))
+
+    def of_connection(self, conn) -> bool:
+        """``Γ`` of THIS connection (name and bundle)."""
+        return _of_connection(self, conn)
 
     @property
     def upper(self) -> str:
@@ -105,6 +170,10 @@ class ConnectionCoefficient(Atom):
             self._upper,
             self._first,
             self._second,
+            self._bundle,
+            self._connection_bundle,
+            self._connection_structure,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -112,6 +181,11 @@ class ConnectionCoefficient(Atom):
         if self._connection_name == "∇" and self._frame_name == "e":
             return base
         return f"Γ({self._connection_name},{self._frame_name})" + base[1:]
+
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -128,7 +202,9 @@ class ConnectionCoefficient(Atom):
         if renamed is None:
             return self
         return ConnectionCoefficient(
-            self._connection_name, self._frame_name, *renamed
+            self._connection_name, self._frame_name, *renamed,
+            bundle=self._bundle, connection_bundle=self._connection_bundle,
+            connection_structure=self._connection_structure, index_base=stored_index_base(self),
         )
 
 
@@ -150,6 +226,10 @@ def connection_coefficient(
         frame_index_str(upper),
         frame_index_str(first),
         frame_index_str(second),
+        bundle=fr.bundle,
+        connection_bundle=conn.bundle,
+        connection_structure=conn.structure,
+        index_base=fr.index_base,
     )
 
 
@@ -157,7 +237,8 @@ class ConnectionForm(Atom):
     """``ω^a_b`` — the connection 1-form on a frame (degree 1), defined
     by its evaluation ``ω^a_b(X) := ⟨e^a, ∇_X e_b⟩``."""
 
-    __slots__ = ("_connection_name", "_frame_name", "_upper", "_lower")
+    __slots__ = ("_connection_name", "_frame_name", "_upper", "_lower", "_bundle", "_connection_bundle",
+                 "_connection_structure", "_index_base")
 
     #: Alternation certificate (``admits_alternation``): ω^a_b is a
     #: 1-form — one slot, so trivially alternating; its tensoriality
@@ -172,11 +253,26 @@ class ConnectionForm(Atom):
         frame_name: str,
         upper: str,
         lower: str,
+        *,
+        bundle: Optional[Bundle] = None,
+        connection_bundle: Optional[Bundle] = None,
+        connection_structure=None,
+        index_base: Optional[int] = None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
-        self._upper = upper
-        self._lower = lower
+        self._upper = frame_index_str(upper)
+        self._lower = frame_index_str(lower)
+        # identity (T2b L4-2): frame (name, bundle, index base) and connection (name, bundle)
+        self._bundle = _bundle_or_tm(bundle)
+        self._connection_bundle = _bundle_or_tm(connection_bundle)
+        # the connection's structure (an E-connection's algebroid carrier;
+        # K-SAG F25-5 lane R T5-R1, KS-4)
+        from jacopy.central.objects.connection import connection_structure as _structure
+
+        self._connection_structure = _structure(connection_structure, self._connection_bundle)
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names, "connection 1-form")
 
     @property
     def connection_name(self) -> str:
@@ -185,6 +281,29 @@ class ConnectionForm(Atom):
     @property
     def frame_name(self) -> str:
         return self._frame_name
+
+    @property
+    def bundle(self) -> Bundle:
+        """The frame's bundle (identity; ω^a_b is an E-1-form on it)."""
+        return self._bundle
+
+    @property
+    def connection_bundle(self) -> Bundle:
+        return self._connection_bundle
+
+    @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._connection_structure
+
+    @property
+    def frame_identity(self):
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._bundle, stored_index_base(self))
+
+    def of_connection(self, conn) -> bool:
+        """``ω`` of THIS connection (name and bundle)."""
+        return _of_connection(self, conn)
 
     @property
     def upper(self) -> str:
@@ -204,10 +323,19 @@ class ConnectionForm(Atom):
             self._frame_name,
             self._upper,
             self._lower,
+            self._bundle,
+            self._connection_bundle,
+            self._connection_structure,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
         return f"ω^{self._upper}_{self._lower}"
+
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -224,7 +352,9 @@ class ConnectionForm(Atom):
         if renamed is None:
             return self
         return ConnectionForm(
-            self._connection_name, self._frame_name, *renamed
+            self._connection_name, self._frame_name, *renamed,
+            bundle=self._bundle, connection_bundle=self._connection_bundle,
+            connection_structure=self._connection_structure, index_base=stored_index_base(self),
         )
 
 
@@ -239,6 +369,19 @@ def check_bound_index(bound: str, *labels: IndexLike) -> None:
             )
 
 
+def bound_index_label(bound: Optional[str], *labels: IndexLike, on_capture: str = "raise") -> str:
+    """THE bound (summation) index label of a library index sum whose free
+    indices are ``labels``: ``None`` a fresh label, an explicit one checked
+    against capture (:func:`jacopy.core.binding.binder_label`; a free ``s``
+    of the caller is no reason to refuse the formula, K-SAG F25-4 lanes R
+    and D). ``on_capture="fresh"``: a colliding PREFERRED label is replaced
+    by a fresh one (α-equivalent) instead of refused. The one helper of the
+    frame-component builders."""
+    from jacopy.core.binding import binder_label
+
+    return binder_label(bound, tuple(frame_index_str(x) for x in labels), on_capture=on_capture)
+
+
 def connection_form(
     conn: Connection, fr: Frame, upper: IndexLike, lower: IndexLike
 ) -> ConnectionForm:
@@ -248,7 +391,9 @@ def connection_form(
     if not isinstance(fr, Frame):
         raise TypeError("connection_form expects a Frame")
     return ConnectionForm(
-        conn.name, fr.name, frame_index_str(upper), frame_index_str(lower)
+        conn.name, fr.name, frame_index_str(upper), frame_index_str(lower),
+        bundle=fr.bundle, connection_bundle=conn.bundle, connection_structure=conn.structure,
+        index_base=fr.index_base,
     )
 
 
@@ -258,8 +403,9 @@ def connection_form(
 
 
 def _is_frame_covariant(node: Expr, alpha: CoframeField):
-    """``(conn_name, b, c)`` for ``∇_{e_b} e_c`` matching the coframe's
-    frame, else ``None``."""
+    """``(conn_name, conn_bundle, conn_structure, b, c)`` for ``∇_{e_b} e_c`` on the
+    coframe's frame (THE frame identity test, :meth:`Frame.owns`), else
+    ``None``."""
     if not (isinstance(node, Act) and isinstance(node.op, CovariantOp)):
         return None
     direction = node.op.vector
@@ -268,12 +414,15 @@ def _is_frame_covariant(node: Expr, alpha: CoframeField):
         isinstance(direction, FrameField) and isinstance(arg, FrameField)
     ):
         return None
-    if not all(
-        leg.base_name == alpha.base_name and leg.bundle == alpha.bundle
-        for leg in (direction, arg)
-    ):
+    fr = _frame_of(alpha)
+    if not all(fr.owns(leg) for leg in (direction, arg)):
         return None
-    return node.op.connection_name, direction.index, arg.index
+    return node.op.connection_name, node.op.bundle, node.op.structure, direction.index, arg.index
+
+
+def _frame_of(alpha: CoframeField) -> Frame:
+    """The frame dual to the coframe field's coframe (its name, bundle AND index base)."""
+    return frame_of(alpha)
 
 
 class FrameConnectionCoefficientDefinition(Definition):
@@ -283,7 +432,14 @@ class FrameConnectionCoefficientDefinition(Definition):
     name = "connection coefficient: ⟨e^a, ∇_{e_b} e_c⟩ = Γ^a_bc"
     anchor = Pairing
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         if not isinstance(expr.alpha, CoframeField):
@@ -292,9 +448,11 @@ class FrameConnectionCoefficientDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         alpha = expr.alpha
-        conn_name, b, c = _is_frame_covariant(expr.X, alpha)
+        conn_name, conn_bundle, conn_structure, b, c = _is_frame_covariant(expr.X, alpha)
         return ConnectionCoefficient(
-            conn_name, alpha.base_name, alpha.index, b, c
+            conn_name, alpha.base_name, alpha.index, b, c,
+            bundle=alpha.bundle, connection_bundle=conn_bundle, connection_structure=conn_structure,
+            index_base=alpha.index_base,
         )
 
 
@@ -323,12 +481,19 @@ class ConnectionFormEvaluationDefinition(Definition):
             "⟨ω^a_b, X⟩ = ⟨e^a, ∇_X e_b⟩"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.alpha, ConnectionForm)
-            and expr.alpha.connection_name == self._conn.name
-            and expr.alpha.frame_name == self._frame.name
+            and expr.alpha.of_connection(self._conn)  # name AND bundle (T2b L4-2)
+            and self._frame.owns(expr.alpha)  # THE frame identity test
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -340,11 +505,12 @@ class ConnectionFormEvaluationDefinition(Definition):
 
 
 #: Shapes a coframe pairing may be split over (extraction-eligible).
-def _scalar_core_split(term: Expr, registry=None):
+def _scalar_core_split(term: Expr, registry=None, *, passes):
     """``(sign, scalars, core)`` — strip a sign and the certainly-
     scalar factors; ``core`` is the single non-scalar factor (or the
-    whole term)."""
-    from jacopy.central.calculus.scalars import is_scalar_function
+    whole term). ``passes``: what a pulled factor passes outside ``term``
+    (the coframe of ``⟨e^a, f·V⟩``; MERGE-F26-OC fix round 2, item 1)."""
+    from jacopy.central.calculus.scalars import is_pullable_scalar
 
     sign = False
     core = term
@@ -353,12 +519,12 @@ def _scalar_core_split(term: Expr, registry=None):
         core = core.arg
     if isinstance(core, Product) and len(core.children) >= 2:
         scalars = [
-            c for c in core.children if is_scalar_function(c, registry)
+            c for c in core.children if is_pullable_scalar(c, registry, passes=passes)
         ]
         rest = [
             c
             for c in core.children
-            if not is_scalar_function(c, registry)
+            if not is_pullable_scalar(c, registry, passes=passes)
         ]
         if len(rest) == 1:
             return sign, scalars, rest[0]
@@ -369,11 +535,11 @@ def _scalar_core_split(term: Expr, registry=None):
 def _eligible(term: Expr, alpha: CoframeField) -> bool:
     from jacopy.core.indexed_sum import IndexedSum
 
-    _, _, core = _scalar_core_split(term)
+    _, _, core = _scalar_core_split(term, passes=())  # a shape read of the summand: nothing is moved
     if isinstance(core, IndexedSum):
         return True
     if isinstance(core, FrameField):
-        return core.base_name == alpha.base_name
+        return _frame_of(alpha).owns(core)
     if isinstance(core, LieBracketVF):
         return isinstance(core.X, FrameField) and isinstance(
             core.Y, FrameField
@@ -394,16 +560,38 @@ class FramePairingScalarDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         if not isinstance(expr.alpha, CoframeField):
             return False
-        sign, scalars, core = _scalar_core_split(expr.X, self._registry)
+        sign, scalars, core = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
         return bool(scalars or sign) and _eligible(core, expr.alpha)
 
+    def requirements(self, expr: Expr):
+        """A factor pulled out of the vector slot may move, commutes with the
+        factors of the slot written before it, and passes the coframe written
+        before the slot (``⟨e^a, f·V⟩``: THE written order of an evaluation,
+        form first; K-SAG F26-KO r4 M-2, r5 item 1). A sign moves nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, Pairing):
+            return ()
+        _, scalars, _ = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
+        if not scalars:
+            return ()
+        slot = expr.X.arg if isinstance(expr.X, Neg) else expr.X
+        return pull_requirements(slot, scalars, registry=self._registry, passes=(expr.alpha,), module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
-        sign, scalars, core = _scalar_core_split(expr.X, self._registry)
+        sign, scalars, core = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
         out: Expr = Pairing(expr.alpha, core)
         if scalars:
             out = Product(*scalars, out)
@@ -421,7 +609,14 @@ class FramePairingSplitDefinition(Definition):
     name = "frame pairing split: ⟨e^a, Σtᵢ⟩ = Σ⟨e^a, tᵢ⟩ (eligible summand)"
     anchor = Pairing
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         if not isinstance(expr.alpha, CoframeField):
@@ -450,6 +645,7 @@ def _engine(registry: Optional[PropertyRegistry], conn=None, fr=None):
     return engine
 
 
+@prover()
 def prove_torsion_components(
     conn: Connection,
     fr: Frame,
@@ -458,7 +654,7 @@ def prove_torsion_components(
     c: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨e^a, T(e_b, e_c)⟩ = Γ^a_{bc} − Γ^a_{cb} − γ^a_{bc}`` — the
     torsion components on the frame."""
     e_up = fr.dual().field(upper)
@@ -468,11 +664,10 @@ def prove_torsion_components(
         Neg(connection_coefficient(conn, fr, upper, c, b)),
         Neg(anholonomy_coefficient(fr, upper, b, c)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_connection_form_on_frame(
     conn: Connection,
     fr: Frame,
@@ -481,16 +676,15 @@ def prove_connection_form_on_frame(
     at: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ω^a_b(e_c) = Γ^a_{cb}`` — the connection form evaluated on
     the frame yields the coefficients."""
     lhs = Pairing(connection_form(conn, fr, upper, lower), fr.field(at))
     rhs = connection_coefficient(conn, fr, upper, at, lower)
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))
 
 
+@prover()
 def prove_cartan_first_structure(
     conn: Connection,
     fr: Frame,
@@ -498,9 +692,9 @@ def prove_cartan_first_structure(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The first Cartan structure equation with the GENUINE indexed
     wedge sum, evaluated on frame arguments:
 
@@ -517,7 +711,7 @@ def prove_cartan_first_structure(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, *(upper, b, c))
+    bound = bound_index_label(bound, upper, b, c)
     e_up = fr.dual().field(upper)
     eb, ec = fr.field(b), fr.field(c)
     dummy = FrameIndex(bound)
@@ -534,9 +728,7 @@ def prove_cartan_first_structure(
         MultiEval(d(e_up), eb, ec, alternating=True, slot_kind="vector"),
         MultiEval(wedge_sum, eb, ec, alternating=True, slot_kind="vector"),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))
 
 
 def _decomposed_engine(conn: Connection, fr: Frame, registry):
@@ -557,7 +749,7 @@ def curvature_component_formula(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """The classical component formula
 
@@ -565,14 +757,15 @@ def curvature_component_formula(
                 + Σ_s Γ^a_cs Γ^s_db − Σ_s Γ^a_ds Γ^s_cb
                 − Σ_s Γ^a_sb γ^s_cd``
 
-    (anholonomic frame; the γ term is the frame correction)."""
+    (anholonomic frame; the γ term is the frame correction). The bound
+    label never captures a free index (THE binding service
+    :func:`jacopy.core.binding.binder_label`): ``None`` or a colliding
+    preferred label gives a fresh one (α-equivalent)."""
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
-    G = lambda u, m, n: ConnectionCoefficient(
-        conn.name, fr.name, frame_index_str(u), frame_index_str(m), frame_index_str(n)
-    )
-    s = bound
+    G = lambda u, m, n: connection_coefficient(conn, fr, u, m, n)  # identity: frame + connection bundles
+    s = bound_index_label(bound, a, b, c, d, on_capture="fresh")
     dummy = FrameIndex(s)
     return Sum(
         Act(fr.field(c), G(a, d, b)),
@@ -592,6 +785,7 @@ def curvature_component_formula(
     )
 
 
+@prover()
 def prove_curvature_components(
     conn: Connection,
     fr: Frame,
@@ -601,7 +795,7 @@ def prove_curvature_components(
     d: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨e^a, R(e_c, e_d) e_b⟩ =`` the classical component formula —
     requires the frame-decomposition axioms (the ΓΓ terms come from
     decomposing the inner covariant derivative)."""
@@ -609,14 +803,10 @@ def prove_curvature_components(
         fr.dual().field(a),
         curvature(conn, fr.field(c), fr.field(d), fr.field(b)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        curvature_component_formula(conn, fr, a, b, c, d),
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(lhs, curvature_component_formula(conn, fr, a, b, c, d), method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
+@prover()
 def prove_cartan_second_structure(
     conn: Connection,
     fr: Frame,
@@ -625,9 +815,9 @@ def prove_cartan_second_structure(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The second Cartan structure equation, frame-evaluated with the
     genuine indexed wedge sum:
 
@@ -642,7 +832,7 @@ def prove_cartan_second_structure(
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.tangent.exterior import d as exterior_d
 
-    check_bound_index(bound, *(a, b, c, d))
+    bound = bound_index_label(bound, a, b, c, d)
     lhs = Pairing(
         fr.dual().field(a),
         curvature(conn, fr.field(c), fr.field(d), fr.field(b)),
@@ -671,12 +861,7 @@ def prove_cartan_second_structure(
             slot_kind="vector",
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
 def ricci_component(
@@ -685,14 +870,19 @@ def ricci_component(
     b: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``Ric_{bd} := Σ_s ⟨e^s, R(e_s, e_b) e_d⟩`` — the trace of the
-    curvature over its first slot (the canonical definition)."""
+    curvature over its first slot (the canonical definition). ``bound``
+    omitted: a fresh label free in ``b``, ``d``
+    (:func:`jacopy.core.binding.binder_label`); an explicit colliding one
+    is refused."""
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, b, d)
+    if bound is not None:
+        check_bound_index(bound, b, d)
+    bound = bound_index_label(bound, b, d)
     dummy = FrameIndex(bound)
     return IndexedSum(
         dummy,
@@ -706,6 +896,7 @@ def ricci_component(
     )
 
 
+@prover()
 def prove_ricci_components(
     conn: Connection,
     fr: Frame,
@@ -713,7 +904,7 @@ def prove_ricci_components(
     d: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Ric_{bd} = Σ_s [ e_s(Γ^s_bd) − e_b(Γ^s_sd) + Σ_t Γ^s_st Γ^t_bd
     − Σ_t Γ^s_bt Γ^t_sd − Σ_t Γ^s_td γ^t_sb ]`` — the trace of the
     component formula (nested sums; shadowing and capture handled by
@@ -721,18 +912,13 @@ def prove_ricci_components(
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
-    s = "s"
+    # both bound labels fresh for the caller's free b, d (never a fixed
+    # "s" / "t" that would capture them; K-SAG F25G3 K4X-F M-2)
+    s = bound_index_label(None, b, d)
     dummy = FrameIndex(s)
-    body = curvature_component_formula(
-        conn, fr, s, d, s, b, bound="t"
-    )
+    body = curvature_component_formula(conn, fr, s, d, s, b)
     rhs = IndexedSum(dummy, fr, body)
-    return ExpandAndSimplify().prove(
-        ricci_component(conn, fr, b, d),
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(ricci_component(conn, fr, b, d), rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
 def ricci_scalar(
@@ -765,7 +951,7 @@ def ricci_scalar(
             FrameIndex(t),
             fr,
             Product(
-                inverse_metric_component(g, s, t),
+                inverse_metric_component(g, fr, s, t),
                 ricci_component(conn, fr, s, t, bound=u),
             ),
         ),
@@ -801,13 +987,14 @@ def einstein_component(
     )
 
 
+@prover()
 def prove_ricci_scalar_components(
     conn: Connection,
     fr: Frame,
     g,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The Ricci scalar unfolds to the ``Γ``-component form:
     ``R = Σ_s Σ_t g^{st} · Σ_u [component-formula trace]`` — the
     triple-sum computation, mechanical end to end."""
@@ -824,7 +1011,7 @@ def prove_ricci_scalar_components(
             FrameIndex("t"),
             fr,
             Product(
-                inverse_metric_component(g, "s", "t"),
+                inverse_metric_component(g, fr, "s", "t"),
                 IndexedSum(
                     FrameIndex("u"),
                     fr,
@@ -835,14 +1022,10 @@ def prove_ricci_scalar_components(
             ),
         ),
     )
-    return ExpandAndSimplify().prove(
-        ricci_scalar(conn, fr, g),
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(ricci_scalar(conn, fr, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
+@prover()
 def prove_cartan_first_evaluated(
     conn: Connection,
     fr: Frame,
@@ -851,7 +1034,7 @@ def prove_cartan_first_evaluated(
     c: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The first Cartan structure equation, frame-evaluated:
 
     ``⟨e^a, T(e_b,e_c)⟩ = de^a(e_b,e_c) + ω^a_c(e_b) − ω^a_b(e_c)``
@@ -869,6 +1052,4 @@ def prove_cartan_first_evaluated(
         Pairing(connection_form(conn, fr, upper, c), eb),
         Neg(Pairing(connection_form(conn, fr, upper, b), ec)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))

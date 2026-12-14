@@ -5,6 +5,8 @@ import warnings
 
 import pytest
 
+from jacopy.proof.result import Assumption
+
 from jacopy.core.expr import Integer, Neg, Sum
 from jacopy.oracle import hook
 
@@ -103,8 +105,8 @@ def test_prove_and_show_equal_call_the_hook(monkeypatch):
     show_equal(lhs, good, registry=reg, engine=eng)  # off: nothing recorded
     assert not hook.REPORTS
     show_equal(lhs, good, registry=reg, engine=eng, oracle="warn")
-    # the inner ExpandAndSimplify closure and the show_equal wrapper are ONE check
-    assert len(hook.REPORTS) == 1 and hook.REPORTS[-1].source == "ExpandAndSimplify"
+    # ONE check, by THE kernel (the strategy only proposed the chain; K-SAG F25 round 2)
+    assert len(hook.REPORTS) == 1 and hook.REPORTS[-1].source == "show_equal:ExpandAndSimplify"
     assert hook.REPORTS[-1].verdict == "AGREE"
     from jacopy.proof.strategies import ExpandAndSimplify, PortfolioStrategy
 
@@ -114,7 +116,7 @@ def test_prove_and_show_equal_call_the_hook(monkeypatch):
                strategy=PortfolioStrategy([ExpandAndSimplify()]))
     assert len(hook.REPORTS) == 1
     hook.set_context(nodeid="t-prove2")
-    res = prove(eng, lhs, good, registry=reg, oracle="warn")
+    res = prove(lhs, good, engine=eng, registry=reg, oracle="warn")
     if res.closed:
         assert hook.REPORTS[-1].source == "prove"
     # reflexive closure: trivial AGREE without realization
@@ -149,7 +151,7 @@ def test_dedup_key_includes_owners_requires_and_registry_identity():
     assert hook.on_closed(jac, Integer(0), registry=reg, owners=[P], mode="warn").verdict == "AGREE"
     with pytest.raises(hook.OracleDisagreement):  # different owners: a fresh check
         hook.on_closed(jac, Integer(0), registry=reg, owners=[P0], mode="strict")
-    used = (SimpleNamespace(kind="declared", owner=P, name="Poisson"),)
+    used = (Assumption("declared", "Poisson", owner=P),)
     hook.set_context(nodeid="dedup-requires")
     assert hook.on_closed(jac, Integer(0), registry=reg, owners=[P], requires=used, mode="warn").verdict == "AGREE"
     with pytest.raises(hook.OracleDisagreement):  # different record: ASSUMPTION_LEAK
@@ -185,7 +187,8 @@ def test_no_dedup_without_context():
     assert a is not b and not hook._seen
 
 
-@pytest.mark.oracle_exempt(reason="oracle self-test: a bogus strategy 'closes' Jacobi = 0 for a generic π on purpose (expected DISAGREE)")
+# no oracle_exempt marker (K-SAG F26 core round, mk-A7): the kernel refuses the bogus chain before any oracle runs
+# (asserted below), so the test refutes nothing and an exemption here would be a dead one
 def test_show_equal_uses_the_strategy_engine():
     pytest.importorskip("sympy")
     from jacopy.packages.poisson.core import poisson_structure
@@ -195,14 +198,21 @@ def test_show_equal_uses_the_strategy_engine():
     P0 = poisson_structure("π")
     jac, reg = _jacobi(P0.pi)
 
-    class Bogus:  # wrongly "closes" anything, without its own hook
+    from jacopy.proof.strategies import Strategy
+
+    class Bogus(Strategy):  # wrongly "closes" anything, without its own hook (a non-Strategy is refused outright)
         def prove(self, lhs, rhs, registry=None, engine=None):
             return ProofChain()
 
     hook.set_context(nodeid="bogus")
     hook.REPORTS.clear()
-    show_equal(jac, Integer(0), registry=reg, strategy=Bogus(), oracle="warn")
-    assert hook.REPORTS[-1].verdict == "DISAGREE"  # default engine: owners known, π generic
+    # THE kernel replays the proposed chain before any oracle (K-SAG F25 round 2): an empty chain for a
+    # non-trivial goal is no proof, so the bogus "closure" never reaches the falsifier
+    from jacopy.errors import ProofFailure
+
+    with pytest.raises(ProofFailure, match="RESIDUAL"):
+        show_equal(jac, Integer(0), registry=reg, strategy=Bogus(), oracle="warn")
+    assert not hook.REPORTS
     hook.set_context(nodeid="")
 
 

@@ -76,7 +76,7 @@ class TestBracketTheorems:
         (et,) = forms(f"η{p}", degree=p)
         assert prove_nambu_right_leibniz(
             N, om, et, f, Y[:p], registry=reg
-        ).steps
+        ).require().steps
 
     @pytest.mark.parametrize("p", [2, 3])
     def test_symmetric_part_exact(self, setup, p):
@@ -88,7 +88,7 @@ class TestBracketTheorems:
         (et,) = forms(f"η{p}", degree=p)
         assert prove_nambu_symmetric_part_exact(
             N, om, et, Y[:p], registry=reg
-        ).steps
+        ).require().steps
 
     @pytest.mark.parametrize("p", [2, 3])
     def test_not_antisymmetric(self, setup, p):
@@ -121,7 +121,7 @@ class TestBracketTheorems:
         P = poisson_structure()
         assert prove_dorfman_form_reduces_to_koszul_at_p1(
             P, al, be, Y[0], registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestFundamentalIdentity:
@@ -149,7 +149,7 @@ class TestFundamentalIdentity:
             fs[4:6],
             Y[:2],
             registry=reg,
-        )
+        ).require()
         assert chain.steps
 
     def test_honest_without_fi(self, setup):
@@ -171,7 +171,7 @@ class TestFundamentalIdentity:
                 Y[:2],
                 registry=reg,
                 declare_fi=False,
-            )
+            ).require()
 
     def test_wedge_eval_n_factor(self, setup):
         """The n-factor wedge evaluation (the closed deferral):

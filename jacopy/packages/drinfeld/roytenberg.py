@@ -41,11 +41,11 @@ from __future__ import annotations
 from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import Definition
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -57,6 +57,7 @@ from jacopy.packages.drinfeld.tilde_calculus import (
 )
 from jacopy.packages.drinfeld.twist import h_term, r_twist
 from jacopy.packages.poisson.nambu import nambu_koszul_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -96,6 +97,7 @@ def roytenberg_bracket(
     return Sum(*vec_terms), Sum(*form_terms)
 
 
+@prover()
 def prove_h_bilinearity(
     H: Expr,
     U: Expr,
@@ -105,12 +107,12 @@ def prove_h_bilinearity(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """TW (5.6)-(5.7) for the concrete ``H(U,V) = ι_V ι_U H``: the
     H-twist is C∞-linear in BOTH slots (interior tensoriality), so
     both symbol maps vanish — the twisted linearity conditions hold
-    with zero anomaly. Returns the two chains (second slot, first
-    slot), evaluated on the given vector slots."""
+    with zero anomaly. Returns the two results (second slot, first
+    slot; each its own goal), evaluated on the given vector slots."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
     from jacopy.central.calculus import (
@@ -141,9 +143,10 @@ def prove_h_bilinearity(
     ):
         node = evaluate_on_slots(Sum(lhs, Neg(rhs)), slots)
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=eng(),
                 max_steps=max_steps,
@@ -167,6 +170,7 @@ def h_closure_defect(H: Expr, U: Expr, V: Expr, W: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_h_closure_measures_dh(
     N,
     H: Expr,
@@ -177,7 +181,7 @@ def prove_h_closure_measures_dh(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """THE TW (5.13) theorem, declaration-free: the twisted-Jacobi
     H-condition measures exactly the closedness of ``H``,
 
@@ -202,15 +206,10 @@ def prove_h_closure_measures_dh(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_h_closure_for_exact_h(
     N,
     B: Expr,
@@ -221,7 +220,7 @@ def prove_h_closure_for_exact_h(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Corollary: for ``H = dB`` the TW (5.13) condition HOLDS
     mechanically (``d² = 0``) — the Ševera-twisted bracket keeps the
     Jacobi requirement. Declaration-free."""
@@ -229,15 +228,10 @@ def prove_h_closure_for_exact_h(
     from jacopy.packages.drinfeld.double import evaluate_on_slots
 
     node = evaluate_on_slots(h_closure_defect(d(B), U, V, W), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_h_twisted_jacobi_measures_dh(
     N,
     H: Expr,
@@ -252,7 +246,7 @@ def prove_h_twisted_jacobi_measures_dh(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-):
+) -> ProofResult:
     """THE central theorem — the classical "twisted Courant ⟺ dH = 0"
     mechanically: the form-component Leibniz-Jacobi defect of the
     H-TWISTED Dorfman bracket is exactly the ``dH`` evaluation,
@@ -265,7 +259,8 @@ def prove_h_twisted_jacobi_measures_dh(
     the ``H = 0`` case; the vector components never see ``H``).
     Corollary: ``H = dB`` restores Jacobi (``d² = 0``) — the Ševera
     twist of a Courant structure is again Courant. Evaluated on the
-    given slots; VF-Jacobi enters as cited instances."""
+    given slots; VF-Jacobi enters as cited instances (the result's
+    ``.lemmas``)."""
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
@@ -299,6 +294,7 @@ def prove_h_twisted_jacobi_measures_dh(
     )
 
 
+@prover()
 def prove_fi_collapses_twisted_compat(
     N,
     H: Expr,
@@ -309,7 +305,7 @@ def prove_fi_collapses_twisted_compat(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """The twisted Jacobi compatibility TW (5.14) differs from the
     proven untwisted DD (D.8) (arXiv:2312.06584) by the single term
     ``−H(U, R(η,μ))``.
@@ -320,19 +316,15 @@ def prove_fi_collapses_twisted_compat(
 
         H(U, R(η,μ)) = 0        (FI declared).
 
-    Evaluated on the given slots."""
-    from jacopy.proof.strategies import ExpandAndSimplify
+    Evaluated on the given slots. The FI pairing swap enters as records
+    derived from the declared FI where the residual shows it
+    (:func:`~jacopy.packages.drinfeld.tilde_calculus.tilde_zero_result`)."""
+    from jacopy.packages.drinfeld.tilde_calculus import tilde_zero_result
 
     node = _ev_forms(
         h_term(H, U, r_twist(N, eta, mu)), slots
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=True),
-        max_steps=max_steps,
-    )
+    return tilde_zero_result(N, node, registry=registry, declare_fi=True, max_steps=max_steps)
 
 
 def _ev_forms(expr: Expr, slots) -> Expr:
@@ -409,16 +401,22 @@ def r_twist_h(N, H: Expr, omega: Expr, eta: Expr) -> Expr:
     )
 
 
-class TwistedFIDeclaration(Definition):
+class TwistedFIDeclaration(DeclaredRule):
     """DECLARED H-twisted fundamental identity (the twisted-Poisson
     condition ``R′ = 0`` of TW (7.25) with H; it is NOT the bosonic
     TW (3.11) — see the dictionary comment above):
 
         [Πω, Πη]_Lie → Π[ω,η]_Kos + Π( ι_{Πη} ι_{Πω} H ).
 
-    Opt-in; reduces to :class:`NambuMorphismDeclaration` at H = 0."""
+    A declared rule of ONE Nambu structure, its owner: licence
+    ``("twisted-fundamental-identity", H)`` — the structure declares the
+    identity FOR THIS twist (``N.with_declarations(("twisted-fundamental-identity", H))``);
+    built for any other structure or twist it raises
+    :class:`~jacopy.errors.MissingDeclarationError` (J-001, T2b L1-7: it
+    used to fire, unowned, as a legacy hypothesis). Reduces to
+    :class:`NambuMorphismDeclaration` at H = 0."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    licence = "twisted-fundamental-identity"
     source = cite(
         "CatalOzerDoganYetismisoglu2025",
         "Eq. (7.25)",
@@ -427,29 +425,64 @@ class TwistedFIDeclaration(Definition):
 
     anchor = None  # set in __init__ (LieBracketVF)
 
-    def __init__(self, structure, H: Expr) -> None:
+    def __init__(self, structure, H: Expr, registry=None) -> None:
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.nambu import NambuSharpVF
 
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.errors import JacoPyValueError
+
+        # THE typing's registry (K-SAG F25G2 kural-b K-2: the constructor typed
+        # H registry-free, so a registry-only H passed it untyped)
+        self._registry = registry
+        k = kind_of(H, registry)
+        # ι_{Πη} ι_{Πω} H must be a p-form for Π: H is a (p+2)-form; a KNOWN
+        # other kind or degree is refused (T2b L1-7)
+        if k.known and (k.kind != "form" or (k.concrete_degree is not None and k.concrete_degree != structure.p + 2)):
+            raise JacoPyValueError(f"the twist H must be a {structure.p + 2}-form for a p = {structure.p} structure; got {H!r} ({k.kind})")
         self._N = structure
+        self.owner = structure
         self._H = H
         self._VF = LieBracketVF
         self._Sharp = NambuSharpVF
         self.anchor = LieBracketVF
         self.name = (
-            "declared H-twisted FI: [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)"
+            f"declared H-twisted FI ({structure.name}, H = {H._repr_inner()}): "
+            "[Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def licence_args(self):
+        return (self._H,)
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, self._VF):
             return False
         X, Y = expr.X, expr.Y
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
-            and X.pi == self._N.pi
-            and Y.pi == self._N.pi
+            and _same_value(X.pi, self._N.pi)
+            and _same_value(Y.pi, self._N.pi)
+            and self._twist_is_typed()
         )
+
+    def _twist_is_typed(self) -> bool:
+        """Positive typing (K-SAG F25G T2b K-2): H is SHOWN, in the proof's
+        registry, to be a (p+2)-form — a registry-only function, a
+        symbolic-degree form or an undeclared symbol passed the constructor's
+        registry-free check (only a KNOWN wrong H is refused there)."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        from jacopy.packages._registry import rule_registry  # noqa: WPS433
+
+        k = kind_of(self._H, rule_registry(self))
+        return k.kind == "form" and k.concrete_degree == self._N.p + 2
 
     def rewrite(self, expr: Expr) -> Expr:
         om, et = expr.X.omega, expr.Y.omega
@@ -467,6 +500,7 @@ class TwistedFIDeclaration(Definition):
         )
 
 
+@prover()
 def prove_twisted_fi_kills_r_twist_h(
     N,
     H: Expr,
@@ -476,7 +510,7 @@ def prove_twisted_fi_kills_r_twist_h(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Consistency of the declared twisted-Poisson FI (TW (7.25) with
     H; formerly labelled "bosonic (3.11)" — wrong sector, see the
     dictionary comment above): under the declared H-twisted FI the
@@ -484,26 +518,33 @@ def prove_twisted_fi_kills_r_twist_h(
     (At H = 0 this is the statement "FI kills the R-twist".)"""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    from jacopy.packages.drinfeld.tilde_calculus import (
-        FISharpPairingSwapDefinition,
-    )
+    from jacopy.packages.drinfeld.tilde_calculus import retry_with_pairing_swaps
 
-    eng = nambu_tilde_engine(N, registry, declare_fi=False)
-    eng.register(TwistedFIDeclaration(N, H))
-    # The pairing-swap consequence holds under the TWISTED FI too:
-    # the H-parts are antisymmetric and cancel in the symmetric
-    # combination, leaving Π(d g_Z) = 0 unchanged.
-    eng.register(FISharpPairingSwapDefinition(N))
     node = Act(r_twist_h(N, H, omega, eta), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
+
+    def make_engine():
+        eng = nambu_tilde_engine(N, registry, declare_fi=False)
+        eng.register(TwistedFIDeclaration(N, H, registry))
+        return eng
+
+    def twisted(eng):
+        return next(r for r in eng.definitions if isinstance(r, TwistedFIDeclaration))
+
+    # The pairing-swap consequence holds under the TWISTED FI too (the
+    # H-parts are antisymmetric and cancel in the symmetric combination,
+    # leaving Π(d g_Z) = 0): it enters as records DERIVED from the
+    # declared twisted FI at the sites the residual shows, never as a rule
+    # of its own.
+    return retry_with_pairing_swaps(
+        N,
+        lambda eng: _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng,
+                                  max_steps=max_steps),
+        make_engine=make_engine, registry=registry, declaration=twisted,
+        source=TwistedFIDeclaration.source,
     )
 
 
+@prover()
 def prove_r_twist_h_correction_bilinear(
     N,
     H: Expr,
@@ -514,13 +555,13 @@ def prove_r_twist_h_correction_bilinear(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """The H-correction ``Π H(Πω, Πη)`` of ``R′_H`` is C∞-BILINEAR
     (sharp + interior tensoriality) — hence the first-entry
     linearity anomaly of ``R′_H`` is exactly the H-INDEPENDENT
     TW (7.26) anomaly ``−Π(df ∧ g_Z)`` (``g_Z = ι_{Πω}η + ι_{Πη}ω``,
-    the code's normalisation = ½ of DD (6.17)). Returns the two chains (first
-    slot, second slot); probe ``h``."""
+    the code's normalisation = ½ of DD (6.17)). Returns the two results (first
+    slot, second slot; each its own goal); probe ``h``."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
 
@@ -542,9 +583,10 @@ def prove_r_twist_h_correction_bilinear(
     ):
         node = Act(Sum(lhs, Neg(rhs)), h)
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=nambu_tilde_engine(
                     N, registry, declare_fi=False
@@ -604,40 +646,73 @@ def r_twist_psi(psi_host, omega: Expr, eta: Expr) -> Expr:
     return psi_host.sharp_vf(Wedge(omega, eta))
 
 
-class PsiTwistedFIDeclaration(Definition):
+class PsiTwistedFIDeclaration(DeclaredRule):
     """DECLARED ψ-twisted fundamental identity (the bosonic TW (3.12)
     quasi-Poisson face):
 
         [π♯ω, π♯η]_Lie → π♯[ω,η]_π + ψ♯(ω ∧ η).
 
-    Opt-in; at ψ = 0 it is the plain FI."""
+    A declared rule of ONE Poisson structure ``P``, its owner: licence
+    ``("psi-twisted-fundamental-identity", ψ)`` with ``ψ`` the trivector of
+    the host (``P.with_declarations(("psi-twisted-fundamental-identity", psi_host.pi))``);
+    built for any other structure or ψ it raises
+    :class:`~jacopy.errors.MissingDeclarationError` (J-001, T2b L1-7: it
+    used to fire, unowned, as a legacy hypothesis). At ψ = 0 it is the
+    plain FI."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    licence = "psi-twisted-fundamental-identity"
 
     anchor = None  # set in __init__
 
-    def __init__(self, P, psi_host) -> None:
+    def __init__(self, P, psi_host, registry=None) -> None:
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.core import SharpVF
 
+        self._registry = registry  # THE typing's registry (positive site typing)
+
+        from jacopy.errors import JacoPyValueError
+
+        if getattr(psi_host, "p", None) != 2:
+            # ψ♯(ω∧η) is a vector field only for a p = 2 host (T2b L1-7)
+            raise JacoPyValueError("the ψ host must be a p = 2 Nambu structure (ψ♯ of a 2-form is a vector field)")
         self._P = P
+        self.owner = P
         self._psi = psi_host
         self._VF = LieBracketVF
         self._Sharp = SharpVF
         self.anchor = LieBracketVF
         self.name = (
-            "declared ψ-twisted FI: [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)"
+            f"declared ψ-twisted FI ({P.name}, ψ = {psi_host.name}): "
+            "[π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def licence_args(self):
+        return (self._psi.pi,)
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, self._VF):
             return False
         X, Y = expr.X, expr.Y
+        from jacopy.central.objects.kind import is_one_form
+        from jacopy.packages._registry import rule_registry
+
+        reg = rule_registry(self)
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
-            and X.pi == self._P.pi
-            and Y.pi == self._P.pi
+            and _same_value(X.pi, self._P.pi)
+            and _same_value(Y.pi, self._P.pi)
+            # the Koszul bracket of the rewrite is on 1-FORMS: any other
+            # argument raised out of the rewrite (T2b L1-6)
+            and is_one_form(X.alpha, reg)
+            and is_one_form(Y.alpha, reg)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -651,6 +726,7 @@ class PsiTwistedFIDeclaration(Definition):
         )
 
 
+@prover()
 def prove_r_twist_psi_properties(
     psi_host,
     omega: Expr,
@@ -660,10 +736,10 @@ def prove_r_twist_psi_properties(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 20000,
-):
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """R_ψ is ANTISYMMETRIC and C∞-BILINEAR — mechanical (Wedge
-    alternation + sharp tensoriality). Returns the three chains
-    (antisymmetry, first slot, second slot); probe ``h``."""
+    alternation + sharp tensoriality). Returns the three results
+    (antisymmetry, first slot, second slot; each its own goal); probe ``h``."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
     from jacopy.packages.drinfeld.tilde_calculus import (
@@ -684,13 +760,14 @@ def prove_r_twist_psi_properties(
             Neg(Product(f, r_twist_psi(psi_host, omega, eta))),
         ), h),
     ):
-        chains.append(ExpandAndSimplify().prove(
-            node, Integer(0), registry=registry,
+        chains.append(_kernel_prove(
+            node, Integer(0), method=ExpandAndSimplify(), registry=registry,
             engine=eng, max_steps=max_steps,
         ))
     return chains[0], chains[1], chains[2]
 
 
+@prover()
 def prove_psi_twisted_fi_consistency(
     P,
     psi_host,
@@ -700,7 +777,7 @@ def prove_psi_twisted_fi_consistency(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Consistency of the bosonic TW (3.12): under the declared
     ψ-twisted FI, ``r_twist(ω,η) − R_ψ(ω,η) → 0`` (the Poisson
     anchor defect IS the free R-twist). Probe ``h``."""
@@ -717,10 +794,9 @@ def prove_psi_twisted_fi_consistency(
     eng = showcase_engine(
         P, registry=registry, declare_poisson=False
     )
-    eng.register(PsiTwistedFIDeclaration(P, psi_host))
+    eng.register(PsiTwistedFIDeclaration(P, psi_host, registry))
     eng.register(ActExpansionDefinition(registry))
     eng.register(MultiEvalArgLinearityDefinition(registry))
-    eng.register(SharpSlotWedgeNormalizeDefinition(registry))
     from jacopy.packages.poisson.nambu import (
         NambuSharpLinearityDefinition,
     )
@@ -733,10 +809,7 @@ def prove_psi_twisted_fi_consistency(
         Neg(SharpVF(P.pi, koszul_bracket(P, omega, eta))),
         Neg(r_twist_psi(psi_host, omega, eta)),
     ), h)
-    return ExpandAndSimplify().prove(
-        node, Integer(0), registry=registry,
-        engine=eng, max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
 def sn_compat_node(P, psi_host) -> Expr:
@@ -747,57 +820,3 @@ def sn_compat_node(P, psi_host) -> Expr:
     from jacopy.central.tangent.schouten import sn_bracket
 
     return sn_bracket(P.pi, psi_host.pi)
-
-
-class SharpSlotWedgeNormalizeDefinition(Definition):
-    """Slot-reachable wedge canonicalization for a sharp's form
-    slot (delegates to the ``normalize_alternating`` pass — single
-    source of truth): ``ψ♯(η ∧ ω) → −ψ♯(ω ∧ η)`` etc., so
-    alternation cancellations happen INSIDE sharp slots too."""
-
-    name = "sharp-slot wedge normalization (alternating sort)"
-    anchor = None  # any sharp-like atom with a rewritable slot
-
-    def __init__(self, registry=None) -> None:
-        self._registry = registry
-
-    def _pieces(self, expr: Expr):
-        from jacopy.core.wedge import Wedge
-        from jacopy.packages.poisson.nambu import NambuSharpVF
-
-        if not isinstance(expr, NambuSharpVF):
-            return None
-        slot = expr.omega
-        if not isinstance(slot, Wedge):
-            return None
-        from jacopy.algorithms.normalize_alternating import (
-            _normalize_wedge,
-        )
-
-        norm = _normalize_wedge(slot, self._registry)
-        if norm == slot:
-            return None
-        return norm
-
-    def matches(self, expr: Expr) -> bool:
-        return self._pieces(expr) is not None
-
-    def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.core.expr import Product as _Pr
-
-        norm = self._pieces(expr)
-        if norm == Integer(0):
-            return Integer(0)
-        sign = False
-        core = norm
-        if isinstance(core, Neg):
-            sign = True
-            core = core.arg
-        scal = []
-        if isinstance(core, _Pr):
-            scal = list(core.children[:-1])
-            core = core.children[-1]
-        out = expr.with_slots(core)
-        if scal:
-            out = _Pr(*scal, out)
-        return Neg(out) if sign else out

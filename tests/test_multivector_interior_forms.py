@@ -1,8 +1,8 @@
 """The component face of the multivector interior (2026-09-10):
 ι_P on a decomposable form, its sign consistency with the
 decomposable-multivector rule, the sharp's pairing face at p ≥ 2,
-and the E6-paper (4.13) ↔ ⊛ frame-component identity (unidentified
-paper, not in the repository: label unverified; not arXiv:2409.11973)."""
+and the manuscript Eq. (4.13) ↔ ⊛ frame-component identity (unpublished
+manuscript (in preparation): label unverified; not arXiv:2409.11973)."""
 
 import pytest
 
@@ -99,13 +99,15 @@ def test_sharp_pairing_face_at_p2_gives_components():
 def test_boxtimes_components_are_the_413_formula():
     reg = PropertyRegistry()
     N3 = nambu_structure("Π₃", p=2)
-    chain, thm = prove_boxtimes_components_are_413(
+    res = prove_boxtimes_components_are_413(
         N3, frame(), ("a1", "a2", "a3", "a4", "a5"), "c", registry=reg
     )
-    assert len(chain.steps) == 3
+    # THE proof entry's recorded transcript (no hand step)
+    assert res.status == "CLOSED"
+    chain, thm = res.chain, res.theorem
     assert "5Π^{[a₁a₂a₃}Π^{a₄a₅]c}" in thm.statement
     # the canonical form is the 10 ½-weighted splits, not 120 terms
-    assert "1/2" in chain.steps[0].after._repr_inner()
+    assert any("1/2" in s.after._repr_inner() for s in chain.steps)
 
 
 def test_boxtimes_413_rejects_wrong_data():

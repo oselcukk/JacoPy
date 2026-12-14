@@ -84,15 +84,19 @@ registered, and they appear in the `requires` list of the result.
 | Declaration (`Name`) | Axiom | How it is declared | `.name` |
 |---|---|---|---|
 | `NambuMorphismDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}$ (the bracket-morphism face of FI, $R'=0$) | On the structure: `nambu_structure(p=1, declare=("fundamental-identity",))`, then `nambu_tilde_engine(NFI, reg)`; or `declare_fi=True` (default) in a `prove_*` call | `'declared FI (bracket morphism): [Πω, Πη] = Π[ω,η]_Kos'` |
-| `TwistedFIDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}+\Pi\big(\iota_{\Pi\eta}\iota_{\Pi\omega}H\big)$ | `eng = nambu_tilde_engine(N, reg)`; `eng.register(TwistedFIDeclaration(N, H))` | `'declared H-twisted FI: [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)'` |
-| `PsiTwistedFIDeclaration` | $[\pi^\sharp\omega,\pi^\sharp\eta]=\pi^\sharp[\omega,\eta]_\pi+\psi^\sharp(\omega\wedge\eta)$ (quasi-Poisson) | `PsiTwistedFIDeclaration(P, PSI)`; `prove_psi_twisted_fi_consistency` registers it itself | `'declared ψ-twisted FI: [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)'` |
+| `TwistedFIDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}+\Pi\big(\iota_{\Pi\eta}\iota_{\Pi\omega}H\big)$ | `N = N.with_declarations(("twisted-fundamental-identity", H))`; `eng = nambu_tilde_engine(N, reg)`; `eng.register(TwistedFIDeclaration(N, H))` (a structure not declaring the twisted FI for this `H` raises `MissingDeclarationError`) | `'declared H-twisted FI (Π, H = H): [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)'` |
+| `PsiTwistedFIDeclaration` | $[\pi^\sharp\omega,\pi^\sharp\eta]=\pi^\sharp[\omega,\eta]_\pi+\psi^\sharp(\omega\wedge\eta)$ (quasi-Poisson) | `P = P.with_declarations(("psi-twisted-fundamental-identity", PSI.pi))`; `PsiTwistedFIDeclaration(P, PSI)`; `prove_psi_twisted_fi_consistency` registers it itself (the declaration is required) | `'declared ψ-twisted FI (π, ψ = ψ): [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)'` |
+
+Both twisted declarations check their twist when built: `H` must be a $(p+2)$-form for a
+$p$-structure and `PSI` a $p = 2$ Nambu structure; a twist of another known kind or degree
+raises `JacoPyValueError`. They fire on 1-forms only.
 
 Using them:
 
 | Math | In code | Result |
 |---|---|---|
 | $R'(\omega,\eta)(h)=0$ under FI | `jacopy.show_equal(Act(r_twist(NFI, omega, eta), h), jacopy.Integer(0), registry=reg, engine=nambu_tilde_engine(NFI, reg))` | closes |
-| $R'_H(\omega,\eta)(h)=0$ under H-twisted FI | `eng = nambu_tilde_engine(N, reg); eng.register(TwistedFIDeclaration(N, H))`; `jacopy.show_equal(Act(r_twist_h(N, H, omega, eta), h), jacopy.Integer(0), registry=reg, engine=eng)` | closes |
+| $R'_H(\omega,\eta)(h)=0$ under H-twisted FI | `N = N.with_declarations(("twisted-fundamental-identity", H)); eng = nambu_tilde_engine(N, reg); eng.register(TwistedFIDeclaration(N, H))`; `jacopy.show_equal(Act(r_twist_h(N, H, omega, eta), h), jacopy.Integer(0), registry=reg, engine=eng)` | closes |
 
 `Act` (`jacopy.Act`) applies a vector field to the function $h$.
 
@@ -188,7 +192,7 @@ The $B$-twisted Dorfman bracket, written out, and the Ševera identity for it:
 ```python
 vec, form = twisted_dorfman(*psiB, U, omega, V, eta)
 print(jacopy.to_latex(vec))
-chain = drinfeld.prove_b_twist_severa(B, U, omega, V, eta, slots, registry=reg)
+chain = drinfeld.prove_b_twist_severa(B, U, omega, V, eta, slots, registry=reg).require()
 print(len(chain.steps) > 0, jacopy.to_ascii(chain.initial)[:60])
 ```
 
@@ -200,8 +204,14 @@ True L_U((ι_V(B) + eta))
 ## Theorem builders
 
 None of the Drinfel'd builders returns its own `Theorem` record. A builder returns a
-`ProofChain`, a pair `(ProofChain, List[Theorem])` whose list contains the theorems **cited**
-in the proof, or a tuple of chains, one per component. Most builders prove an identity by
+`ProofResult` (`.status`; `.require()` gives the chain of a `CLOSED` result and raises
+`ProofFailure` otherwise; `.chain` is the transcript whatever the status; `.lemmas` lists
+the theorems **cited** in the proof, for example the bracket identities of the repair loop),
+or a tuple of results, one per component claim, each with its own goal. A goal that does not
+close is a `RESIDUAL` result, not an exception; a missing declaration the builder checks
+first (for example the FI of `prove_nambu_double_jacobi_via_twist`) still raises. Builders
+marked UNVERIFIED in the last column combine engine-proved legs by hand or cite hand-built
+axiom-instance records: their result is `UNVERIFIED`, never a replayable proof. Most builders prove an identity by
 evaluating it on probe objects: a $p$-form component on `slots` ($p$ vector fields), a
 vector component on a probe function `h` (or a probe 1-form `gamma`). All of them take an
 optional `registry=` and most take `max_steps=`; in those that require the fundamental
@@ -210,85 +220,85 @@ proof relies on, or the source equation.
 
 | Builder | Identity it proves | Arguments | Returns | Uses / source |
 |---|---|---|---|---|
-| `drinfeld.prove_dorfman_symmetric_part` | $[e_1,e_2]+[e_2,e_1]=(0,\,d\langle e_1,e_2\rangle_+)$ (form component) | `U, V`: vector; `omega, eta`: p-form; `f`: function; `slots`: p vectors | `(ProofChain, List[Theorem])` | none |
-| `drinfeld.prove_dorfman_right_leibniz_form` | $[e_1,fe_2]=f[e_1,e_2]+(Uf)e_2$, $\rho(U+\omega)=U$ (form) | `U, omega, V, eta, f, slots` | `(ProofChain, List[Theorem])` | none |
-| `drinfeld.prove_dorfman_jacobi_form` | $[e_1,[e_2,e_3]]=[[e_1,e_2],e_3]+[e_2,[e_1,e_3]]$ (form) | `U, omega, V, eta, W, mu` (three sections), `f`, `slots` | `(ProofChain, List[Theorem])` | none; the vector part cites the Jacobi identity for vector fields |
-| `drinfeld.prove_poisson_double_symmetric_part_form` | $[e_1,e_2]+[e_2,e_1]=\mathcal D\langle e_1,e_2\rangle_+$, $\mathcal D=d+\tilde d$ (form) | `P`: Poisson; `U, omega, V, eta`; `slots` | `ProofChain` | for every bivector |
-| `drinfeld.prove_poisson_double_symmetric_part_vec` | vector part: $\tilde d\langle e_1,e_2\rangle_+=-\pi^\sharp d\langle e_1,e_2\rangle_+$ | `P, U, omega, V, eta`; `gamma`: probe 1-form | `ProofChain` |  |
-| `drinfeld.prove_poisson_double_right_leibniz_form` | $[e_1,fe_2]=f[e_1,e_2]+(\rho(e_1)f)e_2$, $\rho=U+\pi^\sharp\omega$ (form) | `P, U, omega, V, eta, f, slots` | `ProofChain` |  |
-| `drinfeld.prove_poisson_double_right_leibniz_vec` | the same, vector component | `P, U, omega, V, eta, f, gamma` | `ProofChain` |  |
-| `drinfeld.prove_nambu_double_symmetric_part_form` | $[e_1,e_2]+[e_2,e_1]=\mathcal D\langle e_1,e_2\rangle_+$ (form; for $p\ge2$, $+d\,g_Z(\omega,\eta)$) | `N`: Nambu; `U, omega, V, eta`; `slots` | `ProofChain` | none |
-| `drinfeld.prove_nambu_double_symmetric_part_vec` | vector part $-\Pi d(\iota_U\eta+\iota_V\omega)$ | `N, U, omega, V, eta, h` | `ProofChain` | none |
-| `drinfeld.prove_nambu_double_right_leibniz_form` | right-Leibniz, $\rho=U+\Pi\omega$ (form) | `N, U, omega, V, eta, f, slots` | `ProofChain` | none |
-| `drinfeld.prove_nambu_double_right_leibniz_vec` | right-Leibniz (vector component) | `N, U, omega, V, eta, f, h` | `ProofChain` | none |
-| `drinfeld.prove_compat_condition_one` | $\mathcal D^Z_{\mathcal L_U}(\eta,\mu)=\mathcal L_{\tilde{\mathcal K}_\eta U}\mu+\mathcal K_{\tilde{\mathcal K}_\mu U}\eta$ | `P`; `eta, mu`: 1-form; `U`: vector; `Y`: probe vector | `ProofChain` | DD (4.36), derivator condition |
-| `drinfeld.prove_compat_condition_two` | $\mathcal L_{\tilde d\tilde\iota_\eta U}\mu+[d\iota_U\eta,\mu]_\pi=0$ | `P, eta, mu, U, Y` | `ProofChain` | none |
-| `drinfeld.prove_compat_condition_three_p1` | $d\iota_{\tilde{\mathcal L}_\omega W}\eta-d\iota_{\tilde d\tilde\iota_\eta W}\omega+d\iota_W[\omega,\eta]_\pi=0$ ($p=1$) | `P, omega, eta, W, Y` | `ProofChain` |  |
-| `drinfeld.prove_calculus_condition_one` | $\mathcal L_U\mathcal L_V\mu=\mathcal L_V\mathcal L_U\mu+\mathcal L_{[U,V]}\mu$ | `U, V`; `mu`: p-form; `f`; `slots` | `(ProofChain, List[Theorem])` |  |
-| `drinfeld.prove_calculus_condition_two` | $\mathcal L_Ud\iota_W\eta=d\iota_{[U,W]}\eta+d\iota_W\mathcal L_U\eta$ | `U, W, eta, f, slots` | `(ProofChain, List[Theorem])` |  |
-| `drinfeld.prove_calculus_condition_three` | $\mathcal L_Wd\iota_V\omega=d\iota_Wd\iota_V\omega$ | `W, V, omega, f, slots` | `(ProofChain, List[Theorem])` |  |
-| `drinfeld.prove_kappa_kappa` | $\mathcal K_U\mathcal K_V\omega=-\mathcal K_U\mathcal L_V\omega$ | `U, V, omega, f, slots` | `(ProofChain, List[Theorem])` | DD (4.4) |
-| `drinfeld.prove_kappa_bracket` | $\mathcal K_{[U,V]}\omega=\mathcal K_V\mathcal K_U\omega+\mathcal L_U\mathcal K_V\omega$ | `U, V, omega, f, slots` | `(ProofChain, List[Theorem])` | DD (4.4) |
-| `drinfeld.prove_abstract_double_symmetric_part` | $[e_1,e_2]+[e_2,e_1]=(0,\,d_E\langle e_1,e_2\rangle_+)$ | `alg`: algebroid; `u, v, w`: section; `alpha, beta`: $E^*$-form; `f` | `(ProofChain, ProofChain)` (vector, form) | the vector leg requires the `"antisymmetric"` declaration |
-| `drinfeld.prove_abstract_double_right_leibniz` | form defect $=\langle\alpha,L(df,v,w)\rangle$ (locality term) | `alg, u, alpha, v, beta, f, w` | `(ProofChain, ProofChain)` | requires the `"local"` declaration; otherwise `ProofFailure` |
-| `drinfeld.prove_abstract_double_jacobi_form` | Leibniz–Jacobi of the double (form) | `alg, u, alpha, v, beta, w, gamma`; `probe`: section; `f` | `(ProofChain, List[Theorem])` | `"lie"`, `"anchor-morphism"` declarations |
-| `drinfeld.prove_jacobi_compat_d8` | $\mathcal L_U[\eta,\mu]-[\mathcal L_U\eta,\mu]-[\eta,\mathcal L_U\mu]=\mathcal L_{\tilde{\mathcal K}_\eta U}\mu+\mathcal K_{\tilde{\mathcal K}_\mu U}\eta$ | `N, U, eta, mu` | `ProofChain` | DD (D.8) |
-| `drinfeld.prove_jacobi_compat_d9` | $\mathcal L_{\tilde d\tilde\iota_\eta U}\mu+[d\iota_U\eta,\mu]_{\mathrm{Kos}}+\mathcal K_{\Pi\mu}(d\iota_U\eta)=0$ | `N, U, eta, mu, slots` | `ProofChain` | DD (D.9) |
-| `drinfeld.prove_jacobi_compat_d10` | $d\iota_{\tilde{\mathcal L}_\omega W}\eta-d\iota_{\tilde d\tilde\iota_\eta W}\omega+d\iota_W[\omega,\eta]+d\,g_Z(\mathcal K_W\omega,\eta)-d\,g_Z(d\iota_W\eta,\omega)=0$ | `N, omega, eta, W` | `ProofChain` | DD (D.10) |
-| `drinfeld.prove_jacobi_compat_d11` | $\tilde{\mathcal L}_\omega[V,W]-[\tilde{\mathcal L}_\omega V,W]-[V,\tilde{\mathcal L}_\omega W]-\tilde{\mathcal L}_{\mathcal K_V\omega}W-\tilde{\mathcal K}_{\mathcal K_W\omega}V=0$ | `N, omega, V, W, f, h` | `(ProofChain, List[Theorem])` | DD (D.11) |
-| `drinfeld.prove_jacobi_compat_d12` | $\tilde{\mathcal L}_{d\iota_V\omega}W+[\tilde d\tilde\iota_\omega V,W]=0$ | `N, omega, V, W, h` | `ProofChain` | DD (D.12) |
-| `drinfeld.prove_jacobi_compat_d13` | $\tilde d\tilde\iota_{\mathcal L_U\mu}V-\tilde d\tilde\iota_{d\iota_V\mu}U+\tilde d\tilde\iota_\mu[U,V]=0$ | `N, mu, U, V, h` | `ProofChain` | DD (D.13) |
-| `drinfeld.prove_tilde_calculus_condition_one` | $\tilde{\mathcal L}_\omega\tilde{\mathcal L}_\eta W-\tilde{\mathcal L}_\eta\tilde{\mathcal L}_\omega W=\tilde{\mathcal L}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `(ProofChain, List[Theorem])` | FI required (`declare_fi=True`) |
-| `drinfeld.prove_tilde_calculus_condition_two` | $\tilde{\mathcal L}_\omega\tilde{\mathcal K}_\eta W-\tilde{\mathcal K}_\eta\tilde{\mathcal L}_\omega W=\tilde{\mathcal K}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `(ProofChain, List[Theorem])` | FI |
-| `drinfeld.prove_tilde_calculus_condition_three` | $\tilde{\mathcal L}_\omega\tilde{\mathcal K}_\eta W+\tilde{\mathcal K}_\eta\tilde{\mathcal K}_\omega W=\tilde{\mathcal K}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `(ProofChain, List[Theorem])` | FI |
-| `drinfeld.prove_z_metric_invariance` | $g_Z([\omega,\eta],\mu)+g_Z(\eta,[\omega,\mu])=\mathcal L_{\Pi\omega}g_Z(\eta,\mu)$ | `N, omega, eta, mu, slots` | `ProofChain` | FI; DD (D.14) |
-| `drinfeld.prove_a_mixing_condition` | $\mathcal L_U\iota_V\mu=\iota_{[U,V]}\mu+\iota_V\mathcal L_U\mu$ | `N, U, V, mu, slots` | `ProofChain` | DD (D.16) |
-| `drinfeld.prove_a_invariance_of_gz` | $\mathcal L_Ug_Z(\eta,\mu)=g_Z(\mathcal L_U\eta,\mu)+g_Z(\eta,\mathcal L_U\mu)+\iota_{\tilde{\mathcal K}_\eta U}\mu+\iota_{\tilde{\mathcal K}_\mu U}\eta$ | `N, U, eta, mu, slots` | `ProofChain` | DD (D.17) |
-| `drinfeld.prove_dual_mixing_condition` | $\mathcal L_{\Pi\omega}\iota_W\eta=\iota_W\mathcal L_{\Pi\omega}\eta+\iota_{\tilde{\mathcal L}_\omega W}\eta-\iota_{\Pi(\iota_Wd\omega)}\eta$ | `N, omega, eta, W, slots` | `ProofChain` |  |
-| `drinfeld.prove_double_metric_invariance` | $\mathcal L_{U_1+\Pi\omega_1}g_E(e_2,e_3)=g_E([e_1,e_2],e_3)+g_E(e_2,[e_1,e_3])$ | `N`; `U1, om1, U2, om2, U3, om3`; `slots` | `ProofChain` | FI; DD (D.19) |
-| `drinfeld.prove_morphism_compat_condition` | $\tilde{\mathcal K}_\eta U+\Pi(\mathcal L_U\eta)=[U,\Pi\eta]$ | `N, U, eta, h` | `ProofChain` | TW (4.20) |
-| `drinfeld.prove_morphism_compat_condition_dual` | $\tilde{\mathcal L}_\omega V+\Pi(\mathcal K_V\omega)=[\Pi\omega,V]$ | `N, omega, V, h` | `ProofChain` |  |
-| `drinfeld.prove_phi_z_is_morphism` | $\Pi[\omega,\eta]_{\mathrm{Kos}}=[\Pi\omega,\Pi\eta]$ | `N, omega, eta, h` | `ProofChain` | FI; `declare_fi=False` → `ProofFailure` |
-| `drinfeld.prove_total_anchor_is_bracket_morphism` | $\rho([e_1,e_2])=[\rho e_1,\rho e_2]$, $\rho=U+\Pi\omega$ | `N, U1, om1, U2, om2, h` | `ProofChain` | FI; TW (4.19) |
-| `drinfeld.prove_pi_twist_form_is_nambu` | form$([e_1,e_2]_{\Psi_\Pi})$ = form(Nambu double) | `N, U, omega, V, eta, slots` | `ProofChain` | none |
-| `drinfeld.prove_pi_twist_vec_is_nambu_plus_r` | vec$([e_1,e_2]_{\Psi_\Pi})$ = vec(Nambu) $+R'(\omega,\eta)$ | `N, U, omega, V, eta, h` | `ProofChain` | none |
-| `drinfeld.prove_pi_twist_h_form` | form$([e_1,e_2]_{\Psi_\Pi,H})$ = form(Nambu) $+H(U+\Pi\omega,V+\Pi\eta)$ | `N, H, U, omega, V, eta, slots` | `ProofChain` |  |
-| `drinfeld.prove_pi_twist_h_vec` | vec$([e_1,e_2]_{\Psi_\Pi,H})$ = vec(Nambu) $+R'-\Pi H(U+\Pi\omega,V+\Pi\eta)$ | `N, H, U, omega, V, eta, h` | `ProofChain` |  |
-| `drinfeld.prove_twisted_lie_tilde` | $[\Pi\omega,V]-\Pi(\mathcal K_V\omega)=\tilde{\mathcal L}_\omega V$ | `N, omega, V, h` | `ProofChain` | TW (7.25) |
-| `drinfeld.prove_twisted_kappa_tilde` | $[U,\Pi\eta]-\Pi(\mathcal L_U\eta)=-\tilde{\mathcal L}_\eta U+\tilde d(\iota_U\eta)$ | `N, eta, U, h` | `ProofChain` |  |
-| `drinfeld.prove_twisted_z_bracket_is_koszul` | $\mathcal L_{\Pi\omega}\eta+\mathcal K_{\Pi\eta}\omega=[\omega,\eta]_{\mathrm{Kos}}$ | `N, omega, eta, slots` | `ProofChain` |  |
-| `drinfeld.prove_b_twist_vec_unchanged` | vec$([e_1,e_2]_{\Psi_B})=[U,V]$ | `B, U, omega, V, eta, h` | `ProofChain` |  |
-| `drinfeld.prove_b_twist_severa` | form$([e_1,e_2]_{\Psi_B})-$form$([e_1,e_2])=\iota_V\iota_U\,dB$ | `B, U, omega, V, eta, slots` | `ProofChain` | none (Ševera) |
-| `drinfeld.prove_b_twist_severa_h` | form$([e_1,e_2]_{\Psi_B,H})$ = form$([e_1,e_2]_{H+dB})$ | `H, B, U, omega, V, eta, slots` | `ProofChain` |  |
-| `drinfeld.prove_b_twists_compose_additively` | $[e_1,e_2]_{\Psi_{B_1}\circ\Psi_{B_2}}=[e_1,e_2]_{\Psi_{B_1+B_2}}$ | `B1, B2, U, omega, V, eta, slots` | `ProofChain` | JacoPy's composition law |
-| `drinfeld.prove_r_twist_second_entry_linear` | $R'(\omega,f\eta)=fR'(\omega,\eta)$ | `N, omega, eta, f, h` | `ProofChain` |  |
-| `drinfeld.prove_r_twist_first_entry_obstruction` | $R'(f\omega,\eta)=fR'(\omega,\eta)-\Pi\big(df\wedge(\iota_{\Pi\omega}\eta+\iota_{\Pi\eta}\omega)\big)$ | `N, omega, eta, f, h` | `ProofChain` | TW (7.26) |
-| `drinfeld.prove_m_is_bracket_morphism` | $m([U,V]'_A)=[mU,mV]$ | `name`: str; `U, V, h` | `ProofChain` |  |
-| `drinfeld.prove_m_twist_right_leibniz_vec` | $[e_1,fe_2]_\Psi=f[e_1,e_2]_\Psi+(\rho'(e_1)f)e_2$, $\rho'=m$ (vector) | `name, U, omega, V, eta, f, h` | `ProofChain` |  |
-| `drinfeld.prove_m_twist_right_leibniz_form` | the same (form) | `name, U, omega, V, eta, f` | `ProofChain` |  |
-| `drinfeld.prove_m_twist_symmetric_part_form` | form$([e_1,e_2]_\Psi+[e_2,e_1]_\Psi)=\tilde m^{-1}d(\iota_{mU}\tilde m\eta+\iota_{mV}\tilde m\omega)$ | `name, U, omega, V, eta` | `ProofChain` |  |
-| `drinfeld.prove_nambu_double_jacobi_via_twist` | Leibniz–Jacobi of the Nambu double (form), via the twist argument | `N` (must have FI declared), `U, omega, V, eta, W, mu, f, slots` | `(ProofChain, List[Theorem])` | FI declared on `N` (`ValueError` otherwise); slow |
-| `drinfeld.prove_h_bilinearity` | $H(U,V)=\iota_V\iota_UH$ is $C^\infty$-linear in both slots | `H, U, V, f, slots` | `(ProofChain, ProofChain)` | TW (5.6)–(5.7) |
-| `drinfeld.prove_h_closure_measures_dh` | TW (5.13) defect $=\iota_W\iota_V\iota_U\,dH$ | `N, H, U, V, W, slots` | `ProofChain` | none |
-| `drinfeld.prove_h_closure_for_exact_h` | if $H=dB$, TW (5.13) holds | `N, B, U, V, W, slots` | `ProofChain` | slow for $p=2$ |
-| `drinfeld.prove_h_twisted_jacobi_measures_dh` | form$(\mathrm{Jac}_H(e_1,e_2,e_3))=\iota_W\iota_V\iota_U\,dH$ | `N, H, U, omega, V, eta, W, mu, f, slots` | `(ProofChain, List[Theorem])` | "twisted Courant ⇔ $dH=0$" |
-| `drinfeld.prove_fi_collapses_twisted_compat` | $H(U,R(\eta,\mu))=0$ under FI | `N, H, U, eta, mu, slots` | `ProofChain` | FI |
-| `drinfeld.prove_twisted_fi_kills_r_twist_h` | $R'_H(\omega,\eta)=0$ under H-twisted FI | `N, H, omega, eta, h` | `ProofChain` | `TwistedFIDeclaration` |
-| `drinfeld.prove_r_twist_h_correction_bilinear` | $\Pi H(\Pi\omega,\Pi\eta)$ is $C^\infty$-bilinear | `N, H, omega, eta, f, h` | `(ProofChain, ProofChain)` |  |
-| `drinfeld.prove_r_twist_psi_properties` | $R_\psi$ is antisymmetric and $C^\infty$-bilinear | `psi_host, omega, eta, f, h` | `(ProofChain, ProofChain, ProofChain)` |  |
-| `drinfeld.prove_psi_twisted_fi_consistency` | $R'(\omega,\eta)-R_\psi(\omega,\eta)=0$ under ψ-twisted FI | `P, psi_host, omega, eta, h` | `ProofChain` | `PsiTwistedFIDeclaration` |
-| `drinfeld.prove_bn_symmetric_part` | symmetric part of $B_n$ $=(0,0,dg_E)$ | `U, f, omega, V, g, eta`; `Y`: probe | `(ProofChain, ProofChain, ProofChain)` |  |
-| `drinfeld.prove_bn_right_leibniz` | $[e_1,se_2]=s[e_1,e_2]+(Us)e_2$ | `U, f, omega, V, g, eta`; `s`: function; `Y` | `(ProofChain, ProofChain, ProofChain)` |  |
-| `drinfeld.prove_bn_twist_symmetric_part` | $g\,df+f\,dg=d(fg)$ | `f, g, Y` | `ProofChain` | TW (5.21) |
-| `drinfeld.prove_bn_split1_z_symmetric_part` | symmetric part of the splitting-1 Z-bracket, $g_Z=fg$ | `f, omega, g, eta, Y` | `ProofChain` | TW (8.19) |
-| `drinfeld.prove_exceptional_symmetric_part` | symmetric part $=d$(1-form pairing), $d$(4-form pairing) | `N, U, om2, om5, V, et2, et5, slots2, slots5` | `(ProofChain, ProofChain)` | none |
-| `drinfeld.prove_exceptional_right_leibniz` | right-Leibniz, $\rho(e_1)=U$ (two form components) | `N, U, om2, om5, V, et2, et5, f, slots2, slots5` | `(ProofChain, ProofChain)` |  |
-| `drinfeld.prove_exceptional_h_second_entry_linear` | $H(e_1,fe_2)=fH(e_1,e_2)$ | `U, om2, V, et2, f, slots5` | `ProofChain` | TW (8.2) |
-| `drinfeld.prove_exceptional_h_first_entry_symbol` | $H(fe_1,e_2)-fH(e_1,e_2)=-\eta_2\wedge df\wedge\omega_2$ | `U, om2, V, et2, f, slots5` | `ProofChain` |  |
-| `drinfeld.prove_top_slot_jacobi` | $[x,[y,z]]_{\mathrm{top}}-[[x,y],z]_{\mathrm{top}}-[y,[x,z]]_{\mathrm{top}}=0$ ($TM\oplus\Lambda^p\oplus\Lambda^{2p+1}$) | `N, U, om2, om5, V, et2, et5, W, ze2, ze5, slots_top`; `cite_dorfman=` | `(ProofChain, Tuple[str, ...])` | closes for even $p$ and does not close for odd $p$; with `cite_dorfman=True` the Dorfman Jacobi identity is cited and listed in the returned assumption texts |
-| `drinfeld.prove_exceptional_jacobi_five` | the $p=2$ (E6, $\Lambda^2\oplus\Lambda^5$) case of `prove_top_slot_jacobi` | `*args, **kwargs` → same as `prove_top_slot_jacobi` | `(ProofChain, Tuple[str, ...])` | wrapper with the arguments of `prove_top_slot_jacobi` |
-| `drinfeld.prove_exceptional_twist_inverse` | $\Psi_\Pi^{-1}\circ\Psi_\Pi=\mathrm{id}$ (vector) | `N3, N6, U, om2, om5, h` | `ProofChain` |  |
-| `drinfeld.prove_exceptional_twist_linear` | $\Psi_\Pi(fe)=f\Psi_\Pi(e)$ (vector) | `N3, N6, U, om2, om5, f, h` | `ProofChain` |  |
+| `drinfeld.prove_dorfman_symmetric_part` | $[e_1,e_2]+[e_2,e_1]=(0,\,d\langle e_1,e_2\rangle_+)$ (form component) | `U, V`: vector; `omega, eta`: p-form; `f`: function; `slots`: p vectors | `ProofResult` (`.lemmas`) | none |
+| `drinfeld.prove_dorfman_right_leibniz_form` | $[e_1,fe_2]=f[e_1,e_2]+(Uf)e_2$, $\rho(U+\omega)=U$ (form) | `U, omega, V, eta, f, slots` | `ProofResult` (`.lemmas`) | none |
+| `drinfeld.prove_dorfman_jacobi_form` | $[e_1,[e_2,e_3]]=[[e_1,e_2],e_3]+[e_2,[e_1,e_3]]$ (form) | `U, omega, V, eta, W, mu` (three sections), `f`, `slots` | `ProofResult` (`.lemmas`) | none; the vector part cites the Jacobi identity for vector fields |
+| `drinfeld.prove_poisson_double_symmetric_part_form` | $[e_1,e_2]+[e_2,e_1]=\mathcal D\langle e_1,e_2\rangle_+$, $\mathcal D=d+\tilde d$ (form) | `P`: Poisson; `U, omega, V, eta`; `slots` | `ProofResult` | for every bivector |
+| `drinfeld.prove_poisson_double_symmetric_part_vec` | vector part: $\tilde d\langle e_1,e_2\rangle_+=-\pi^\sharp d\langle e_1,e_2\rangle_+$ | `P, U, omega, V, eta`; `gamma`: probe 1-form | `ProofResult` |  |
+| `drinfeld.prove_poisson_double_right_leibniz_form` | $[e_1,fe_2]=f[e_1,e_2]+(\rho(e_1)f)e_2$, $\rho=U+\pi^\sharp\omega$ (form) | `P, U, omega, V, eta, f, slots` | `ProofResult` |  |
+| `drinfeld.prove_poisson_double_right_leibniz_vec` | the same, vector component | `P, U, omega, V, eta, f, gamma` | `ProofResult` |  |
+| `drinfeld.prove_nambu_double_symmetric_part_form` | $[e_1,e_2]+[e_2,e_1]=\mathcal D\langle e_1,e_2\rangle_+$ (form; for $p\ge2$, $+d\,g_Z(\omega,\eta)$) | `N`: Nambu; `U, omega, V, eta`; `slots` | `ProofResult` | none |
+| `drinfeld.prove_nambu_double_symmetric_part_vec` | vector part $-\Pi d(\iota_U\eta+\iota_V\omega)$ | `N, U, omega, V, eta, h` | `ProofResult` | none |
+| `drinfeld.prove_nambu_double_right_leibniz_form` | right-Leibniz, $\rho=U+\Pi\omega$ (form) | `N, U, omega, V, eta, f, slots` | `ProofResult` | none |
+| `drinfeld.prove_nambu_double_right_leibniz_vec` | right-Leibniz (vector component) | `N, U, omega, V, eta, f, h` | `ProofResult` | none |
+| `drinfeld.prove_compat_condition_one` | $\mathcal D^Z_{\mathcal L_U}(\eta,\mu)=\mathcal L_{\tilde{\mathcal K}_\eta U}\mu+\mathcal K_{\tilde{\mathcal K}_\mu U}\eta$ | `P`; `eta, mu`: 1-form; `U`: vector; `Y`: probe vector | `ProofResult` | DD (4.36), derivator condition; UNVERIFIED |
+| `drinfeld.prove_compat_condition_two` | $\mathcal L_{\tilde d\tilde\iota_\eta U}\mu+[d\iota_U\eta,\mu]_\pi=0$ | `P, eta, mu, U, Y` | `ProofResult` | none |
+| `drinfeld.prove_compat_condition_three_p1` | $d\iota_{\tilde{\mathcal L}_\omega W}\eta-d\iota_{\tilde d\tilde\iota_\eta W}\omega+d\iota_W[\omega,\eta]_\pi=0$ ($p=1$) | `P, omega, eta, W, Y` | `ProofResult` | UNVERIFIED |
+| `drinfeld.prove_calculus_condition_one` | $\mathcal L_U\mathcal L_V\mu=\mathcal L_V\mathcal L_U\mu+\mathcal L_{[U,V]}\mu$ | `U, V`; `mu`: p-form; `f`; `slots` | `ProofResult` (`.lemmas`) |  |
+| `drinfeld.prove_calculus_condition_two` | $\mathcal L_Ud\iota_W\eta=d\iota_{[U,W]}\eta+d\iota_W\mathcal L_U\eta$ | `U, W, eta, f, slots` | `ProofResult` (`.lemmas`) |  |
+| `drinfeld.prove_calculus_condition_three` | $\mathcal L_Wd\iota_V\omega=d\iota_Wd\iota_V\omega$ | `W, V, omega, f, slots` | `ProofResult` (`.lemmas`) |  |
+| `drinfeld.prove_kappa_kappa` | $\mathcal K_U\mathcal K_V\omega=-\mathcal K_U\mathcal L_V\omega$ | `U, V, omega, f, slots` | `ProofResult` (`.lemmas`) | DD (4.4) |
+| `drinfeld.prove_kappa_bracket` | $\mathcal K_{[U,V]}\omega=\mathcal K_V\mathcal K_U\omega+\mathcal L_U\mathcal K_V\omega$ | `U, V, omega, f, slots` | `ProofResult` (`.lemmas`) | DD (4.4) |
+| `drinfeld.prove_abstract_double_symmetric_part` | $[e_1,e_2]+[e_2,e_1]=(0,\,d_E\langle e_1,e_2\rangle_+)$ | `alg`: algebroid; `u, v, w`: section; `alpha, beta`: $E^*$-form; `f` | `(ProofResult, ProofResult)` (vector, form) | the vector leg requires the `"antisymmetric"` declaration |
+| `drinfeld.prove_abstract_double_right_leibniz` | form defect $=\langle\alpha,L(df,v,w)\rangle$ (locality term) | `alg, u, alpha, v, beta, f, w` | `(ProofResult, ProofResult)` | requires the `"local"` declaration; otherwise RESIDUAL |
+| `drinfeld.prove_abstract_double_jacobi_form` | Leibniz–Jacobi of the double (form) | `alg, u, alpha, v, beta, w, gamma`; `probe`: section; `f` | `ProofResult` (`.lemmas`) | `"lie"`, `"anchor-morphism"` declarations |
+| `drinfeld.prove_jacobi_compat_d8` | $\mathcal L_U[\eta,\mu]-[\mathcal L_U\eta,\mu]-[\eta,\mathcal L_U\mu]=\mathcal L_{\tilde{\mathcal K}_\eta U}\mu+\mathcal K_{\tilde{\mathcal K}_\mu U}\eta$ | `N, U, eta, mu` | `ProofResult` | DD (D.8) |
+| `drinfeld.prove_jacobi_compat_d9` | $\mathcal L_{\tilde d\tilde\iota_\eta U}\mu+[d\iota_U\eta,\mu]_{\mathrm{Kos}}+\mathcal K_{\Pi\mu}(d\iota_U\eta)=0$ | `N, U, eta, mu, slots` | `ProofResult` | DD (D.9) |
+| `drinfeld.prove_jacobi_compat_d10` | $d\iota_{\tilde{\mathcal L}_\omega W}\eta-d\iota_{\tilde d\tilde\iota_\eta W}\omega+d\iota_W[\omega,\eta]+d\,g_Z(\mathcal K_W\omega,\eta)-d\,g_Z(d\iota_W\eta,\omega)=0$ | `N, omega, eta, W` | `ProofResult` | DD (D.10) |
+| `drinfeld.prove_jacobi_compat_d11` | $\tilde{\mathcal L}_\omega[V,W]-[\tilde{\mathcal L}_\omega V,W]-[V,\tilde{\mathcal L}_\omega W]-\tilde{\mathcal L}_{\mathcal K_V\omega}W-\tilde{\mathcal K}_{\mathcal K_W\omega}V=0$ | `N, omega, V, W, f, h` | `ProofResult` (`.lemmas`) | DD (D.11) |
+| `drinfeld.prove_jacobi_compat_d12` | $\tilde{\mathcal L}_{d\iota_V\omega}W+[\tilde d\tilde\iota_\omega V,W]=0$ | `N, omega, V, W, h` | `ProofResult` | DD (D.12) |
+| `drinfeld.prove_jacobi_compat_d13` | $\tilde d\tilde\iota_{\mathcal L_U\mu}V-\tilde d\tilde\iota_{d\iota_V\mu}U+\tilde d\tilde\iota_\mu[U,V]=0$ | `N, mu, U, V, h` | `ProofResult` | DD (D.13) |
+| `drinfeld.prove_tilde_calculus_condition_one` | $\tilde{\mathcal L}_\omega\tilde{\mathcal L}_\eta W-\tilde{\mathcal L}_\eta\tilde{\mathcal L}_\omega W=\tilde{\mathcal L}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `ProofResult` (`.lemmas`) | FI required (`declare_fi=True`); UNVERIFIED |
+| `drinfeld.prove_tilde_calculus_condition_two` | $\tilde{\mathcal L}_\omega\tilde{\mathcal K}_\eta W-\tilde{\mathcal K}_\eta\tilde{\mathcal L}_\omega W=\tilde{\mathcal K}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `ProofResult` (`.lemmas`) | FI; UNVERIFIED |
+| `drinfeld.prove_tilde_calculus_condition_three` | $\tilde{\mathcal L}_\omega\tilde{\mathcal K}_\eta W+\tilde{\mathcal K}_\eta\tilde{\mathcal K}_\omega W=\tilde{\mathcal K}_{[\omega,\eta]}W$ | `N, omega, eta, W, f, h` | `ProofResult` (`.lemmas`) | FI; UNVERIFIED |
+| `drinfeld.prove_z_metric_invariance` | $g_Z([\omega,\eta],\mu)+g_Z(\eta,[\omega,\mu])=\mathcal L_{\Pi\omega}g_Z(\eta,\mu)$ | `N, omega, eta, mu, slots` | `ProofResult` | FI; DD (D.14) |
+| `drinfeld.prove_a_mixing_condition` | $\mathcal L_U\iota_V\mu=\iota_{[U,V]}\mu+\iota_V\mathcal L_U\mu$ | `N, U, V, mu, slots` | `ProofResult` | DD (D.16) |
+| `drinfeld.prove_a_invariance_of_gz` | $\mathcal L_Ug_Z(\eta,\mu)=g_Z(\mathcal L_U\eta,\mu)+g_Z(\eta,\mathcal L_U\mu)+\iota_{\tilde{\mathcal K}_\eta U}\mu+\iota_{\tilde{\mathcal K}_\mu U}\eta$ | `N, U, eta, mu, slots` | `ProofResult` | DD (D.17) |
+| `drinfeld.prove_dual_mixing_condition` | $\mathcal L_{\Pi\omega}\iota_W\eta=\iota_W\mathcal L_{\Pi\omega}\eta+\iota_{\tilde{\mathcal L}_\omega W}\eta-\iota_{\Pi(\iota_Wd\omega)}\eta$ | `N, omega, eta, W, slots` | `ProofResult` |  |
+| `drinfeld.prove_double_metric_invariance` | $\mathcal L_{U_1+\Pi\omega_1}g_E(e_2,e_3)=g_E([e_1,e_2],e_3)+g_E(e_2,[e_1,e_3])$ | `N`; `U1, om1, U2, om2, U3, om3`; `slots` | `ProofResult` | FI; DD (D.19) |
+| `drinfeld.prove_morphism_compat_condition` | $\tilde{\mathcal K}_\eta U+\Pi(\mathcal L_U\eta)=[U,\Pi\eta]$ | `N, U, eta, h` | `ProofResult` | TW (4.20) |
+| `drinfeld.prove_morphism_compat_condition_dual` | $\tilde{\mathcal L}_\omega V+\Pi(\mathcal K_V\omega)=[\Pi\omega,V]$ | `N, omega, V, h` | `ProofResult` |  |
+| `drinfeld.prove_phi_z_is_morphism` | $\Pi[\omega,\eta]_{\mathrm{Kos}}=[\Pi\omega,\Pi\eta]$ | `N, omega, eta, h` | `ProofResult` | FI; `declare_fi=False` → RESIDUAL |
+| `drinfeld.prove_total_anchor_is_bracket_morphism` | $\rho([e_1,e_2])=[\rho e_1,\rho e_2]$, $\rho=U+\Pi\omega$ | `N, U1, om1, U2, om2, h` | `ProofResult` | FI; TW (4.19) |
+| `drinfeld.prove_pi_twist_form_is_nambu` | form$([e_1,e_2]_{\Psi_\Pi})$ = form(Nambu double) | `N, U, omega, V, eta, slots` | `ProofResult` | none |
+| `drinfeld.prove_pi_twist_vec_is_nambu_plus_r` | vec$([e_1,e_2]_{\Psi_\Pi})$ = vec(Nambu) $+R'(\omega,\eta)$ | `N, U, omega, V, eta, h` | `ProofResult` | none |
+| `drinfeld.prove_pi_twist_h_form` | form$([e_1,e_2]_{\Psi_\Pi,H})$ = form(Nambu) $+H(U+\Pi\omega,V+\Pi\eta)$ | `N, H, U, omega, V, eta, slots` | `ProofResult` |  |
+| `drinfeld.prove_pi_twist_h_vec` | vec$([e_1,e_2]_{\Psi_\Pi,H})$ = vec(Nambu) $+R'-\Pi H(U+\Pi\omega,V+\Pi\eta)$ | `N, H, U, omega, V, eta, h` | `ProofResult` |  |
+| `drinfeld.prove_twisted_lie_tilde` | $[\Pi\omega,V]-\Pi(\mathcal K_V\omega)=\tilde{\mathcal L}_\omega V$ | `N, omega, V, h` | `ProofResult` | TW (7.25) |
+| `drinfeld.prove_twisted_kappa_tilde` | $[U,\Pi\eta]-\Pi(\mathcal L_U\eta)=-\tilde{\mathcal L}_\eta U+\tilde d(\iota_U\eta)$ | `N, eta, U, h` | `ProofResult` |  |
+| `drinfeld.prove_twisted_z_bracket_is_koszul` | $\mathcal L_{\Pi\omega}\eta+\mathcal K_{\Pi\eta}\omega=[\omega,\eta]_{\mathrm{Kos}}$ | `N, omega, eta, slots` | `ProofResult` |  |
+| `drinfeld.prove_b_twist_vec_unchanged` | vec$([e_1,e_2]_{\Psi_B})=[U,V]$ | `B, U, omega, V, eta, h` | `ProofResult` |  |
+| `drinfeld.prove_b_twist_severa` | form$([e_1,e_2]_{\Psi_B})-$form$([e_1,e_2])=\iota_V\iota_U\,dB$ | `B, U, omega, V, eta, slots` | `ProofResult` | none (Ševera) |
+| `drinfeld.prove_b_twist_severa_h` | form$([e_1,e_2]_{\Psi_B,H})$ = form$([e_1,e_2]_{H+dB})$ | `H, B, U, omega, V, eta, slots` | `ProofResult` |  |
+| `drinfeld.prove_b_twists_compose_additively` | $[e_1,e_2]_{\Psi_{B_1}\circ\Psi_{B_2}}=[e_1,e_2]_{\Psi_{B_1+B_2}}$ | `B1, B2, U, omega, V, eta, slots` | `ProofResult` | JacoPy's composition law |
+| `drinfeld.prove_r_twist_second_entry_linear` | $R'(\omega,f\eta)=fR'(\omega,\eta)$ | `N, omega, eta, f, h` | `ProofResult` |  |
+| `drinfeld.prove_r_twist_first_entry_obstruction` | $R'(f\omega,\eta)=fR'(\omega,\eta)-\Pi\big(df\wedge(\iota_{\Pi\omega}\eta+\iota_{\Pi\eta}\omega)\big)$ | `N, omega, eta, f, h` | `ProofResult` | TW (7.26) |
+| `drinfeld.prove_m_is_bracket_morphism` | $m([U,V]'_A)=[mU,mV]$ | `name`: str; `U, V, h` | `ProofResult` |  |
+| `drinfeld.prove_m_twist_right_leibniz_vec` | $[e_1,fe_2]_\Psi=f[e_1,e_2]_\Psi+(\rho'(e_1)f)e_2$, $\rho'=m$ (vector) | `name, U, omega, V, eta, f, h` | `ProofResult` |  |
+| `drinfeld.prove_m_twist_right_leibniz_form` | the same (form) | `name, U, omega, V, eta, f` | `ProofResult` |  |
+| `drinfeld.prove_m_twist_symmetric_part_form` | form$([e_1,e_2]_\Psi+[e_2,e_1]_\Psi)=\tilde m^{-1}d(\iota_{mU}\tilde m\eta+\iota_{mV}\tilde m\omega)$ | `name, U, omega, V, eta` | `ProofResult` |  |
+| `drinfeld.prove_nambu_double_jacobi_via_twist` | Leibniz–Jacobi of the Nambu double (form), via the twist argument | `N` (must have FI declared), `U, omega, V, eta, W, mu, f, slots` | `ProofResult` (`.lemmas`) | FI declared on `N` (`ValueError` otherwise); slow |
+| `drinfeld.prove_h_bilinearity` | $H(U,V)=\iota_V\iota_UH$ is $C^\infty$-linear in both slots | `H, U, V, f, slots` | `(ProofResult, ProofResult)` | TW (5.6)–(5.7) |
+| `drinfeld.prove_h_closure_measures_dh` | TW (5.13) defect $=\iota_W\iota_V\iota_U\,dH$ | `N, H, U, V, W, slots` | `ProofResult` | none |
+| `drinfeld.prove_h_closure_for_exact_h` | if $H=dB$, TW (5.13) holds | `N, B, U, V, W, slots` | `ProofResult` | slow for $p=2$ |
+| `drinfeld.prove_h_twisted_jacobi_measures_dh` | form$(\mathrm{Jac}_H(e_1,e_2,e_3))=\iota_W\iota_V\iota_U\,dH$ | `N, H, U, omega, V, eta, W, mu, f, slots` | `ProofResult` (`.lemmas`) | "twisted Courant ⇔ $dH=0$" |
+| `drinfeld.prove_fi_collapses_twisted_compat` | $H(U,R(\eta,\mu))=0$ under FI | `N, H, U, eta, mu, slots` | `ProofResult` | FI |
+| `drinfeld.prove_twisted_fi_kills_r_twist_h` | $R'_H(\omega,\eta)=0$ under H-twisted FI | `N, H, omega, eta, h` (`N` declares `("twisted-fundamental-identity", H)`) | `ProofResult` | `TwistedFIDeclaration` |
+| `drinfeld.prove_r_twist_h_correction_bilinear` | $\Pi H(\Pi\omega,\Pi\eta)$ is $C^\infty$-bilinear | `N, H, omega, eta, f, h` | `(ProofResult, ProofResult)` |  |
+| `drinfeld.prove_r_twist_psi_properties` | $R_\psi$ is antisymmetric and $C^\infty$-bilinear | `psi_host, omega, eta, f, h` | `(ProofResult, ProofResult, ProofResult)` |  |
+| `drinfeld.prove_psi_twisted_fi_consistency` | $R'(\omega,\eta)-R_\psi(\omega,\eta)=0$ under ψ-twisted FI | `P, psi_host, omega, eta, h` (`P` declares `("psi-twisted-fundamental-identity", psi_host.pi)`) | `ProofResult` | `PsiTwistedFIDeclaration` |
+| `drinfeld.prove_bn_symmetric_part` | symmetric part of $B_n$ $=(0,0,dg_E)$ | `U, f, omega, V, g, eta`; `Y`: probe | `(ProofResult, ProofResult, ProofResult)` |  |
+| `drinfeld.prove_bn_right_leibniz` | $[e_1,se_2]=s[e_1,e_2]+(Us)e_2$ | `U, f, omega, V, g, eta`; `s`: function; `Y` | `(ProofResult, ProofResult, ProofResult)` |  |
+| `drinfeld.prove_bn_twist_symmetric_part` | $g\,df+f\,dg=d(fg)$ | `f, g, Y` | `ProofResult` | TW (5.21) |
+| `drinfeld.prove_bn_split1_z_symmetric_part` | symmetric part of the splitting-1 Z-bracket, $g_Z=fg$ | `f, omega, g, eta, Y` | `ProofResult` | TW (8.19) |
+| `drinfeld.prove_exceptional_symmetric_part` | symmetric part $=d$(1-form pairing), $d$(4-form pairing) | `N, U, om2, om5, V, et2, et5, slots2, slots5` | `(ProofResult, ProofResult)` | none |
+| `drinfeld.prove_exceptional_right_leibniz` | right-Leibniz, $\rho(e_1)=U$ (two form components) | `N, U, om2, om5, V, et2, et5, f, slots2, slots5` | `(ProofResult, ProofResult)` |  |
+| `drinfeld.prove_exceptional_h_second_entry_linear` | $H(e_1,fe_2)=fH(e_1,e_2)$ | `U, om2, V, et2, f, slots5` | `ProofResult` | TW (8.2) |
+| `drinfeld.prove_exceptional_h_first_entry_symbol` | $H(fe_1,e_2)-fH(e_1,e_2)=-\eta_2\wedge df\wedge\omega_2$ | `U, om2, V, et2, f, slots5` | `ProofResult` |  |
+| `drinfeld.prove_top_slot_jacobi` | $[x,[y,z]]_{\mathrm{top}}-[[x,y],z]_{\mathrm{top}}-[y,[x,z]]_{\mathrm{top}}=0$ ($TM\oplus\Lambda^p\oplus\Lambda^{2p+1}$) | `N, U, om2, om5, V, et2, et5, W, ze2, ze5, slots_top`; `cite_dorfman=` | `(ProofResult, Tuple[str, ...])` | for even $p$ every leg closes (the legs are combined by hand, so the result is UNVERIFIED); for odd $p$ the cross leg does not close (RESIDUAL); with `cite_dorfman=True` the Dorfman Jacobi identity is cited and listed in the returned assumption texts; UNVERIFIED |
+| `drinfeld.prove_exceptional_jacobi_five` | the $p=2$ (E6, $\Lambda^2\oplus\Lambda^5$) case of `prove_top_slot_jacobi` | `*args, **kwargs` → same as `prove_top_slot_jacobi` | `(ProofResult, Tuple[str, ...])` | wrapper with the arguments of `prove_top_slot_jacobi`; UNVERIFIED |
+| `drinfeld.prove_exceptional_twist_inverse` | $\Psi_\Pi^{-1}\circ\Psi_\Pi=\mathrm{id}$ (vector) | `N3, N6, U, om2, om5, h` | `ProofResult` |  |
+| `drinfeld.prove_exceptional_twist_linear` | $\Psi_\Pi(fe)=f\Psi_\Pi(e)$ (vector) | `N3, N6, U, om2, om5, f, h` | `ProofResult` |  |
 
 ## Rules the engine applies automatically
 
@@ -298,6 +308,8 @@ builders. They live in submodules and are not exported by the facade.
 | Rule | Mathematical counterpart |
 |---|---|
 | `InteriorAnticommuteDefinition` | $\iota_X\iota_Y x\to-\iota_Y\iota_X x$ (canonical order; alternation of forms) |
-| `FISharpPairingSwapDefinition` | consequence of FI, used as a theorem: $\Pi(d(\iota_{\Pi a}b))\to-\Pi(d(\iota_{\Pi b}a))$ (only under the Cartan $d$ of $TM$) |
+| `tilde_calculus.fi_pairing_swap` (a derived record); `FIPairingSwapConsequence` (the rule citing it) | consequence of FI: $\Pi(d(\iota_{\Pi a}b))=-\Pi(d(\iota_{\Pi b}a))$, derived from the declared FI by the engine (FI at both orderings, Lie antisymmetry, the Koszul symmetric part); `nambu_tilde_engine` of a structure that declares the FI carries `FIPairingSwapConsequence`, which derives the record at each site it meets and cites it (the step's `cites`; `requires` names the FI declaration only); builders also register the record at the sites a residual shows and try again; only under the Cartan $d$ of $TM$; without the FI declaration there is no record and no rule |
 | `NambuSharpPairingEvalDefinition` | $\langle\beta,\Pi\omega\rangle\to\Pi(\alpha_1,\dots,\alpha_p,\beta)$ for $\omega=\alpha_1\wedge\dots\wedge\alpha_p$ |
-| `SharpSlotWedgeNormalizeDefinition` | canonical wedge order in the form slot of sharp: $\psi^\sharp(\eta\wedge\omega)\to-\psi^\sharp(\omega\wedge\eta)$ |
+
+The canonical wedge order inside the form slot of a sharp ($\psi^\sharp(\eta\wedge\omega)=-\psi^\sharp(\omega\wedge\eta)$)
+needs no rule: every `simplify` pass descends into slots.

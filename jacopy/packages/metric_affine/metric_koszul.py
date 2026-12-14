@@ -40,6 +40,8 @@ from jacopy.central.objects.connection import Connection
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.metric_affine.metric import Metric, nonmetricity
 from jacopy.packages.metric_affine.torsion_curvature import torsion
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _koszul_rhs(
@@ -67,6 +69,7 @@ def _koszul_rhs(
     return Sum(*terms)
 
 
+@prover()
 def prove_generalized_koszul(
     conn: Connection,
     g: Metric,
@@ -75,20 +78,16 @@ def prove_generalized_koszul(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The generalized Koszul identity — NO declarations needed: every
     Q and T expands definitionally and the derivative terms cancel."""
     from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
 
     lhs = Product(Integer(2), g(conn(X, Y), Z))
-    return ExpandAndSimplify().prove(
-        lhs,
-        _koszul_rhs(conn, g, X, Y, Z, with_defects=True),
-        registry=registry,
-        engine=metric_affine_engine(registry=registry),
-    )
+    return _kernel_prove(lhs, _koszul_rhs(conn, g, X, Y, Z, with_defects=True), method=ExpandAndSimplify(), registry=registry, engine=metric_affine_engine(registry=registry))
 
 
+@prover()
 def prove_koszul_formula(
     conn: Connection,
     g: Metric,
@@ -97,25 +96,24 @@ def prove_koszul_formula(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The classical Koszul formula — closes under the declared
     ``metric-compatible (∇, g)`` + ``torsion-free ∇`` rules; fails
     honestly without them."""
     from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
 
     lhs = Product(Integer(2), g(conn(X, Y), Z))
-    return ExpandAndSimplify().prove(
-        lhs,
-        _koszul_rhs(conn, g, X, Y, Z, with_defects=False),
-        registry=registry,
-        engine=metric_affine_engine(
+    return _kernel_prove(lhs, _koszul_rhs(conn, g, X, Y, Z, with_defects=False), method=ExpandAndSimplify(), registry=registry, engine=metric_affine_engine(
             registry=registry,
             compatible=((conn, g),),
             torsion_free=(conn,),
-        ),
-    )
+        ))
 
 
+@prover(unverified=(
+    "the two Koszul legs are combined by hand and the last step, non-degeneracy of g on the "
+    "generic section Z, is a narrative step the engine does not derive"
+))
 def prove_levi_civita_unique(
     conn1: Connection,
     conn2: Connection,
@@ -125,7 +123,7 @@ def prove_levi_civita_unique(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uniqueness of the Levi-Civita connection: two metric-compatible
     torsion-free connections agree.
 
@@ -134,8 +132,15 @@ def prove_levi_civita_unique(
     ``g(∇_X Y, Z) = g(∇'_X Y, Z)`` for the generic ``Z``, and the
     metric's definitional non-degeneracy gives ``∇_X Y = ∇'_X Y``
     (agreement on generators).
+
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``∇_X Y = ∇'_X Y`` (UNVERIFIED: the legs are combined by hand and the
+    non-degeneracy step is narrative); ``result.theorem`` is the record.
+    A Koszul leg that does not close makes the verdict on that goal
+    (:func:`jacopy.proof.legs.leg_failed`).
     """
     from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+    from jacopy.proof.result import Goal, certify
 
     if conn1 == conn2:
         raise ValueError(
@@ -145,10 +150,11 @@ def prove_levi_civita_unique(
 
     rhs = _koszul_rhs(conn1, g, X, Y, Z, with_defects=False)
 
-    def _leg(conn: Connection) -> ProofChain:
-        return ExpandAndSimplify().prove(
+    def _leg(conn: Connection) -> ProofResult:
+        return _kernel_prove(
             Product(Integer(2), g(conn(X, Y), Z)),
             rhs,
+            method=ExpandAndSimplify(),
             registry=registry,
             engine=metric_affine_engine(
                 registry=registry,
@@ -156,9 +162,14 @@ def prove_levi_civita_unique(
                 torsion_free=(conn,),
             ),
         )
-
-    leg1 = _leg(conn1)
-    leg2 = _leg(conn2)
+    goal = Goal(conn1(X, Y), conn2(X, Y))
+    res1 = _leg(conn1)
+    if not reached(res1):
+        return leg_failed(goal, f"Koszul formula for {conn1.name}", res1)
+    res2 = _leg(conn2)
+    if not reached(res2):
+        return leg_failed(goal, f"Koszul formula for {conn2.name}", res2)
+    leg1, leg2 = res1.chain, res2.chain
 
     step1 = ProofStep(
         Product(Integer(2), g(conn1(X, Y), Z)),
@@ -219,5 +230,6 @@ def prove_levi_civita_unique(
             "non-degeneracy of the metric (definitional)",
         ),
         notes="Koszul right-hand side is connection-free",
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(conn1(X, Y), conn2(X, Y)), chain, registry=registry, theorem=theorem,
+                   oracle_kw={"source": "prove_levi_civita_unique"})

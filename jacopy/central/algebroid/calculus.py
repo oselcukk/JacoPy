@@ -54,6 +54,7 @@ their hierarchy declarations, and fail honestly otherwise:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import List, Optional, Tuple
 
@@ -69,17 +70,22 @@ from jacopy.proof.theorems import Theorem, TheoremBook, cite
 from jacopy.central.calculus import BracketCalculus, LieDerivative
 from jacopy.central.objects.interior import Interior
 from jacopy.central.algebroid.context import Algebroid
+from jacopy.proof.declarations import Licence
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
     """The bracket calculus of ``alg`` — ``(ρ_E, [·,·]_E)``.
 
     On the tangent algebroid this IS the TM Cartan calculus (the
-    reduction is literal).
+    reduction is literal). Otherwise the calculus is ``alg``'s: its identity
+    carries ``alg``'s carrier (name, bundle, anchor), so the ``d_E`` / ``L^E``
+    of two same-named algebroids with another anchor or bundle are different
+    operators, and ``alg`` owns the calculus' intrinsic rules.
     """
     if not isinstance(alg, Algebroid):
         raise TypeError("algebroid_calculus expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         return CARTAN_TM
@@ -94,6 +100,15 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
         # rule acts on [u, f v]_E — L^E never assumes it.
         skew=alg.declares("antisymmetric"),
         right_leibniz=False,
+        bundle=alg.bundle,
+        # WHY d_E is alternating: the algebroid's DECLARATION, recorded where used
+        # (jacopy.core.trust.rely_on: the requirement its antisymmetry rule records)
+        skew_source=Licence(alg, "antisymmetric") if alg.declares("antisymmetric") else None,
+        # WHOSE calculus: alg's identity (carrier: name, bundle, anchor) enters
+        # the identity of d_E and L^E, and alg owns the intrinsic rules (K-SAG
+        # F25-I) — two same-named algebroids with another anchor or bundle have
+        # different d's
+        structure=alg,
     )
 
 
@@ -129,40 +144,33 @@ def _engine(alg: Algebroid, registry: Optional[PropertyRegistry]):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_d_on_functions(
     alg: Algebroid,
     u: Expr,
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨d_E f, u⟩ = ρ(u)(f)`` — the 0-form case of the definition."""
-    return ExpandAndSimplify().prove(
-        Pairing(d_E(alg, f), u),
-        Act(alg.anchor(u), f),
-        registry=registry,
-        engine=_engine(alg, registry),
-    )
+    return _kernel_prove(Pairing(d_E(alg, f), u), Act(alg.anchor(u), f), method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, registry))
 
 
+@prover()
 def prove_d_coincides_with_coboundary(
     alg: Algebroid,
     u: Expr,
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨d_E f, u⟩ = ⟨Df, u⟩`` — the calculus' exterior derivative
     agrees on functions with the coboundary ``D`` (both are
     defined by ``ρ(u)(f)``; the design-coherence check)."""
-    return ExpandAndSimplify().prove(
-        Pairing(d_E(alg, f), u),
-        Pairing(alg.D(f), u),
-        registry=registry,
-        engine=_engine(alg, registry),
-    )
+    return _kernel_prove(Pairing(d_E(alg, f), u), Pairing(alg.D(f), u), method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, registry))
 
 
+@prover()
 def prove_palais_on_one_forms(
     alg: Algebroid,
     alpha: Expr,
@@ -170,7 +178,7 @@ def prove_palais_on_one_forms(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``(d_E α)(u, v) = ρ(u)(α(v)) − ρ(v)(α(u)) − α([u,v]_E)`` — the
     ordered formula, valid on every algebroid; the evaluation is
     alternating only under ``antisymmetric``."""
@@ -180,11 +188,10 @@ def prove_palais_on_one_forms(
         Neg(Act(alg.anchor(v), Pairing(alpha, u))),
         Neg(Pairing(alpha, alg.bracket(u, v))),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(alg, registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, registry))
 
 
+@prover()
 def prove_lie_core_cases(
     alg: Algebroid,
     u: Expr,
@@ -192,32 +199,25 @@ def prove_lie_core_cases(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, ProofChain]:
-    """``L^E_u f = ρ(u)(f)`` and ``L^E_u v = [u, v]_E``."""
+) -> Tuple[ProofResult, ProofResult]:
+    """``L^E_u f = ρ(u)(f)`` and ``L^E_u v = [u, v]_E``: two claims, one
+    :class:`~jacopy.proof.result.ProofResult` each."""
     L = lie_E(alg, u)
-    eng = _engine(alg, registry)
-    chain_f = ExpandAndSimplify().prove(
-        Act(L, f),
-        Act(alg.anchor(u), f),
-        registry=registry,
-        engine=eng,
-    )
-    chain_v = ExpandAndSimplify().prove(
-        Act(L, v),
-        alg.bracket(u, v),
-        registry=registry,
-        engine=_engine(alg, registry),
-    )
-    return chain_f, chain_v
+    res_f = _kernel_prove(Act(L, f), Act(alg.anchor(u), f), method=ExpandAndSimplify(), registry=registry,
+                          engine=_engine(alg, registry))
+    res_v = _kernel_prove(Act(L, v), alg.bracket(u, v), method=ExpandAndSimplify(), registry=registry,
+                          engine=_engine(alg, registry))
+    return res_f, res_v
 
 
+@prover()
 def prove_cartan_magic_on_functions(
     alg: Algebroid,
     u: Expr,
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``L^E_u f = (d_E ι_u + ι_u d_E) f`` — a THEOREM of the
     definitions; needs no hierarchy declaration."""
     iota = Interior(u)
@@ -225,14 +225,10 @@ def prove_cartan_magic_on_functions(
         Act(algebroid_calculus(alg).d, Act(iota, f)),
         Act(iota, d_E(alg, f)),
     )
-    return ExpandAndSimplify().prove(
-        Act(lie_E(alg, u), f),
-        rhs,
-        registry=registry,
-        engine=_engine(alg, registry),
-    )
+    return _kernel_prove(Act(lie_E(alg, u), f), rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, registry))
 
 
+@prover()
 def prove_cartan_magic_on_one_forms(
     alg: Algebroid,
     u: Expr,
@@ -240,7 +236,7 @@ def prove_cartan_magic_on_one_forms(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L^E_u α, v⟩ = ⟨(d_E ι_u + ι_u d_E) α, v⟩`` — again pure
     definitions: the magic formula predates the hierarchy."""
     iota = Interior(u)
@@ -249,9 +245,7 @@ def prove_cartan_magic_on_one_forms(
         Pairing(Act(algebroid_calculus(alg).d, Act(iota, alpha)), v),
         Pairing(Act(iota, d_E(alg, alpha)), v),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(alg, registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, registry))
 
 
 # --------------------------------------------------------------------- #
@@ -259,6 +253,7 @@ def prove_cartan_magic_on_one_forms(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_d_squared_zero_on_functions(
     alg: Algebroid,
     u: Expr,
@@ -267,7 +262,7 @@ def prove_d_squared_zero_on_functions(
     *,
     registry: Optional[PropertyRegistry] = None,
     engine=None,
-) -> ProofChain:
+) -> ProofResult:
     """``(d_E d_E f)(u, v) = 0`` — holds exactly when the anchor is a
     bracket morphism: the obstruction reduces to
     ``[ρ(u),ρ(v)](f) − ρ([u,v])(f)``.
@@ -277,12 +272,7 @@ def prove_d_squared_zero_on_functions(
     Fails honestly otherwise.
     """
     lhs = evaluate(d_E(alg, d_E(alg, f)), u, v)
-    return ExpandAndSimplify().prove(
-        lhs,
-        Integer(0),
-        registry=registry,
-        engine=engine if engine is not None else _engine(alg, registry),
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine if engine is not None else _engine(alg, registry))
 
 
 def jacobi_combination_theorem(
@@ -305,10 +295,7 @@ def jacobi_combination_theorem(
     """
     from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
     from jacopy.central.algebroid.operators import jacobiator
-    from jacopy.central.algebroid.theorems import (
-        _normalize,
-        _without_jacobi,
-    )
+    from jacopy.central.algebroid.theorems import _without_jacobi
 
     if not alg.declares("jacobi"):
         raise ProofFailure(
@@ -320,28 +307,23 @@ def jacobi_combination_theorem(
     j = jacobiator(alg, u, v, w)
 
     out, jac_steps = full.expand(j)
-    if out != Integer(0) or not jac_steps:
+    if out != Integer(0) or not jac_steps or jac_steps[0].before != j:
         raise ProofFailure(  # pragma: no cover - guarded above
             "Jacobi-combination derivation: J(u,v,w) did not vanish"
         )
-    combination, exp_steps = _normalize(j, noJ, registry)
+    from jacopy.proof.normalize import normalize
+    from jacopy.proof.result import _reversed_step
 
-    step_zero = jac_steps[0]
-    step_expand = ProofStep(
-        j,
-        combination,
-        rule="expand J(u,v,w) definitionally",
-        justification="Jacobiator definition (declaration withheld)",
-    )
-    for s in exp_steps:
-        step_expand.add_child(s)
-    step_conclude = ProofStep(
-        combination,
-        Integer(0),
-        rule="both sides of the Jacobiator",
-        justification="J(u,v,w) = 0 and J(u,v,w) = the combination",
-    )
-    chain = ProofChain([step_zero, step_expand, step_conclude])
+    # the definitional expansion J(u,v,w) -> combination (declaration
+    # withheld), recorded as WHOLE-expression engine steps, read backwards,
+    # then the declared Leibniz-Jacobi step J(u,v,w) -> 0: the record's chain
+    # runs combination -> J(u,v,w) -> 0 and replays (K-SAG F25 round 2; it
+    # was a three-step narrative before)
+    nf = normalize(noJ, j, registry, rounds=8, inner_rounds=64, max_steps=1024, record=True, whole_steps=True)
+    nf.require("Jacobi-combination derivation")
+    combination = nf.expr
+    back = [_reversed_step(s) for s in reversed(list(nf.chain))]
+    chain = ProofChain(back + [jac_steps[0]])
     names = tuple(
         s._repr_inner() for s in (u, v, w)
     )
@@ -358,9 +340,10 @@ def jacobi_combination_theorem(
         generality="instance",
         from_axioms=(f"Leibniz-Jacobi ({alg.name})",),
         notes="bracket-level Jacobi via the Jacobiator carrier node",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
 
 
+@prover()
 def prove_d_squared_zero_on_one_forms(
     alg: Algebroid,
     alpha: Expr,
@@ -369,7 +352,7 @@ def prove_d_squared_zero_on_one_forms(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """``(d_E d_E α)(u, v, w) = 0`` — needs the anchor morphism AND
     the Leibniz-Jacobi identity: the residual splits into anchor
     commutators (killed by the morphism) and a bracket-level Jacobi
@@ -381,8 +364,10 @@ def prove_d_squared_zero_on_one_forms(
     algebroid theorem: for a non-antisymmetric Leibniz bracket the
     residual double-bracket combination is NOT a Jacobi instance (the
     engine surfaced exactly this when the axiom was missing). Raises
-    an honest :class:`ProofFailure` otherwise. Returns the chain and
-    the cited instance theorems.
+    an honest :class:`ProofFailure` otherwise. Returns THE kernel's
+    :class:`~jacopy.proof.result.ProofResult`; the cited instance
+    theorems (replayed records, cited without ``allow_legacy``) are
+    ``result.lemmas``.
     """
     from jacopy.algorithms.simplify import simplify
 
@@ -406,20 +391,12 @@ def prove_d_squared_zero_on_one_forms(
             continue
         book.add(thm)
         used.append(thm)
-        cite(engine, book, thm.name, allow_legacy=True)
+        cite(engine, book, thm.name)
         # The combination may surface with the opposite overall sign;
-        # register the negated instance alongside (same derivation
-        # plus one sign step).
-        neg_lhs = simplify(Neg(thm.lhs), registry)
-        neg_chain = ProofChain(list(thm.proof.steps))
-        neg_chain.append(
-            ProofStep(
-                neg_lhs,
-                Integer(0),
-                rule="negate both sides",
-                justification="the combination vanishes, so does its negation",
-            )
-        )
+        # register the negated instance alongside: the same derivation run
+        # inside the negation, between two recorded simplifications
+        # (−C → −(C) → … → −0 → 0), a replayed chain
+        neg_lhs, neg_chain = _negated_instance(thm, registry)
         thm_neg = Theorem(
             name=thm.name + "_neg",
             statement=f"−({thm.statement})",
@@ -428,15 +405,25 @@ def prove_d_squared_zero_on_one_forms(
             proof=neg_chain,
             generality="instance",
             from_axioms=thm.from_axioms,
-        ).with_structural_requires()
+        ).with_structural_requires(registry)
         book.add(thm_neg)
         used.append(thm_neg)
-        cite(engine, book, thm_neg.name, allow_legacy=True)
+        cite(engine, book, thm_neg.name)
     lhs = evaluate(d_E(alg, d_E(alg, alpha)), u, v, w)
-    chain = ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
-    return chain, used
+    res = _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
+    if res.status in ("CLOSED", "UNVERIFIED"):
+        from jacopy.proof.result import Goal, certify
+
+        return certify(Goal(lhs, Integer(0)), res.chain, registry=registry, lemmas=tuple(used))
+    return res
+
+
+def _negated_instance(thm: Theorem, registry):
+    """``(−C simplified, chain)`` for a replayed record ``C = 0``
+    (:func:`jacopy.proof.result.negated_chain`)."""
+    from jacopy.proof.result import negated_chain
+
+    return negated_chain(thm.lhs, thm.proof, registry)
 
 
 # Unambiguous names of the algebroid Cartan theorems: the TM theorems

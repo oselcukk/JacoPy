@@ -136,12 +136,16 @@ def _dtilde_u():
 
 
 def test_p0_1_followup_mixed_sum_factor_not_expanded():
-    # (a) X + u has no single exterior degree (1 vs 0): the sign
-    # (−1)^{|d̃|·|X+u|} does not exist, so the node stays inert. The old
-    # fallback read the operator degree (|X+u| = 0) and gave "+" for the
-    # second term, which is wrong on the X-part: d̃(X∧Y) has "−".
+    # (a) X + u is an INHOMOGENEOUS multivector (Λ^0 ⊕ Λ^1, lead decision 2026-10-29: typed, of no
+    # single degree — K-SAG F25-T4); a graded Leibniz sign (−1)^{|d̃|·|X+u|} needs ONE degree, so the
+    # product rule leaves the wedge inert rather than sign it. The old fallback read the operator degree
+    # (|X+u| = 0) and gave "+" for the second term, which is wrong on the X-part: d̃(X∧Y) has "−".
+    from jacopy.central.objects.kind import kind_of
+
     D, u, reg = _dtilde_u()
     X, Y = vector_fields("X Y")
+    k = kind_of(Sum(X, u), reg)
+    assert k.kind == "multivector" and k.concrete_degree is None
     node = Act(D, Wedge(Sum(X, u), Y))
     assert product_rule(node, reg) == node
 
@@ -155,17 +159,21 @@ def test_p0_1_followup_scalar_product_graded_exteriorly():
     # (the old Product path used |X| = 0: d̃X·u + X·d̃u).
     from jacopy.core.expr import Product
 
+    # K-SAG F25-T4 (Oğuzhan's rule of 2026-10-29: an object mathematics does not define is never
+    # produced): by THE ordered product typing (F25G K3 S-1) X·u is the COMPOSITION X∘u, an operator,
+    # and d̃ of an operator is not defined — the goal is INVALID and the product rule leaves the node
+    # inert (it used to expand it as the module product). The module product is u·X = X∧u.
     D, u, reg = _dtilde_u()
     (X,) = vector_fields("X")
     dX, du = Act(D, X), Act(D, u)
-    assert product_rule(Act(D, Product(X, u)), reg) == Sum(
-        Product(dX, u), Neg(Wedge(X, du))
-    )
+    assert product_rule(Act(D, Product(X, u)), reg) == Act(D, Product(X, u))
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(Act(D, Product(X, u)), Act(D, Product(u, X)), registry=reg)
     assert product_rule(Act(D, Product(u, X)), reg) == Sum(
         Wedge(du, X), Product(u, dX)
     )
-    # all three spellings agree
-    spellings = (Product(X, u), Product(u, X), Wedge(X, u))
+    # the two spellings of the module product agree
+    spellings = (Product(u, X), Wedge(X, u))
     for a in spellings:
         for b in spellings:
             assert show_equal(Act(D, a), Act(D, b), registry=reg).steps
@@ -538,7 +546,9 @@ def test_review2_interior_needs_a_certified_vector():
 
 
 def test_review2_power_needs_nonnegative_integer_exponent():
-    # (2) f⁻¹ and f^½ are not C∞ in general; 0⁻¹ is undefined.
+    # (2) 0⁻¹ is undefined; a power of a vector field is no function. f⁻¹ and f^½
+    # ARE functions where they are defined: their conditions (f ≠ 0, f ≥ 0) are the
+    # gate's recorded assumptions (T2a M-2, K2 M-2; K-SAG F25-5 P, one reading).
     from jacopy.central.calculus.scalars import is_scalar_function
     from jacopy.central.objects import functions
     from jacopy.core.expr import Integer, Power, Rational
@@ -549,9 +559,9 @@ def test_review2_power_needs_nonnegative_integer_exponent():
     (X,) = vector_fields("X")
     assert is_scalar_function(Power(f, Integer(2)), reg)
     assert is_scalar_function(Power(f, Integer(0)), reg)
+    assert is_scalar_function(Power(f, Integer(-1)), reg)
+    assert is_scalar_function(Power(f, Rational(1, 2)), reg)
     for bad in (
-        Power(f, Integer(-1)),
-        Power(f, Rational(1, 2)),
         Power(Integer(0), Integer(-1)),
         Power(X, Integer(2)),
     ):
@@ -625,7 +635,15 @@ def test_review2_product_path_never_uses_operator_degree_for_vectors():
     with pytest.raises(ProofFailure):
         show_equal(lhs, false_rhs, registry=reg)
     lin = Sum(Act(D, Product(X, u)), Act(D, Product(Act(Y, Z), u)))
-    assert show_equal(lhs, lin, registry=reg).steps
+    # K-SAG F25G (positive typing): a vector field acts on FUNCTIONS — Y(Z) is no value, so the
+    # goal is ill-typed and refused before any rewriting; the linearity split itself still closes
+    # on typed pieces
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(lhs, lin, registry=reg)
+    S2 = Sum(X, Y)
+    # the module product is u·S (S·u is the composition S∘u, K-SAG F25-T4)
+    lin2 = Sum(Act(D, Product(u, X)), Act(D, Product(u, Y)))
+    assert show_equal(Act(D, Product(u, S2)), lin2, registry=reg).steps
     for node in (Act(D, Product(X, Y)), Act(D, Product(u, X, Y))):
         assert product_rule(node, reg) == node
 
@@ -779,12 +797,19 @@ def test_review3_commutator_respects_component_veto_and_symbolic_degree():
     node = Act(C, Product(f, g))
     assert product_rule(node, reg) == node
     D1 = Derivation("D1", degree=Degree.var("p"))
+    D2 = Derivation("D2", degree=Degree.var("q"))
     x, y = Symbol("x"), Symbol("y")
     reg.declare(x, Graded(Degree.var("q")))
     reg.declare(y, Graded(1))
     node2 = Act(Commutator(D1, X), Product(x, y))
     assert ActExpansionDefinition(reg).matches(node2) in (True, False)
-    assert product_rule(node2, reg) == node2
+    # |D1|·|X| = p·0 is even: the commutator's sign is decided and it unfolds by its
+    # definition (K-SAG F25-5 lane D, F25G4 K3c M-5); a truly symbolic parity
+    # (|D1|·|D2| = pq) stays inert
+    product_rule(node2, reg)
+    node3 = Act(Commutator(D1, D2), Product(x, y))
+    assert ActExpansionDefinition(reg).matches(node3) in (True, False)
+    assert product_rule(node3, reg) == node3
 
 
 def test_review3_multivector_interior_on_function_needs_certified_p():
@@ -802,8 +827,10 @@ def test_review3_multivector_interior_on_function_needs_certified_p():
     # ι_P f is not certified zero (7212be6: "zero")
     P = Symbol("P")
     reg.declare(P, Graded(2))
-    op = MultivectorInterior(P, registry=reg)
-    assert kind_of(Act(op, f), reg).kind == "unknown"
+    op = MultivectorInterior.of(P, reg)
+    # K-SAG F25: a 2-form-typed symbol in the multivector slot of ι_P is a
+    # KNOWN wrong kind (mismatch), not merely unknown
+    assert kind_of(Act(op, f), reg).kind == "mismatch"
 
 
 def test_review3_commutator_on_function_is_a_function():

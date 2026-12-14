@@ -9,7 +9,8 @@ M1-1 ≡ M1-2 (Scalar = ℝ-constant, ONE predicate
    ``X(f) = 0`` must not close;
 2. the contract is checked on the EFFECTIVE answers on every declaration
    path (exact / class / predicate / retract) in every order;
-3. ``NonCommuting`` (and ``AntiCommuting``) is never an ℝ-constant;
+3. ``NonCommuting`` is never an ℝ-constant (the per-object
+   ``AntiCommuting`` is refused on every route since K-SAG F26-T);
 4. the model oracle calls the SAME predicate;
 5. ``f·D`` is a derivation for a genuine function ``f`` (``D·f`` is not);
 6. negative Scalar answers are not hypotheses — the documented
@@ -51,6 +52,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.core.symbolic_degree import Degree
+from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.result import prove
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -64,7 +66,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _status(engine, lhs, rhs, reg):
-    return prove(engine, lhs, rhs, registry=reg).status
+    return prove(lhs, rhs, engine=engine, registry=reg).status
 
 
 # --------------------------------------------------------------------- #
@@ -121,7 +123,7 @@ def _declarers(reg, w):
 LEVEL = {"exact": 0, "class": 1, "predicate": 2}
 
 
-@pytest.mark.parametrize("clash", [Graded(1), NonCommuting(), AntiCommuting()])
+@pytest.mark.parametrize("clash", [Graded(1), NonCommuting()])
 @pytest.mark.parametrize("ls,lc", list(iproduct(LEVEL, LEVEL)))
 @pytest.mark.parametrize("scalar_first", [True, False])
 def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scalar_first):
@@ -135,19 +137,21 @@ def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scala
     if not scalar_first:
         steps.reverse()
     D = Derivation("D", degree=0)
+    if lc == "predicate":
+        # an order declaration is never made by a predicate (K-SAG lane E,
+        # E-FIX-3): refused when made, in either order, the registry keeps
+        # the Scalar alone
+        d[ls](Scalar())
+        with pytest.raises(ConflictingDeclarationError):
+            d[lc](clash)
+        assert len(reg._by_predicate) == (1 if ls == "predicate" else 0)
+        assert reg.get(w, type(clash)) is None
+        assert is_real_constant(w, reg)
+        return
     if LEVEL[lc] < LEVEL[ls]:                      # shadowed: accepted
         for s in steps:
             s()
         assert reg.get(w, Scalar) is None
-        assert not is_real_constant(w, reg)
-        assert product_rule(Act(D, w), reg) == Act(D, w)
-        return
-    if lc == "predicate" and ls != "exact":
-        # a predicate cannot be enumerated at declaration time when no
-        # exact instance exists: the contradiction is caught at QUERY
-        # time (default-reject) — w is never certified a constant
-        for s in steps:
-            s()
         assert not is_real_constant(w, reg)
         assert product_rule(Act(D, w), reg) == Act(D, w)
         return
@@ -156,6 +160,10 @@ def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scala
         steps[1]()
     assert len(reg) == 1                           # the refused mutation was undone
     assert is_real_constant(w, reg) == scalar_first
+
+
+class _SubSymbol(Symbol):
+    """A degree-free leaf class below ``Symbol`` (the class-depth corner)."""
 
 
 def test_2_retract_is_rechecked():
@@ -170,14 +178,16 @@ def test_2_retract_is_rechecked():
         reg.retract(x, Graded)
     assert reg.get(x, Graded).degree.as_int() == 0   # unchanged
     assert is_real_constant(x, reg)
-    # retract_for_class likewise
+    # retract_for_class likewise (two degree-free leaf classes, one above
+    # the other: a Graded on Atom is refused since E-FIX-3, its instances
+    # include forms of their own degree)
     reg = PropertyRegistry()
-    reg.declare_for_class(Symbol, Graded(0))
-    reg.declare_for_class(Symbol, Scalar())
-    reg.declare_for_class(Symbol.__mro__[1], Graded(2))
+    reg.declare_for_class(_SubSymbol, Graded(0))
+    reg.declare_for_class(_SubSymbol, Scalar())
+    reg.declare_for_class(Symbol, Graded(2))
     with pytest.raises(ScalarContractError):
-        reg.retract_for_class(Symbol, Graded)
-    assert is_real_constant(Symbol("y"), reg)
+        reg.retract_for_class(_SubSymbol, Graded)
+    assert is_real_constant(_SubSymbol("y"), reg)
     # retracting the shadowing declaration is fine: the symbol becomes
     # the class-level constant it was never said not to be
     reg = PropertyRegistry()
@@ -220,19 +230,28 @@ def test_3_noncommuting_is_never_a_constant():
     assert not is_real_constant(x, reg)
     assert sort_product(Product(D, x), reg)[0] == Product(D, x)
     assert product_rule(Act(D, x), reg) == Act(D, x)
-    # a predicate-level NonCommuting under a class-level Scalar cannot
-    # be enumerated at declaration: the predicate rejects at query time
+    # a predicate-level NonCommuting is never made (E-FIX-3): refused
+    # when declared; the class-level Scalar then answers alone
     reg = PropertyRegistry()
-    reg.declare_for_predicate(lambda e: isinstance(e, Symbol), NonCommuting())
+    with pytest.raises(ConflictingDeclarationError):
+        reg.declare_for_predicate(lambda e: isinstance(e, Symbol), NonCommuting())
     reg.declare_for_class(Symbol, Scalar())
+    assert is_real_constant(Symbol("q"), reg)
+    # the same pair one level up: a class-level NonCommuting over a
+    # predicate-level Scalar shadows it, never a constant
+    reg = PropertyRegistry()
+    reg.declare_for_predicate(lambda e: isinstance(e, Symbol), Scalar())
+    reg.declare_for_class(Symbol, NonCommuting())
     assert not is_real_constant(Symbol("q"), reg)
     assert not annihilates(D, Symbol("q"), reg)
-    # AntiCommuting: a non-zero constant cannot anticommute
+    # AntiCommuting: removed (K-SAG F26-T) — refused before anything is stored, so it never clashes with a
+    # later Scalar and never makes y a non-constant behind the caller's back
     reg = PropertyRegistry()
     y = Symbol("y")
-    reg.declare(y, AntiCommuting())
-    with pytest.raises(ScalarContractError):
-        reg.declare(y, Scalar())
+    with pytest.raises(ConflictingDeclarationError, match="AntiCommuting declaration was removed"):
+        reg.declare(y, AntiCommuting())
+    reg.declare(y, Scalar())
+    assert is_real_constant(y, reg)
 
 
 # --------------------------------------------------------------------- #
@@ -265,7 +284,7 @@ def test_4_oracle_constant_agrees_with_the_engine_predicate_on_function_atoms():
     reg2 = PropertyRegistry()
     reg2.declare_for_predicate(lambda e: True, Scalar())
     reg2.declare(h, Graded(0))
-    reg2.declare_for_class(Symbol, AntiCommuting())
+    reg2.declare_for_class(Symbol, NonCommuting())  # a class-level order declaration over a predicate Scalar
     cases += [(reg2, e) for e in (h, Symbol("t"), PVector("q", degree=0))]
     for r, e in cases:
         assert _declared_constant(e, _Env(r)) == is_real_constant(e, r), e
@@ -303,7 +322,9 @@ def test_5_function_times_derivation_is_a_derivation():
     reg.declare(x, NonCommuting())
     gens = (g,)                                              # a commutative algebra of functions
     assert _is_derivation_expr(Product(f, X), reg, gens)
-    assert not _is_derivation_expr(Product(f, g, X), reg, gens)  # gate 6: ONE atom coefficient
+    # K-SAG A, gate 3 K-2: the kernel certifies a central coefficient built from
+    # commuting function symbols (f·g), not only one atom (gate 6 narrowing lifted)
+    assert _is_derivation_expr(Product(f, g, X), reg, gens)
     assert _is_derivation_expr(Product(c, X, c), reg)        # constants need no algebra
     assert _is_derivation_expr(Product(Integer(2), f, X), reg, gens)
     assert not _is_derivation_expr(Product(f, X), reg)        # unknown algebra: refused
@@ -320,12 +341,22 @@ def test_5_function_times_derivation_is_a_derivation():
         registry=reg, engine=tangent_engine(registry=reg),
     )
     assert chain is not None
-    # and the composition is still refused (M1-2)
+    # and the composition is still refused (M1-2). As an object equality the goal typing refuses it:
+    # X·f = X∘f is an operator, f·X a vector (K-SAG F25G K3 S-1, the ordered product typing). The
+    # strategy's gate types an operator equation APPLIED on the generators (K-SAG F25 round 2 lane P,
+    # K1 M-1), where both sides are functions; the refusal is then the strategy's own: X∘f is no
+    # certified derivation
+    from jacopy.proof.result import goal_gate
+
+    gate = goal_gate(Product(X, f), Product(f, X), reg)
+    assert gate is not None and gate[0] == "INVALID" and "different kinds: operator vs vector" in gate[1], gate
     with pytest.raises(ProofFailure, match="DERIVATIONS only"):
         AgreementOnGenerators(_Alg()).prove(
             Product(X, f), Product(f, X), registry=reg,
             engine=tangent_engine(registry=reg),
         )
+    assert prove(Product(X, f), Product(f, X), engine=tangent_engine(registry=reg), registry=reg,
+                 method=AgreementOnGenerators(_Alg())).status != "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -346,7 +377,7 @@ def test_6_negative_scalar_answers_are_not_hypotheses():
         c = Symbol("c")
         reg.declare(c, Scalar())
         assert is_real_constant(c, reg)
-    assert {entry[1] for entry in log if entry[0] == c} == {Scalar, Graded, NonCommuting, AntiCommuting}
+    assert {entry[1] for entry in log if entry[0] == c} == {Scalar, Graded, NonCommuting}
     # the contract: a Leibniz proof for FUNCTIONS stays citable where
     # one of them is later a constant (constants are functions) …
     eng = tangent_engine(registry=reg)
@@ -365,7 +396,7 @@ def test_6_negative_scalar_answers_are_not_hypotheses():
     assert unmet(facts, const) == ()
     # … while a proof that USED "c is Scalar" is not citable where c is
     # a function (the positive fact is recorded)
-    r2 = prove(eng, Act(X, c), Integer(0), registry=reg)
+    r2 = prove(Act(X, c), Integer(0), engine=eng, registry=reg)
     assert r2.closed
     facts2 = tuple(
         fact for step in r2.chain for fact in (getattr(step, "registry_facts", ()) or ())

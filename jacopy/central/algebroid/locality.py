@@ -28,6 +28,7 @@ machinery, so ``C^∞``-linearity of ``𝒫`` is already definitional.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer
@@ -37,6 +38,7 @@ from jacopy.central.algebroid.context import (
     AnchoredVF,
     CoboundaryForm,
     LocalityOperator,
+    owned_by,
 )
 from jacopy.central.algebroid.operators import MappedSection, SectionMap
 
@@ -70,7 +72,7 @@ class LocalityProjector(SectionMap):
     ) -> None:
         if not isinstance(alg, Algebroid):
             raise TypeError("LocalityProjector expects an Algebroid")
-        if alg.is_tangent:
+        if is_tangent_bundle(alg.bundle):
             raise ValueError(
                 "the tangent algebroid has no locality operator, hence "
                 "no locality projector"
@@ -89,21 +91,43 @@ class LocalityProjector(SectionMap):
     def algebroid(self) -> Algebroid:
         return self._algebroid
 
+    def _key(self):
+        # a projector is a map OF ITS ALGEBROID: another algebroid's (or a
+        # plain section map's) "P" is another map (T2a-K4)
+        return SectionMap._key(self) + (self._algebroid.carrier, self._admissible)
+
+    def is_map_of(self, node) -> bool:
+        """``node`` is an image under THIS projector (map identity, not its name)."""
+        return isinstance(node, MappedSection) and node.map == self
+
     @property
     def admissible(self) -> bool:
         return self._admissible
 
-    def rules(self):
+    def rely_on_regularity(self) -> None:
+        """A verdict that uses this projector uses its EXISTENCE, i.e. the
+        algebroid's ``regular`` declaration (ker ρ a subbundle, MC Def 3.9):
+        recorded through THE channel :func:`jacopy.core.trust.rely_on` (the
+        structure's declaration; were it not declared, the caller's
+        assumption — never silent). K-SAG F25-S."""
+        from jacopy.core.trust import rely_on  # noqa: WPS433
+        from jacopy.proof.declarations import Licence  # noqa: WPS433
+
+        rely_on(Licence(self._algebroid, "regular"), self._algebroid, self,
+                f"exists: ker(rho) of {self._algebroid.name} is a subbundle (the regular precondition)",
+                claim="regular")
+
+    def rules(self, registry=None):
         """The projector's defining engine rules (two for
         [MC Def 3.10]; plus idempotence under the admissible-paper
         definition)."""
         base = (
-            LocalityProjectorAbsorptionDefinition(self),
-            LocalityProjectorKernelDefinition(self),
+            LocalityProjectorAbsorptionDefinition(self, registry),
+            LocalityProjectorKernelDefinition(self, registry),
         )
         if self._admissible:
             return base + (
-                LocalityProjectorIdempotenceDefinition(self),
+                LocalityProjectorIdempotenceDefinition(self, registry),
             )
         return base
 
@@ -126,7 +150,8 @@ class LocalityProjectorAbsorptionDefinition(Definition):
         cite("DereliDogan2020", "Definition 3.6"),
     )
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -135,21 +160,27 @@ class LocalityProjectorAbsorptionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
-        if not (
-            isinstance(expr, MappedSection)
-            and expr.map_name == self._projector.name
-        ):
+        if not self._projector.is_map_of(expr):
             return False
         inner = expr.section
         return (
             isinstance(inner, LocalityOperator)
-            and inner.algebroid_name == alg.name
+            and owned_by(alg, inner)  # carrier, not name
             and isinstance(inner.form, CoboundaryForm)
-            and inner.form.algebroid_name == alg.name
+            and owned_by(alg, inner.form)
         )
 
+
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return expr.section
 
 
@@ -163,7 +194,8 @@ class LocalityProjectorIdempotenceDefinition(Definition):
     anchor = MappedSection
     source = cite("DereliDogan2023", "Definition 3.8, condition 2")
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing; K-SAG F25G3 K4X-D A-5)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -171,22 +203,27 @@ class LocalityProjectorIdempotenceDefinition(Definition):
             "P(P(L(ω,u,v))) = P(L(ω,u,v))  (P|_ker ρ = id)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
-        if not (
-            isinstance(expr, MappedSection)
-            and expr.map_name == self._projector.name
-        ):
+        if not self._projector.is_map_of(expr):
             return False
         inner = expr.section
         return (
-            isinstance(inner, MappedSection)
-            and inner.map_name == self._projector.name
+            self._projector.is_map_of(inner)
             and isinstance(inner.section, LocalityOperator)
-            and inner.section.algebroid_name == alg.name
+            and owned_by(alg, inner.section)  # carrier, not name
         )
 
+
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return expr.section
 
 
@@ -202,7 +239,8 @@ class LocalityProjectorKernelDefinition(Definition):
         cite("DereliDogan2023", "Definition 3.8, condition 1"),
     )
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing; K-SAG F25G3 K4X-D A-5)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -210,20 +248,28 @@ class LocalityProjectorKernelDefinition(Definition):
             "ρ(P(L(ω,u,v))) = 0  (im(L̂) ⊂ ker ρ)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
         if not (
             isinstance(expr, AnchoredVF)
-            and expr.algebroid_name == alg.name
+            and owned_by(alg, expr)  # the algebroid's own anchor (carrier + anchor)
         ):
             return False
         sec = expr.section
         return (
-            isinstance(sec, MappedSection)
-            and sec.map_name == self._projector.name
+            self._projector.is_map_of(sec)
             and isinstance(sec.section, LocalityOperator)
-            and sec.section.algebroid_name == alg.name
+            and owned_by(alg, sec.section)
         )
 
+
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return Integer(0)

@@ -61,6 +61,11 @@ class BracketApply(Expr):
 
     __slots__ = ("_bracket", "_a", "_b")
 
+    #: field contract (jacopy.core.fields): the bracket object (and the
+    #: Exprs its identity holds, e.g. a derived bracket's generator) is a
+    #: structure REFERENCE — identity, never walked nor substituted
+    reference_fields = ("_bracket",)
+
     def __init__(
         self, bracket: "GradedBracket", a: Expr, b: Expr
     ) -> None:
@@ -96,13 +101,41 @@ class BracketApply(Expr):
     def _rebuild(self, new_children: Tuple[Expr, ...]) -> Expr:
         # Default ``type(self)(*children)`` would drop the bracket
         # reference, since it lives outside the children tuple.
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if len(new_children) != 2:
             raise ValueError(
                 "BracketApply._rebuild expects exactly 2 children "
                 f"(a, b), got {len(new_children)}"
             )
         a, b = new_children
-        return BracketApply(self._bracket, a, b)
+        return rebuilt_as(self, BracketApply(self._bracket, a, b))
+
+    def slot_symmetry(self, registry: Optional[PropertyRegistry] = None):
+        """THE slot-symmetry declaration of a bracket value
+        (:mod:`jacopy.core.symmetry`): for a bracket ASSERTED graded
+        antisymmetric, ``[a, b] = −(−1)^{s(a)s(b)}[b, a]`` with the
+        shifted degrees ``s`` (:meth:`GradedBracket.operand_degree`);
+        an undeterminable or symbolic parity leaves the order."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        from jacopy.core.trust import is_library_class
+
+        if not is_library_class(type(self._bracket)) or not self._bracket.is_graded_antisymmetric:
+            return None  # a caller's bracket class grants no symmetry (review E-2)
+
+        def parity(x):  # the (possibly symbolic) degree: canonical_slots decides each swap
+            try:
+                return self._bracket.operand_degree(x, registry)
+            except ValueError:
+                return None
+
+        return SymmetryView(
+            SlotSymmetry("graded", 2, epsilon=-1),
+            (self._a, self._b),
+            lambda items: BracketApply(self._bracket, *items),
+            (parity(self._a), parity(self._b)),
+        )
 
     def _key(self) -> Any:
         return (self._bracket, self._a, self._b)

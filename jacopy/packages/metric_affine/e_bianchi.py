@@ -66,6 +66,7 @@ from jacopy.packages.metric_affine.modified import (
     modified_torsion,
     projected_curvature,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _cyc(f, u, v, w):
@@ -75,7 +76,7 @@ def _cyc(f, u, v, w):
 
 def _cov(conn: Connection, direction: Expr, arg: Expr) -> Expr:
     return Act(
-        CovariantOp(conn.name, direction, bundle=conn.bundle), arg
+        conn.op(direction), arg
     )
 
 
@@ -95,6 +96,7 @@ def covariant_modified_torsion_derivative(
     )
 
 
+@prover()
 def prove_e_bianchi_first_identity(
     alg: Algebroid,
     conn: Connection,
@@ -106,7 +108,7 @@ def prove_e_bianchi_first_identity(
     *,
     registry: Optional[PropertyRegistry] = None,
     admissible: bool = False,
-) -> ProofChain:
+) -> ProofResult:
     """E-Bianchi I (see module docstring). With
     ``admissible=False``: the full identity form, NO declarations.
     With ``admissible=True``: the admissibility declaration is
@@ -157,15 +159,10 @@ def prove_e_bianchi_first_identity(
     ]
     engine = _engine(alg, fr, registry, projectors=(projector,))
     if admissible:
-        engine.register(AdmissibilityDeclaration(alg, conn, fr))
+        engine.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
     else:
         rhs_terms.append(Neg(_cyc(defect_block, u, v, w)))
-    return ExpandAndSimplify().prove(
-        lhs,
-        Sum(*rhs_terms),
-        registry=registry,
-        engine=engine,
-    )
+    return _kernel_prove(lhs, Sum(*rhs_terms), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
 # --------------------------------------------------------------------- #
@@ -173,8 +170,12 @@ def prove_e_bianchi_first_identity(
 # --------------------------------------------------------------------- #
 
 
-def _lam(alg, conn, fr, a, b, *, bound="s"):
-    """``Λ(a,b) = Σ_s L(e^s, ∇_{e_s}a, b)`` as a section."""
+def _lam(alg, conn, fr, a, b, *, bound=None):
+    """``Λ(a,b) = Σ_s L(e^s, ∇_{e_s}a, b)`` as a section (the bound label
+    never captures a free index of ``a`` / ``b``; T2b L4-1)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (a, b), on_capture="fresh")
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.algebroid.context import LocalityOperator
@@ -183,7 +184,7 @@ def _lam(alg, conn, fr, a, b, *, bound="s"):
         FrameIndex(bound),
         fr,
         LocalityOperator(
-            alg.name,
+            alg,
             fr.dual().field(bound),
             conn(fr.field(bound), a),
             b,
@@ -191,8 +192,11 @@ def _lam(alg, conn, fr, a, b, *, bound="s"):
     )
 
 
-def _lam_hat(alg, conn, fr, projector, a, b, *, bound="s"):
-    """``Λ̂(a,b) = Σ_s 𝒫L(e^s, ∇_{e_s}a, b)``."""
+def _lam_hat(alg, conn, fr, projector, a, b, *, bound=None):
+    """``Λ̂(a,b) = Σ_s 𝒫L(e^s, ∇_{e_s}a, b)`` (capture-free bound label)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (a, b), on_capture="fresh")
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.algebroid.context import LocalityOperator
@@ -202,7 +206,7 @@ def _lam_hat(alg, conn, fr, projector, a, b, *, bound="s"):
         fr,
         projector(
             LocalityOperator(
-                alg.name,
+                alg,
                 fr.dual().field(bound),
                 conn(fr.field(bound), a),
                 b,
@@ -228,6 +232,7 @@ def projected_modified_bracket(alg, conn, fr, projector, p, q) -> Expr:
     )
 
 
+@prover()
 def prove_e_bianchi_second_identity(
     alg: Algebroid,
     conn: Connection,
@@ -239,7 +244,7 @@ def prove_e_bianchi_second_identity(
     x: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """E-Bianchi II, identity form (ARBITRARY connection, hand-
     derived from the engine's residual and machine-verified —
     purely definitional, no declarations):
@@ -263,7 +268,7 @@ def prove_e_bianchi_second_identity(
 
     def cov(direction, arg):
         return Act(
-            CovariantOp(conn.name, direction, bundle=conn.bundle),
+            conn.op(direction),
             arg,
         )
 
@@ -330,9 +335,4 @@ def prove_e_bianchi_second_identity(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry, projectors=(projector,)),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry, projectors=(projector,)))

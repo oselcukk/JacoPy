@@ -94,8 +94,12 @@ class VectorField(Derivation):
     def section_value(self) -> bool:
         """A section of a bundle other than TM acts on functions only
         through the anchor (``u(f) := ρ(u)(f)`` is spelled with
-        ``A.anchor`` / ``A.act``): it is a VALUE, not a derivation."""
-        return not isinstance(self._bundle, TangentBundle)
+        ``A.anchor`` / ``A.act``): it is a VALUE, not a derivation. "TM" is
+        THE tangent-bundle test (:func:`jacopy.core.trust.is_tangent_bundle`:
+        a caller's subclass of TangentBundle is not TM; K-60 / RG3)."""
+        from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+        return not is_tangent_bundle(self._bundle)
 
     @property
     def wedge_degree(self):
@@ -105,6 +109,19 @@ class VectorField(Derivation):
         from jacopy.core.symbolic_degree import Degree
 
         return Degree.const(1)
+
+    def with_name(self, name: str) -> "VectorField":
+        """The same section under another name (binding contract,
+        :func:`jacopy.core.binding.renamed_atom`). Defined for exactly
+        this class: a subclass whose name carries structure must give
+        its own."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        if type(self) is not VectorField:
+            from jacopy.errors import JacoPyTypeError
+
+            raise JacoPyTypeError(f"{type(self).__name__} does not define with_name")
+        return rebuilt_as(self, VectorField(name, bundle=self._bundle, degree=self._degree))
 
     def _key(self) -> Any:
         return (self._name, self._degree, self._bundle)

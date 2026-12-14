@@ -64,22 +64,23 @@ from jacopy.central.objects.frame import Frame, IndexLike
 from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.locality import LocalityProjector
 from jacopy.packages.metric_affine.derived import (
+    _own_projector,
     d_derived,
     derived_algebroid,
-    derived_is_projected,
 )
 from jacopy.packages.metric_affine.frame_components import (
     ConnectionFormEvaluationDefinition,
     FrameConnectionCoefficientDefinition,
     FramePairingScalarDefinition,
     FramePairingSplitDefinition,
-    check_bound_index,
+    bound_index_label,
     connection_form,
 )
 from jacopy.packages.metric_affine.modified import (
     modified_torsion,
     projected_curvature,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 #: Literature anchor of the two theorems (metadata only).
 SOURCE = cite("DereliDogan2023", "Proposition 3.9, Eq. (3.48)")
@@ -112,7 +113,6 @@ def e_cartan_engine(
     )
     from jacopy.central.algebroid.calculus import algebroid_calculus
     from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
-    from jacopy.central.tangent.definitions import FrameDualityDefinition
     from jacopy.packages.metric_affine.decomposition import (
         ConnectionFrameDecompositionDefinition,
     )
@@ -122,9 +122,9 @@ def e_cartan_engine(
     )
     from jacopy.packages.metric_affine.modified import _engine
 
-    projected_bracket = derived_is_projected(base, derived)
-    if projected_bracket and projector is None:
-        raise ValueError("the projected derived context E^∇̂ needs the projector")
+    # the context's own connection and frame; a projected context needs its
+    # own projector, an unprojected one may be given the base's (its rules)
+    own_projector = _own_projector(base, derived, conn, fr, projector, exact=False)
     engine = _engine(
         base, fr, registry,
         projectors=(projector,) if projector is not None else (),
@@ -133,17 +133,14 @@ def e_cartan_engine(
     engine.register(IntrinsicDDefinition(calc, registry))
     engine.register(IntrinsicLDefinition(calc, registry))
     engine.register(
-        DerivedBracketBridgeDefinition(
-            base, derived, conn, fr,
-            projector if projected_bracket else None,
-        )
+        DerivedBracketBridgeDefinition(base, derived, conn, fr, own_projector)
     )
     engine.register(DerivedAnchorBridgeDefinition(base, derived))
     if decomposed:
         engine.register(ConnectionFrameDecompositionDefinition(conn, fr))
     engine.register(ConnectionFormEvaluationDefinition(conn, fr))
     engine.register(WedgeEvalDefinition(registry))
-    engine.register(FrameDualityDefinition())
+    # (frame duality is the algebroid engine's own)
     engine.register(FramePairingSplitDefinition())
     engine.register(FrameConnectionCoefficientDefinition())
     engine.register(FramePairingScalarDefinition(registry))
@@ -162,20 +159,23 @@ def e_cartan_first_sides(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     projected_d: bool = False,
+    projector: Optional[LocalityProjector] = None,
 ):
     """``(lhs, rhs, derived)`` of the first equation on ``(e_b, e_c)``:
     ``⟨e^a, ᴸT(e_b,e_c)⟩`` and
     ``d(∇)e^a(e_b,e_c) + (Σ_s ω^a_s ∧ e^s)(e_b,e_c)``
-    (``projected_d=True`` puts ``d̂(∇)`` in — a WRONG statement, kept
-    for the honest-failure test)."""
+    (``projected_d=True`` puts ``d̂(∇)`` of ``E^∇̂`` with ``projector`` in
+    — a WRONG statement, kept for the honest-failure test)."""
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, a, b, c)
-    derived = derived_algebroid(base, projected=projected_d)
+    if projected_d and projector is None:
+        raise ValueError("projected_d=True: d̂(∇) is the derivative of E^∇̂, which needs its projector (projector=)")
+    bound = bound_index_label(bound, a, b, c)
+    derived = derived_algebroid(base, conn, projector=projector if projected_d else None)
     e_up = fr.dual().field(a)
     eb, ec = fr.field(b), fr.field(c)
     wedge_sum = IndexedSum(
@@ -188,6 +188,7 @@ def e_cartan_first_sides(
     return lhs, rhs, derived
 
 
+@prover()
 def prove_e_cartan_first(
     base: Algebroid,
     conn: Connection,
@@ -196,9 +197,9 @@ def prove_e_cartan_first(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.9, first of (3.48)], frame-evaluated:
 
     ``⟨e^a, ᴸT(e_b,e_c)⟩ = d(∇)e^a(e_b,e_c) + (Σ_s ω^a_s ∧ e^s)(e_b,e_c)``
@@ -208,12 +209,7 @@ def prove_e_cartan_first(
     lhs, rhs, derived = e_cartan_first_sides(
         base, conn, fr, a, b, c, bound=bound
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=e_cartan_engine(base, derived, conn, fr, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=e_cartan_engine(base, derived, conn, fr, registry=registry))
 
 
 def e_cartan_second_sides(
@@ -226,7 +222,7 @@ def e_cartan_second_sides(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     projected_d: bool = True,
 ):
     """``(lhs, rhs, derived)`` of the second equation on ``(e_c, e_d)``:
@@ -238,8 +234,11 @@ def e_cartan_second_sides(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, a, b, c, d)
-    derived = derived_algebroid(base, projected=projected_d)
+    if projector is None:  # both sides are stated with it: without one the helper stated d(∇) for d̂(∇) in silence
+        raise ValueError("e_cartan_second_sides: the second equation is stated with the locality projector of E^∇̂ "
+                         "(projector=); projected_d=False only puts d(∇) on the right-hand side")
+    bound = bound_index_label(bound, a, b, c, d)
+    derived = derived_algebroid(base, conn, projector=projector if projected_d else None)
     ec, ed = fr.field(c), fr.field(d)
     lhs = Pairing(
         fr.dual().field(a),
@@ -260,6 +259,7 @@ def e_cartan_second_sides(
     return lhs, rhs, derived
 
 
+@prover()
 def prove_e_cartan_second(
     base: Algebroid,
     conn: Connection,
@@ -270,9 +270,9 @@ def prove_e_cartan_second(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.9, second of (3.48)], frame-evaluated:
 
     ``⟨e^a, ᴸ̂R(e_c,e_d)e_b⟩ = d̂(∇)ω^a_b(e_c,e_d) + (Σ_s ω^a_s ∧ ω^s_b)(e_c,e_d)``
@@ -282,11 +282,7 @@ def prove_e_cartan_second(
     lhs, rhs, derived = e_cartan_second_sides(
         base, conn, fr, projector, a, b, c, d, bound=bound
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=e_cartan_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=e_cartan_engine(
             base,
             derived,
             conn,
@@ -294,8 +290,7 @@ def prove_e_cartan_second(
             registry=registry,
             projector=projector,
             decomposed=True,
-        ),
-    )
+        ))
 
 
 __all__ = [

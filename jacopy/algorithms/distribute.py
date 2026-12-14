@@ -22,33 +22,40 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from jacopy.algorithms.base import Algorithm
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.core.expr import Expr, One, Product, Sum
+from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def distribute(expr: Expr) -> Expr:
     """Fully distribute products over sums, bottom-up.
 
     Idempotent on results: once every Product contains no Sum factor,
-    :func:`distribute` returns the input.
+    :func:`distribute` returns the input. Through EVERY edge, the
+    ``rewritable_slots`` as the children (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item 6):
+    ``ι_((a + b)·X)`` is ``ι_(a·X + b·X)``.
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(distribute(c) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(distribute(e) if isinstance(e, Expr) else e for e in old)
 
-    if isinstance(expr, Product):
-        return _distribute_product(new_children)
+    if library_instance(expr, Product):
+        return _distribute_product(new_edges)
     from jacopy.core.wedge import Wedge
 
-    if isinstance(expr, Wedge) and any(
-        isinstance(c, Sum) for c in new_children
+    if library_instance(expr, Wedge) and any(
+        library_instance(c, Sum) for c in new_edges
     ):
         # Wedge multilinearity (sign-free): (a+b) ∧ c = a∧c + b∧c —
         # needed for SN graded
         # antisymmetry at p, q ≥ 2.
-        return _distribute_wedge(new_children)
-    return expr._rebuild(new_children)
+        return _distribute_wedge(new_edges)
+    return rebuild(expr, new_edges)
 
 
 def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
@@ -56,7 +63,7 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
     from jacopy.core.wedge import Wedge
 
     for i, f in enumerate(factors):
-        if isinstance(f, Sum):
+        if library_instance(f, Sum):
             left = factors[:i]
             right = factors[i + 1:]
             terms: List[Expr] = []
@@ -69,9 +76,11 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
                 )
                 terms.append(distribute(sub))
             if not terms:
+                # an empty Sum factor (the numeral 0): kept for the typed zero
+                # judgment, as in a product (see _distribute_product)
                 from jacopy.core.expr import Zero
 
-                return Zero
+                return Wedge(*left, Zero, *right)
             if len(terms) == 1:
                 return terms[0]
             return Sum.make(*terms)
@@ -81,7 +90,7 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
 def _distribute_product(factors: Tuple[Expr, ...]) -> Expr:
     """Expand the first Sum factor; recurse on each resulting term."""
     for i, f in enumerate(factors):
-        if isinstance(f, Sum):
+        if library_instance(f, Sum):
             left = factors[:i]
             right = factors[i + 1:]
             terms: List[Expr] = []
@@ -96,11 +105,12 @@ def _distribute_product(factors: Tuple[Expr, ...]) -> Expr:
                 # benefits from a second sweep.
                 terms.append(distribute(sub))
             if not terms:
-                # f was an empty Sum, algebraically zero, so the whole
-                # product is zero. Empty sums shouldn't normally reach
-                # here (smart-ctor collapses them), but handle defensively.
+                # f was an empty Sum (the numeral 0). Empty sums shouldn't
+                # normally reach here (smart-ctor collapses them); the product
+                # is kept with a 0 factor: whether it is the zero is THE typed
+                # zero judgment's decision (simplify.absorb_zero_products)
                 from jacopy.core.expr import Zero
-                return Zero
+                return Product(*left, Zero, *right)
             if len(terms) == 1:
                 return terms[0]
             # Use Sum.make so nested Sums produced by the recursive
@@ -120,9 +130,9 @@ class Distribute(Algorithm):
     """:class:`Algorithm` wrapper around :func:`distribute`."""
 
     def can_apply(self, expr: Expr) -> bool:
-        for node in expr.walk():
-            if isinstance(node, Product):
-                if any(isinstance(c, Sum) for c in node.children):
+        for node in iter_pass_nodes(expr):
+            if library_instance(node, Product):
+                if any(library_instance(c, Sum) for c in node.children):
                     return True
         return False
 

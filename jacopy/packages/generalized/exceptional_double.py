@@ -2,7 +2,8 @@
 The EXCEPTIONAL DRINFEL'D DOUBLE identification (the question left
 open at the end of ``examples/bracket_twist_research_interface``):
 the exceptional Courant bracket on ``TM ⊕ Λ² ⊕ Λ⁵`` rotated by the
-E6 twist ``Ψ_Π`` [E6 paper (4.10)-(4.14)] IS the Drinfel'd double of
+E6 twist ``Ψ_Π`` [unpublished manuscript (in preparation), manuscript
+Eqs. (4.10)-(4.14)] IS the Drinfel'd double of
 ``A = TM`` and ``Z = Λ² ⊕ Λ⁵`` built from the block map
 
     Π : Z → TM,   Π(ω₂, ω₅) = Π₃ω₂ + Π̂ω₅,   Π̂ := Π₆ + Π₃⊛Π₃,
@@ -62,7 +63,7 @@ Poisson).
     ``ℒ_{Π̂ω}η − ι_{Π̂η}dω``. NOTE: ``Π̂`` is a
     ``TM``-valued map, NOT a 6-vector in general — ``Π₃⊛Π₃`` is
     alternating in its five covector slots but not in the sixth (the
-    E6 paper's (4.13) has the free index ``c``; e.g. on ℝ⁵ with
+    manuscript Eq. (4.13) has the free index ``c``; e.g. on ℝ⁵ with
     ``Π₃ = e₀₁₂ + e₀₃₄``, ``⟨e⁰, ⊛(e⁰¹²³⁴)⟩ = 1`` although ``e⁰``
     repeats). So ``R′₅₅ = 0`` is a condition on the map, not the
     fundamental identity of a Nambu 6-vector;
@@ -76,26 +77,26 @@ Poisson).
   ω₂∧η₂``) — declaration-free; hence the Drinfel'd conditions force
   ``Π D′⟨ω,η⟩ = 0``, the exceptional face of the ``g_Z``-family
   consequence of the fundamental identity
-  (:class:`jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition`).
+  (:func:`jacopy.packages.drinfeld.tilde_calculus.fi_pairing_swap`).
 
-Citation note: every bare (4.10)–(4.15) in this module is a number of
-the "E6 paper" — an UNIDENTIFIED source that is NOT in the repository
-(authors / arXiv id were never recorded), so these numbers are
-unverified. They are not arXiv:2409.11973 [TW] equation numbers.
+Citation note: every bare (4.10)–(4.15) in this module is a manuscript
+equation number of an unpublished manuscript (in preparation), so these
+numbers are unverified. They are not arXiv:2409.11973 [TW] equation
+numbers.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.cartan import L as _L
 from jacopy.central.tangent.exterior import d
@@ -274,7 +275,8 @@ def _engine(N3, N6, registry, *, declare_fi: bool = False):
     slot additivity + multivector-interior and sharp linearities for
     both structures + concrete-degree wedge order); ``declare_fi``
     adds the DECLARED fundamental identity of ``Π₃`` (bracket-
-    morphism face and its ``g_Z`` consequence)."""
+    morphism face; its ``g_Z`` consequence is a derived record the
+    builder cites, ``tilde_calculus.retry_with_pairing_swaps``)."""
     from jacopy.central.calculus import (
         OperatorSlotAdditivityDefinition,
     )
@@ -290,7 +292,7 @@ def _engine(N3, N6, registry, *, declare_fi: bool = False):
     )
 
     eng = nambu_tilde_engine(N3, registry, declare_fi=declare_fi)
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     eng.register(MultivectorInteriorLinearityDefinition(registry))
     eng.register(NambuSharpLinearityDefinition(N3, registry))
     eng.register(NambuSharpLinearityDefinition(N6, registry))
@@ -307,42 +309,22 @@ def _normalize(engine, expr: Expr, registry) -> Expr:
 def _zero_theorem(
     name: str,
     statement: str,
-    diffs: Sequence[Expr],
+    diffs,
     engine,
     registry,
     *,
     from_axioms,
     notes: str,
-    labels: Sequence[str],
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:200]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification="engine normal form",
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires()
-    return chain, theorem
+    labels,
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes,
+    )
 
 
 _DEFS = (
@@ -356,6 +338,7 @@ _DEFS = (
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_rotated_is_exceptional_double_plus_r(
     N3,
     N6,
@@ -368,7 +351,7 @@ def prove_rotated_is_exceptional_double_plus_r(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """THE IDENTIFICATION, declaration-free:
 
         Ψ_Π⁻¹[Ψ_Π x, Ψ_Π y]_exc = [x,y]_double + (R′(ω,η), 0, 0)
@@ -402,8 +385,8 @@ def prove_rotated_is_exceptional_double_plus_r(
         from_axioms=_DEFS
         + ("Cartan magic formula (engine rule)",),
         notes="exceptional analogue of twist.prove_pi_twist_vec_is_"
-        "nambu_plus_r; unidentified 'E6 paper' (not in the repository) "
-        "(4.10)-(4.14) territory",
+        "nambu_plus_r; unpublished manuscript (in preparation), "
+        "manuscript Eqs. (4.10)-(4.14) territory",
         labels=(
             "vector slot: rotated − double − R′ on the probe "
             "normalizes to 0",
@@ -413,6 +396,7 @@ def prove_rotated_is_exceptional_double_plus_r(
     )
 
 
+@prover()
 def prove_exceptional_r_twist_bidegree_split(
     N3,
     N6,
@@ -423,7 +407,7 @@ def prove_exceptional_r_twist_bidegree_split(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′(ω,η) = R′₂₂ + R′₂₅ + R′₅₂ + R′₅₅`` with the closed-form
     pieces of :func:`exceptional_r_twist_components` — declaration-
     free (probe ``h``). The exceptional Drinfel'd conditions are the
@@ -448,9 +432,10 @@ def prove_exceptional_r_twist_bidegree_split(
         notes="the four pieces vanish independently (set the other "
         "slots to zero)",
         labels=("R′ − Σ R′ᵢⱼ on the probe normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r22_reduces_to_lifted_cross_term(
     N3,
     N6,
@@ -460,7 +445,7 @@ def prove_r22_reduces_to_lifted_cross_term(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Under the DECLARED fundamental identity of ``Π₃``,
 
         R′₂₂(ω₂,η₂) = Π̂(η₂ ∧ dω₂),   Π̂ = Π₆ + Π₃⊛Π₃
@@ -476,36 +461,45 @@ def prove_r22_reduces_to_lifted_cross_term(
             "R′₂₂ − Π̂(η₂∧dω₂) is the Nambu derived twist of Π₃, "
             "which does not vanish for an arbitrary trivector"
         )
-    engine = _engine(N3, N6, registry, declare_fi=True)
+    from jacopy.packages.drinfeld.tilde_calculus import retry_with_pairing_swaps
+
     parts = exceptional_r_twist_components(
         N3, N6, om2, Integer(0), et2, Integer(0)
     )
     diff = Sum(
         parts["22"], Neg(pi_hat(N3, N6, Wedge(et2, d(om2))))
     )
-    return _zero_theorem(
-        "r22_reduces_to_lifted_cross_term",
-        "R′₂₂(ω₂,η₂) = (Π₆ + Π₃⊛Π₃)(η₂∧dω₂) under the declared "
-        "fundamental identity of Π₃ — the Nambu derived twist of Π₃ "
-        "vanishes and the cross-term lifted by the Λ⁵ → TM block "
-        "remains",
-        [Act(diff, h)],
-        engine,
-        registry,
-        from_axioms=_DEFS
-        + (
-            "declared fundamental identity of Π₃ (bracket-morphism "
-            "face) and its g_Z consequence",
-        ),
-        notes="a Nambu-Poisson Π₃ turns the first Drinfel'd condition "
-        "into Π̂(η₂∧dω₂) = 0 for all 2-forms",
-        labels=(
-            "R′₂₂ − Π̂(η₂∧dω₂) on the probe normalizes to 0 "
-            "(declared FI of Π₃)",
-        ),
-    )
+
+    def attempt(engine):
+        return _zero_theorem(
+            "r22_reduces_to_lifted_cross_term",
+            "R′₂₂(ω₂,η₂) = (Π₆ + Π₃⊛Π₃)(η₂∧dω₂) under the declared "
+            "fundamental identity of Π₃ — the Nambu derived twist of Π₃ "
+            "vanishes and the cross-term lifted by the Λ⁵ → TM block "
+            "remains",
+            [Act(diff, h)],
+            engine,
+            registry,
+            from_axioms=_DEFS
+            + (
+                "declared fundamental identity of Π₃ (bracket-morphism "
+                "face) and its g_Z consequence (a derived record)",
+            ),
+            notes="a Nambu-Poisson Π₃ turns the first Drinfel'd condition "
+            "into Π̂(η₂∧dω₂) = 0 for all 2-forms",
+            labels=(
+                "R′₂₂ − Π̂(η₂∧dω₂) on the probe normalizes to 0 "
+                "(declared FI of Π₃)",
+            ),
+        )[0]
+
+    # the g_Z consequence of the FI enters as records derived from the
+    # declared FI of Π₃ where the residual shows it, never as a rule
+    return retry_with_pairing_swaps(
+        N3, attempt, make_engine=lambda: _engine(N3, N6, registry, declare_fi=True), registry=registry)
 
 
+@prover()
 def prove_r25_is_lie_tilde_equivariance_defect(
     N3,
     N6,
@@ -514,7 +508,7 @@ def prove_r25_is_lie_tilde_equivariance_defect(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′₂₅(ω₂,η₅) = ℒ̃_{ω₂}(Π̂η₅) − Π̂(ℒ_{Π₃ω₂}η₅)`` with
     ``ℒ̃_{ω₂}W = [Π₃ω₂,W] + Π₃(ι_W dω₂)`` the Π₃ tilde Lie
     derivative — the second Drinfel'd condition says the Λ⁵ → TM
@@ -544,9 +538,10 @@ def prove_r25_is_lie_tilde_equivariance_defect(
         labels=(
             "R′₂₅ − equivariance defect on the probe normalizes to 0",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_exceptional_r_twist_symmetric_part(
     N3,
     N6,
@@ -557,7 +552,7 @@ def prove_exceptional_r_twist_symmetric_part(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′(ω,η) + R′(η,ω) = −Π₃ dP₂′(ω,η) − Π̂ dP₅′(ω,η)`` with
     ``P′`` the transported pairing on pure forms — declaration-free.
     Consequence: the Drinfel'd conditions force ``Π D′⟨ω,η⟩ = 0`` (the
@@ -592,4 +587,4 @@ def prove_exceptional_r_twist_symmetric_part(
         labels=(
             "sym R′ + Π₃dP₂′ + Π̂dP₅′ on the probe normalizes to 0",
         ),
-    )
+    )[0]

@@ -56,7 +56,9 @@ def _cited_engine(E, thm, reg, *, mode="efficient"):
 class TestFlagshipTheorem:
     def test_closes_under_leibniz(self, setup):
         reg, f, E, u, v = setup
-        chain, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert chain.steps
         assert thm.lhs == E.anchor(E.bracket(u, v))
         assert thm.rhs == LieBracketVF(E.anchor(u), E.anchor(v))
@@ -66,7 +68,9 @@ class TestFlagshipTheorem:
         """The nested step record must show BOTH inputs — and no other
         declared axiom (there is none to use)."""
         reg, f, E, u, v = setup
-        chain, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         rules = {s.rule for s in _walk(chain.steps)}
         assert any("right-Leibniz (E)" in r for r in rules)
         assert any("Leibniz-Jacobi (E)" in r for r in rules)
@@ -80,7 +84,7 @@ class TestFlagshipTheorem:
         """The two generator-agreement inferences are named steps, not
         silent jumps."""
         reg, f, E, u, v = setup
-        chain, _ = prove_anchor_morphism(E, u, v, f, registry=reg)
+        chain = prove_anchor_morphism(E, u, v, f, registry=reg).chain
         rules = [s.rule for s in chain.steps]
         assert "agreement on generators (w)" in rules
         assert "agreement on generators (f)" in rules
@@ -88,14 +92,18 @@ class TestFlagshipTheorem:
     def test_explicit_auxiliary_section(self, setup):
         reg, f, E, u, v = setup
         (z,) = E.sections("z")
-        chain, thm = prove_anchor_morphism(E, u, v, f, w=z, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, w=z, registry=reg)
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert chain.steps and thm.lhs == E.anchor(E.bracket(u, v))
 
     def test_fresh_w_avoids_name_collision(self, setup):
         """Sections named w must not collide with the auxiliary."""
         reg, f, E, *_ = setup
         a, b = E.sections("w z")
-        chain, thm = prove_anchor_morphism(E, a, b, f, registry=reg)
+        _res = prove_anchor_morphism(E, a, b, f, registry=reg)
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert thm.lhs == E.anchor(E.bracket(a, b))
 
 
@@ -140,7 +148,8 @@ class TestCitation:
         """ρ([u,v])(f) = [ρ(u), ρ(v)](f) — demo 3a's honest failure,
         now closed by citing the derived theorem."""
         reg, f, E, u, v = setup
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         chain = ExpandAndSimplify().prove(
             Act(E.anchor(E.bracket(u, v)), f),
             Act(LieBracketVF(E.anchor(u), E.anchor(v)), f),
@@ -153,7 +162,8 @@ class TestCitation:
         """Swapped commutator (wrong sign) must NOT close even with
         the theorem cited."""
         reg, f, E, u, v = setup
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         with pytest.raises(ProofFailure):
             ExpandAndSimplify().prove(
                 Act(E.anchor(E.bracket(u, v)), f),
@@ -166,7 +176,8 @@ class TestCitation:
         """E's theorem cited into F's engine must not close F's
         statement."""
         reg, f, E, u, v = setup
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         F = algebroid("F", Bundle("F"), declare=("leibniz",))
         uf, vf = F.sections("u v")
         with pytest.raises(ProofFailure):
@@ -179,7 +190,8 @@ class TestCitation:
 
     def test_foundational_mode_inlines_derivation(self, setup):
         reg, f, E, u, v = setup
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         chain = ExpandAndSimplify().prove(
             Act(E.anchor(E.bracket(u, v)), f),
             Act(LieBracketVF(E.anchor(u), E.anchor(v)), f),
@@ -201,7 +213,7 @@ class TestPredatorFace:
     def test_predator_vanishes_under_leibniz(self, setup):
         """3.C left this as the honest gap; 3.D closes it."""
         reg, f, E, u, v = setup
-        chain = prove_anchor_predator_vanishes(E, u, v, f, registry=reg)
+        chain = prove_anchor_predator_vanishes(E, u, v, f, registry=reg).chain
         assert chain.final == Integer(0)
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 

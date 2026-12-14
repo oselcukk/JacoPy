@@ -71,7 +71,7 @@ class TestConnectionForm:
         reg, nabla, fr = setup
         chain = prove_connection_form_on_frame(
             nabla, fr, "a", "b", "c", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_form_degree(self, setup):
@@ -85,7 +85,7 @@ class TestTorsionComponents:
         reg, nabla, fr = setup
         chain = prove_torsion_components(
             nabla, fr, "a", "b", "c", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_false_components_fail(self, setup):
@@ -117,7 +117,7 @@ class TestCartanFirstEvaluated:
         reg, nabla, fr = setup
         chain = prove_cartan_first_evaluated(
             nabla, fr, "a", "b", "c", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_sign_fails(self, setup):

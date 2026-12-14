@@ -37,13 +37,15 @@ connections living on a tangent bundle.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Optional
 
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -52,8 +54,10 @@ from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.objects.frame import (
     CoframeField,
     FrameField,
+    frame_of,
     kronecker_delta,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class CovariantScalarActionDefinition(Definition):
@@ -75,10 +79,17 @@ class CovariantScalarActionDefinition(Definition):
         self._registry = registry
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
-            and expr.op.bundle.is_tangent
+            and is_tangent_bundle(expr.op.bundle)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -92,26 +103,42 @@ class FrameDualityDefinition(Definition):
 
     Fires on a :class:`Pairing` whose form slot is a
     :class:`CoframeField` and whose vector slot is a
-    :class:`FrameField` sharing the same base name and bundle. Equal
-    index labels give ``1``; distinct labels give the symbolic
-    ``δ^a_b`` (fixed-index reading — see
-    :func:`~jacopy.central.objects.frame.kronecker_delta`).
+    :class:`FrameField` of the SAME frame: its name, its bundle and its
+    index base (a frame's identity,
+    :func:`~jacopy.central.objects.frame.frame_of`; the duality holds
+    between a frame and its own dual coframe, and ``frame("e")`` and
+    ``frame("e", index_base=0)`` are two frames). Equal index labels give
+    ``1``; distinct labels give the symbolic ``δ^a_b`` (fixed-index
+    reading — see :func:`~jacopy.central.objects.frame.kronecker_delta`).
     """
 
     name = "frame duality: ⟨e^a, e_b⟩ = δ^a_b"
     anchor = Pairing
 
-    def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.alpha, CoframeField)
-            and isinstance(expr.X, FrameField)
-            and expr.alpha.base_name == expr.X.base_name
-            and expr.alpha.bundle == expr.X.bundle
-        )
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    @staticmethod
+    def _roles(expr: Expr):
+        # the coframe slot by ROLE (pairing_roles), never by position
+        return pairing_roles(expr, lambda x: isinstance(x, CoframeField)) if isinstance(expr, Pairing) else None
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        roles = self._roles(expr)
+        if roles is None:
+            return False
+        co, field = roles
+        # THE frame identity test: e_b of the coframe's OWN frame, read from the coframe field (frame_of: name,
+        # bundle and index base — never rebuilt from the name and the bundle, which is the frame of base 1)
+        return isinstance(field, FrameField) and frame_of(co).owns(field)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return kronecker_delta(expr.alpha.index, expr.X.index)
+        co, field = self._roles(expr)
+        return kronecker_delta(co.index, field.index)
 
 
 # --------------------------------------------------------------------- #
@@ -126,15 +153,15 @@ def _engine(registry: Optional[PropertyRegistry]):
     return tangent_engine(registry=registry)
 
 
+@prover()
 def prove_covariant_scalar_action(conn, X: Expr, f: Expr, *, registry=None):
     """Prove ``∇_X f = X(f)`` (definitional; closes in one rewrite)."""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    return ExpandAndSimplify().prove(
-        conn(X, f), Act(X, f), registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(conn(X, f), Act(X, f), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_covariant_leibniz(conn, X: Expr, f: Expr, T: Expr, *, registry=None):
     """Prove the module property ``∇_X(f·T) = X(f)·T + f·∇_X T``.
 
@@ -147,18 +174,12 @@ def prove_covariant_leibniz(conn, X: Expr, f: Expr, T: Expr, *, registry=None):
 
     lhs = conn(X, Product(f, T))
     rhs = Sum(Product(Act(X, f), T), Product(f, conn(X, T)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_frame_duality(fr, upper, lower, *, registry=None):
     """Prove ``⟨e^a, e_b⟩ = δ^a_b`` for a frame (definitional)."""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    return ExpandAndSimplify().prove(
-        fr.pairing(upper, lower),
-        kronecker_delta(upper, lower),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(fr.pairing(upper, lower), kronecker_delta(upper, lower), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))

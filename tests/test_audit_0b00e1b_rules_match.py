@@ -91,7 +91,7 @@ def test_bracket_payload_blocks_wrong_rule():
     assert not alpha_equal(zero(A, B), target)
     assert rule.try_at(target) is None
     lhs, rhs = target, Integer(0)
-    assert prove(ExpansionEngine([_RuleAdapter(rule)]), lhs, rhs).status == "RESIDUAL"
+    assert prove(lhs, rhs, engine=ExpansionEngine([_RuleAdapter(rule)])).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, rhs, engine=ExpansionEngine([_RuleAdapter(rule)]))
     # positive control: the zero bracket itself still matches
@@ -100,15 +100,18 @@ def test_bracket_payload_blocks_wrong_rule():
     assert alpha_equal(zero(X, Y), zero(Y, X))
 
 
-def test_multieval_alternating_flag_is_identity():
+def test_multieval_alternating_flag_is_not_identity():
+    # K-SAG gate 2 M-1: alternation is a property of the head (one
+    # judgment), so the compatibility keyword does not split the node.
     (w,) = forms("w", degree=2)
     (V,) = vector_fields("V")
     alt = MultiEval(w, V, V, alternating=True)
     plain = MultiEval(w, V, V, alternating=False)
-    assert alt.alternating and not plain.alternating
+    assert alt == plain and hash(alt) == hash(plain)
+    assert alt.alternating and plain.alternating
     pat = MultiEval(w, Wildcard("X"), Wildcard("X"), alternating=True)
-    assert match(pat, plain) is None
-    assert not alpha_equal(alt, plain)
+    assert alpha_equal(alt, plain)
+    assert match(pat, plain) == {"X": V}
     assert match(pat, alt) == {"X": V}
 
 
@@ -161,18 +164,23 @@ def test_right_leibniz_rule_needs_the_declared_invariance():
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
-    for E, closes in ((algebroid("E"), False), (algebroid("E2", declare=("bourbaki-invariance",)), True)):
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    # the Ševera engine is the engine of an EXACT structure (its splitting
+    # data exist only there; K-SAG F25-5 lane R, F25G4 L2-5)
+    for E, closes in ((bourbaki_structure_context("E", declare=("exact",)), False),
+                      (bourbaki_structure_context("E2", declare=("exact", "bourbaki-invariance")), True)):
         u, v = E.sections("u v")
         lhs = E.bracket(u, Product(f, v))
         rhs = Sum(Product(f, E.bracket(u, v)), Product(Act(E.anchor(u), f), v))
         eng = severa_engine(E, reg)
-        r = prove(eng, lhs, rhs, registry=reg)
+        r = prove(lhs, rhs, engine=eng, registry=reg)
         if not closes:
             assert r.status == "RESIDUAL"
             with pytest.raises(ProofFailure):
                 ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng)
             continue
-        assert r.status == "CLOSED"
+        assert r.status == "UNVERIFIED"  # cites a narrative (unreplayed) record: UNVERIFIED (K-SAG F25 round 2)
         assert any(k == "declared" and n.startswith(f"(7.8) invariance ({E.name})") for k, n in _kinds(r))
         assert any(k == "structure" and "bourbaki-invariance" in n for k, n in _kinds(r))
 
@@ -191,43 +199,39 @@ def test_dd_zero_and_pairing_unfold_need_the_courant_data():
     f, k = functions("f k", registry=reg)
     A = algebroid("A")
     (u,) = A.sections("u")
-    act_lhs, act_rhs = Act(A.anchor(CourantD("A", k)), k), Integer(0)
+    act_lhs, act_rhs = Act(A.anchor(CourantD(A, k)), k), Integer(0)
     eng = ExpansionEngine([DDZeroDefinition(A)])
-    assert prove(eng, act_lhs, act_rhs, registry=reg).status == "RESIDUAL"
+    assert prove(act_lhs, act_rhs, engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(act_lhs, act_rhs, registry=reg, engine=eng)
-    mlhs = A.metric(CourantD("A", f), CourantD("A", k))
-    assert prove(eng, mlhs, Integer(0), registry=reg).status == "RESIDUAL"
-    plhs = A.metric(CourantD("A", f), u)
+    mlhs = A.metric(CourantD(A, f), CourantD(A, k))
+    assert prove(mlhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
+    plhs = A.metric(CourantD(A, f), u)
     prhs = Product(Rational(1, 2), Act(A.anchor(u), f))
-    assert prove(ExpansionEngine([DPairingUnfoldDefinition(A)]), plhs, prhs, registry=reg).status == "RESIDUAL"
+    assert prove(plhs, prhs, engine=ExpansionEngine([DPairingUnfoldDefinition(A)]), registry=reg).status == "RESIDUAL"
 
     # skew + [C2] but [C5] NOT declared: no citation (review of 3a38eb2)
     B = algebroid("B", declare=("anchor-morphism", "antisymmetric"))
     (yb,) = B.sections("y")
-    assert prove(ExpansionEngine([DDZeroDefinition(B)]), Act(B.anchor(CourantD("B", k)), k), Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(Act(B.anchor(CourantD(B, k)), k), Integer(0), engine=ExpansionEngine([DDZeroDefinition(B)]), registry=reg).status == "RESIDUAL"
     assert prove(
-        ExpansionEngine([DPairingUnfoldDefinition(B)]),
-        B.metric(CourantD("B", f), yb),
-        Product(Rational(1, 2), Act(B.anchor(yb), f)),
+        B.metric(CourantD(B, f), yb), Product(Rational(1, 2), Act(B.anchor(yb), f)), engine=ExpansionEngine([DPairingUnfoldDefinition(B)]),
         registry=reg,
     ).status == "RESIDUAL"
 
     # on the LWX data the citations close, carrying [C2] and [C5]
     C = courant_context("C")
     (y,) = C.sections("y")
-    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD("C", k)), k), Integer(0), registry=reg)
-    assert r.status == "CLOSED"
+    r = prove(Act(C.anchor(CourantD(C, k)), k), Integer(0), engine=ExpansionEngine([DDZeroDefinition(C)]), registry=reg)
+    assert r.status == "UNVERIFIED"  # cites a narrative (unreplayed) record: UNVERIFIED (K-SAG F25 round 2)
     names = [n for kind, n in _kinds(r) if kind == "declared"]
     assert any(n.startswith("[C5] invariance (C)") for n in names)
     assert any(n.startswith("anchor morphism (C)") for n in names)
     r2 = prove(
-        ExpansionEngine([DPairingUnfoldDefinition(C)]),
-        C.metric(CourantD("C", f), y),
-        Product(Rational(1, 2), Act(C.anchor(y), f)),
+        C.metric(CourantD(C, f), y), Product(Rational(1, 2), Act(C.anchor(y), f)), engine=ExpansionEngine([DPairingUnfoldDefinition(C)]),
         registry=reg,
     )
-    assert r2.status == "CLOSED"
+    assert r2.status == "UNVERIFIED"  # cites a narrative (unreplayed) record: UNVERIFIED (K-SAG F25 round 2)
     assert any(k_ == "declared" and n.startswith("[C5] invariance (C)") for k_, n in _kinds(r2))
     assert not any(k_ == "legacy" for k_, _ in _kinds(r2))
 
@@ -243,11 +247,12 @@ def test_courant_locality_is_a_recorded_assumption():
     (f,) = functions("f", registry=reg)
     E = algebroid("E", Bundle("E"))
     u, v = E.sections("u v")
-    lhs = LocalityOperator(E.name, E.D(f), u, v)
+    lhs = LocalityOperator(E, E.D(f), u, v)
     rhs = Product(E.metric(u, v), E.sharp(E.D(f)))
-    r = prove(ExpansionEngine([CourantLocalityDefinition(E)]), lhs, rhs, registry=reg)
+    r = prove(lhs, rhs, engine=ExpansionEngine([CourantLocalityDefinition(E)]), registry=reg)
     assert r.status == "CLOSED"
-    assert any(k == "declared" and n.startswith("Courant locality (E)") for k, n in _kinds(r))
+    assert any(k == "hypothesis" and n.startswith("Courant locality (E)") for k, n in _kinds(r))
+    assert not any(k == "declared" for k, _ in _kinds(r))
 
 
 def test_severa_library_theorems_record_the_cited_leibniz():
@@ -261,12 +266,16 @@ def test_severa_library_theorems_record_the_cited_leibniz():
     (f,) = functions("f", registry=reg)
     E = exact_bourbaki_context()
     U, V = vector_fields("U V")
-    _, t2 = prove_delta_tensorial_second_slot(E, U, V, f, registry=reg)
+    _res = prove_delta_tensorial_second_slot(E, U, V, f, registry=reg)
+    assert _res.status == "UNVERIFIED"  # the cited (7.2) record is a narrative
+    t2 = _res.theorem
     assert any(a.kind == "declared" and a.name.startswith("(7.8) invariance (E)") for a in t2.requires)
     assert not t2.legacy
     # the left-Leibniz record rests on undeclared (6.11) instances:
     # the honest state is the legacy marker, not assumption-free
-    _, t1 = prove_delta_first_slot_anomaly(E, U, V, f, registry=reg)
+    _res = prove_delta_first_slot_anomaly(E, U, V, f, registry=reg)
+    assert _res.status == "UNVERIFIED"
+    t1 = _res.theorem
     assert t1.legacy
 
 
@@ -279,8 +288,8 @@ def test_cited_theorem_does_not_touch_the_callers_registry():
     (k,) = functions("k", registry=reg)
     before = dict(reg._props)
     C = courant_context("C")
-    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD("C", k)), k), Integer(0), registry=reg)
-    assert r.status == "CLOSED"
+    r = prove(Act(C.anchor(CourantD(C, k)), k), Integer(0), engine=ExpansionEngine([DDZeroDefinition(C)]), registry=reg)
+    assert r.status == "UNVERIFIED"  # cites a narrative (unreplayed) record: UNVERIFIED (K-SAG F25 round 2)
     assert dict(reg._props) == before
 
 
@@ -299,25 +308,47 @@ def test_liez_definition_rule_cites_lemma_91():
 
     reg = PropertyRegistry()
     h, k = functions("h k", registry=reg)
+    # d of an R-SECTION is a Z-value: chi takes a Z-section (K-SAG F25-3, F25G2 K1 S-1;
+    # d(k) of a function k was an ill-typed chi(d k))
+    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
+
+    (rk,) = BourbakiPreCalculus().r_sections("rk")
     (V,) = vector_fields("V")
-    bare = algebroid("E")
-    lhs = Act(bare.anchor(bare.bracket(PhiSec(V), ChiSec(BD(k)))), h)
-    eng = exact_bourbaki_engine(bare, reg)
-    assert prove(eng, lhs, Integer(0), registry=reg).status == "RESIDUAL"
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    from jacopy.errors import MissingDeclarationError
+
+    # a structure declaring nothing has no φ, χ (B Def 8.1: they are data of an
+    # EXACT structure; K-SAG F25-5 lane R, F25G4 L2-5): never built
+    bare = bourbaki_structure_context("E")
+    with pytest.raises(MissingDeclarationError):
+        PhiSec(bare, V)
+    with pytest.raises(MissingDeclarationError):
+        ChiSec(bare, BD(rk))
+    with pytest.raises(MissingDeclarationError):
+        exact_bourbaki_engine(bare, reg)
+    # exact, but no anchor morphism: the (9.7) citation (Lemma 9.1) never fires
+    ex = bourbaki_structure_context("Ex", declare=("exact",))
+    lhs = Act(ex.anchor(ex.bracket(PhiSec(ex, V), ChiSec(ex, BD(rk)))), h)
+    eng = exact_bourbaki_engine(ex, reg)
+    assert prove(lhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, Integer(0), registry=reg, engine=eng)
     X = exact_bourbaki_context("X")
-    lhs_x = Act(X.anchor(X.bracket(PhiSec(V), ChiSec(BD(k)))), h)
-    r = prove(exact_bourbaki_engine(X, reg), lhs_x, Integer(0), registry=reg)
+    lhs_x = Act(X.anchor(X.bracket(PhiSec(X, V), ChiSec(X, BD(rk)))), h)
+    r = prove(lhs_x, Integer(0), engine=exact_bourbaki_engine(X, reg), registry=reg)
     assert r.status == "CLOSED"
     assert any(kd == "declared" and n.startswith("anchor morphism (X)") for kd, n in _kinds(r))
     # Lemma 9.1 gives only ρ([φV, χz]) = 0; im χ also needs exactness
     # ker ρ = im χ (8.5): declared, and carried as a requirement (review
     # of 3a38eb2: it was implicit)
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
-    P = algebroid("P", declare=("anchor-morphism",))
-    lhs_p = Act(P.anchor(P.bracket(PhiSec(V), ChiSec(BD(k)))), h)
-    assert prove(exact_bourbaki_engine(P, reg), lhs_p, Integer(0), registry=reg).status == "RESIDUAL"
+    # the anchor morphism without exactness: χ, φ do not exist (the old
+    # "other route" used ρ∘χ = 0, which IS the undeclared exactness (8.5);
+    # K-SAG F25-5 lane R, F25G4 L2-5)
+    P = bourbaki_structure_context("P", declare=("anchor-morphism",))
+    with pytest.raises(MissingDeclarationError):
+        ChiSec(P, BD(rk))
 
 
 # --------------------------------------------------------------------- #
@@ -342,7 +373,7 @@ def test_payload_wildcard_is_substituted_not_left_literal():
     assert rule.try_at(HodgeStar(Product(f, om), 3, metric=h)) == Product(f, HodgeStar(om, 3, metric=h))
     lhs, rhs = HodgeStar(Product(f, om), 3, metric=g), HodgeStar(Product(f, om), 3, metric=h)
     eng = ExpansionEngine([_RuleAdapter(rule)])
-    assert prove(eng, lhs, rhs, registry=reg).status == "RESIDUAL"
+    assert prove(lhs, rhs, engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng)
     # an unbound payload hole is an error, and a Rule does not fire
@@ -387,14 +418,14 @@ def test_dd_zero_ignores_a_foreign_d():
     C = courant_context("C")
     eng = ExpansionEngine([DDZeroDefinition(C)])
     lhs = C.metric(CourantD("A", f), CourantD("A", k))
-    assert prove(eng, lhs, Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(lhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, Integer(0), registry=reg, engine=eng)
     act = Act(C.anchor(CourantD("A", k)), k)
-    assert prove(eng, act, Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(act, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
     # control: C's own D still closes
-    own = Act(C.anchor(CourantD("C", k)), k)
-    assert prove(eng, own, Integer(0), registry=reg).status == "CLOSED"
+    own = Act(C.anchor(CourantD(C, k)), k)
+    assert prove(own, Integer(0), engine=eng, registry=reg).status == "UNVERIFIED"  # cites a narrative (unreplayed) record: UNVERIFIED (K-SAG F25 round 2)
 
 
 def test_cited_rule_inert_and_cached_when_prover_diverges():
@@ -420,7 +451,7 @@ def test_cited_rule_inert_and_cached_when_prover_diverges():
     assert not rule.matches(x) and not rule.matches(x)
     assert rule.theorem is None
     assert len(calls) == 1
-    assert prove(ExpansionEngine([rule]), x, Integer(0)).status == "RESIDUAL"
+    assert prove(x, Integer(0), engine=ExpansionEngine([rule])).status == "RESIDUAL"
 
 
 def test_liez_result_is_citable_in_its_own_engine():
@@ -439,21 +470,26 @@ def test_liez_result_is_citable_in_its_own_engine():
 
     reg = PropertyRegistry()
     h, k = functions("h k", registry=reg)
+    # d of an R-SECTION is a Z-value: chi takes a Z-section (K-SAG F25-3, F25G2 K1 S-1;
+    # d(k) of a function k was an ill-typed chi(d k))
+    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
+
+    (rk,) = BourbakiPreCalculus().r_sections("rk")
     (V,) = vector_fields("V")
     X = exact_bourbaki_context("X")
-    lhs = Act(X.anchor(X.bracket(PhiSec(V), ChiSec(BD(k)))), h)
+    lhs = Act(X.anchor(X.bracket(PhiSec(X, V), ChiSec(X, BD(rk)))), h)
     eng = exact_bourbaki_engine(X, reg)
-    r = prove(eng, lhs, Integer(0), registry=reg)
+    r = prove(lhs, Integer(0), engine=eng, registry=reg)
     assert r.status == "CLOSED"
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
-    t = Theorem("liez_use", "ρ([φV, χz])(h) = 0", lhs, Integer(0), r.chain).with_structural_requires()
+    t = Theorem("liez_use", "ρ([φV, χz])(h) = 0", lhs, Integer(0), r.chain).with_structural_requires(reg)
     assert t.chain_replayed
     assert check_citation(t, exact_bourbaki_engine(X, reg), registry=reg).ok
 
 
 def _closes_wrongly(rule, lhs, rhs):
     eng = ExpansionEngine([_RuleAdapter(rule)])
-    assert prove(eng, lhs, rhs).status == "RESIDUAL"
+    assert prove(lhs, rhs, engine=eng).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, rhs, engine=eng)
 
@@ -544,7 +580,7 @@ def test_true_same_named_sigma_proofs_still_close():
     br = _CommBracket()
     rule = Rule(br(S(i, f), S(i, f)), Integer(0))
     t = br(S(i, F(i)), S(i, F(i)))
-    assert prove(ExpansionEngine([_RuleAdapter(rule)]), t, Integer(0)).status == "CLOSED"
+    assert prove(t, Integer(0), engine=ExpansionEngine([_RuleAdapter(rule)])).status == "CLOSED"
 
 
 def test_free_term_is_not_captured_by_a_sigma():
@@ -590,7 +626,7 @@ def test_binder_check_survives_sequence_backtracking():
     body = Product(S(i, f), SeqWildcard("r"), Z(h))
     rule = Rule(Q(body), body)
     t = Q(Product(S(i, F(i)), a, Z(b)))
-    assert prove(ExpansionEngine([_RuleAdapter(rule)]), t, Product(S(i, F(i)), a, Z(b))).status == "CLOSED"
+    assert prove(t, Product(S(i, F(i)), a, Z(b)), engine=ExpansionEngine([_RuleAdapter(rule)])).status == "CLOSED"
     _closes_wrongly(rule, t, Product(S(j, F(i)), a, Z(b)))
     lhs = Product(S(i, Product(f, g)), SeqWildcard("r"), Z(h))
     rhs = Product(S(i, f), g, SeqWildcard("r"), Z(h))
@@ -640,8 +676,10 @@ def test_cited_records_replay_status_is_visible():
     assert any(a.kind == "unreplayed" and "uchino_d_formula" in a.name for a in dd.requires)
     dp = DPairingUnfoldDefinition(C).theorem
     assert any(a.kind == "unreplayed" for a in dp.requires)
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
     reg = PropertyRegistry()
-    rl = RightLeibnizTheoremRule(algebroid("E", declare=("bourbaki-invariance",)), reg).theorem
+    rl = RightLeibnizTheoremRule(bourbaki_structure_context("E", declare=("bourbaki-invariance",)), reg).theorem
     assert any(a.kind == "unreplayed" for a in rl.requires)
 
 
@@ -729,14 +767,21 @@ def test_declared_axiom_steps_are_engine_fired_not_hand_built():
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
-    E = algebroid("E", declare=("bourbaki-invariance",))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context("E", declare=("bourbaki-invariance",))
     u, v = E.sections("u v")
-    ch, t72 = prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
+    res72 = prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
+    assert res72.status == "UNVERIFIED"
+    t72 = res72.theorem
+    ch = t72.proof
     assert is_minted(ch.steps[0]) and ch.steps[0].rule.startswith("(7.8) invariance (E)")
     assert any(a.kind == "unreplayed" for a in t72.requires)
     assert not check_citation(t72, bourbaki_structure_engine(E, reg), registry=reg).ok
     C = courant_context("C")
     x, y = C.sections("x y")
-    ch2, t22 = prove_d_pairing_formula(C, x, y, f, registry=reg)
+    _res = prove_d_pairing_formula(C, x, y, f, registry=reg)
+    assert _res.status == "UNVERIFIED"
+    ch2, t22 = _res.theorem.proof, _res.theorem
     assert is_minted(ch2.steps[0]) and ch2.steps[0].rule.startswith("[C5] invariance (C)")
     assert not check_citation(t22, courant_engine(C, reg), registry=reg).ok

@@ -46,8 +46,10 @@ of the untwisted interior's C∞-linearity and anticommutation.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import same_value as _same_value
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -59,25 +61,25 @@ from jacopy.core.expr import (
 )
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.drinfeld.double import canonical_pairing
 from jacopy.packages.drinfeld.tilde_calculus import nambu_tilde_engine
 from jacopy.packages.generalized.poisson_generalized import (
     THETA_JACOBI_SOURCE,
-    _normalize,
     _require_poisson,
     d_operator_theta,
     theta_anchor,
     theta_dorfman,
 )
 from jacopy.packages.poisson.nambu import NambuPoissonStructure
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class TildeInteriorFormLinearityDefinition(Definition):
@@ -96,25 +98,49 @@ class TildeInteriorFormLinearityDefinition(Definition):
             "ι̃_{fω+η} = f·ι̃_ω + ι̃_η"
         )
 
-    def _split(self, form: Expr):
-        if isinstance(form, (Sum, Neg)) or form == Integer(0):
+    def _split(self, form: Expr, arg: Expr):
+        if isinstance(form, (Sum, Neg)):
             return True
         if (
             isinstance(form, Product)
             and len(form.children) >= 2
-            and is_scalar_function(
-                form.children[0], self._registry
+            and is_pullable_scalar(  # the leading factor passes the contracted argument
+                form.children[0], self._registry, passes=(arg,)
             )
         ):
             return True
         return False
 
-    def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, TildeInterior)
-            and self._split(expr.op.form)
-        )
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        if not (isinstance(expr, Act) and isinstance(expr.op, TildeInterior)):
+            return False
+        if expr.op.form == Integer(0):
+            # ι̃_0 x = 0 drops x: THE multilinear zero (x typed; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+            return zero_by_linearity(expr.op.form, "form", ((expr.arg, "any"),), self._registry)
+        return self._split(expr.op.form, expr.arg)
+
+    def requirements(self, expr: Expr):
+        """The LEADING factor pulled out of the form slot may move and passes
+        the argument the form is contracted with (``ι̃_{f·ω} x``: the
+        evaluation of ``f·ω`` on ``x``, read as ``ι_{f·X} α`` is; THE order
+        judgment, K-SAG F26-KO r5 item 1). A sum, a negation, the zero move
+        nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        form = expr.op.form
+        if not (isinstance(form, Product) and len(form.children) >= 2):
+            return ()
+        return pull_requirements(form, [form.children[0]], registry=self._registry, passes=(expr.arg,),
+                                 module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         form = expr.op.form
@@ -136,11 +162,25 @@ class TildeInteriorFormLinearityDefinition(Definition):
         return Product(scalar, Act(TildeInterior(core), arg))
 
 
+def _one_form(a: Expr) -> bool:
+    """``a`` is a 1-form by THE typing
+    (:func:`~jacopy.central.objects.kind.is_one_form`, in the proof
+    context's registry)."""
+    from jacopy.central.objects.kind import is_one_form
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    return is_one_form(a, ctx[0] if ctx is not None else None)
+
+
 class TildeInteriorAnticommuteDefinition(Definition):
     """``ι̃_ω ι̃_η x → −ι̃_η ι̃_ω x`` when ``(ω, η)`` violates the
     canonical (repr) order — alternation of multivector slots; the
     mirror of the untwisted interior anticommutation, strictly
     order-reducing hence terminating."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     anchor = Act
 
@@ -167,11 +207,25 @@ class TildeInteriorAnticommuteDefinition(Definition):
             return None
         a = expr.op.form
         b = inner.op.form
-        if a._repr_inner() <= b._repr_inner():
+        from jacopy.core.order import precedes
+
+        if not precedes(b, a):  # THE structural order (jacopy.core.order)
+            return None
+        # the anticommutation of two contractions by ODD forms: both are
+        # 1-forms by THE typing (two 2-forms commute, a symbolic degree has no
+        # known parity, a vector is no form — T2b L3-5); otherwise inert
+        if not (_one_form(a) and _one_form(b)):
             return None
         return a, b, inner.arg, sign
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._parts(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -184,12 +238,12 @@ class SharpSlotAlternatingNormalizeDefinition(Definition):
     """Alternating canonicalization INSIDE a Nambu sharp's form
     slot: ``θ♯(…θ(η,ω)…) → θ♯(…−θ(ω,η)…)``.
 
-    ``simplify``'s :func:`normalize_alternating` walks children
-    only; an operator atom's slot content is reached by the ENGINE's
-    slot protocol, so without this rule ``θ♯(dθ(η,ω))`` and
-    ``θ♯(dθ(ω,η))`` stay distinct atoms and never cancel (the
-    operator-atom slot-opacity theme; precedent: the free-ψ
-    ``SharpSlotWedgeNormalizeDefinition``)."""
+    ``simplify``'s :func:`normalize_alternating` now descends into
+    slots too, but it leaves the sign it produces INSIDE the slot
+    (``Π₃♯(−(a∧b))``); this rule also pulls it out, which matters for
+    the sharp of a structure whose own linearity rules are not in the
+    engine (``Π₃♯(b∧a) + Π₃♯(a∧b) = 0`` in an engine hosted by another
+    ``Π``)."""
 
     def __init__(
         self, registry: Optional[PropertyRegistry] = None
@@ -210,7 +264,14 @@ class SharpSlotAlternatingNormalizeDefinition(Definition):
 
         return normalize_alternating(form, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.packages.poisson.nambu import NambuSharpVF
 
         return (
@@ -275,40 +336,18 @@ def _zero_theorem(
     notes: str,
     labels,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires()
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_r_twisted_right_leibniz(
     N: NambuPoissonStructure,
     R: Expr,
@@ -319,7 +358,7 @@ def prove_r_twisted_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'3] for the R-twisted bracket: the R-term is C∞-tensorial
     (``ι̃_{fη} ι̃_ω R = f·ι̃_η ι̃_ω R``), so the twist adds no
     Leibniz defect — checked on the twist DIFFERENCE (the untwisted
@@ -343,9 +382,10 @@ def prove_r_twisted_right_leibniz(
         ),
         notes="directive 14f.iii / Watamura R-flux",
         labels=("R-term Leibniz defect normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_symmetric_part(
     N: NambuPoissonStructure,
     R: Expr,
@@ -355,7 +395,7 @@ def prove_r_twisted_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'4] for the R-twisted bracket: the R-term is ANTISYMMETRIC
     (``ι̃_ηι̃_ω R + ι̃_ωι̃_η R = 0``), so the symmetric part — and
     with it ``D_θ`` — is untouched by the R-flux."""
@@ -377,9 +417,10 @@ def prove_r_twisted_symmetric_part(
         ),
         notes="directive 14f.iii / Watamura R-flux",
         labels=("R-term symmetric part normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_anchor_morphism(
     N: NambuPoissonStructure,
     R: Expr,
@@ -392,7 +433,7 @@ def prove_r_twisted_anchor_morphism(
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """THE structural theorem of the R-flux: the R-term lands in ``ker ρ``, so the anchor
     morphism SURVIVES the R-twist,
 
@@ -423,13 +464,7 @@ def prove_r_twisted_anchor_morphism(
     engine = _engine(
         N, registry, declare_fi=declare_poisson
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------ #
@@ -463,35 +498,81 @@ def _tilde_multivector_degree(e: Expr, registry) -> Optional[int]:
     return multivector_degree(e, registry)
 
 
-def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
+def _lichnerowicz_form_degree(N, e, reg):
+    """The Lichnerowicz calculus' form degree (Nambu-dialect multivector
+    degree), typed with the question's registry ``reg``."""
+    from jacopy.core.symbolic_degree import Degree
+
+    m = _lichnerowicz_degree(N, e, reg)
+    if m is None:
+        raise ValueError("multivector degree undetermined")
+    return Degree.const(m)
+
+
+def _lichnerowicz_degree(N, e, reg) -> Optional[int]:
+    """The Lichnerowicz calculus' multivector degree, OPERATOR-AWARE: ``d_θ``
+    of N's calculus raises it by one, its ``L̃`` keeps it. Only the ``d_θ`` /
+    ``L̃`` OF THAT calculus grade (THE calculus owner test,
+    :func:`~jacopy.central.calculus.bracket_calculus.belongs_to`: every
+    identity field, never a name; a calculus of other maps naming ``N`` is
+    another calculus, K-SAG F25G2 S-2)."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative, belongs_to
+
+    if isinstance(e, Act) and isinstance(e.op, (ExteriorDerivative, LieDerivative)):
+        if not belongs_to(e.op, lichnerowicz_calculus(N)):
+            return None
+        inner = _lichnerowicz_degree(N, e.arg, reg)
+        if inner is None:
+            return None
+        return inner + 1 if isinstance(e.op, ExteriorDerivative) else inner
+    if isinstance(e, Neg):
+        return _lichnerowicz_degree(N, e.arg, reg)
+    return _tilde_multivector_degree(e, reg)
+
+
+def _lichnerowicz_section_test(N, e, registry) -> bool:
+    """Is ``e`` a section (a 1-form) of the Lichnerowicz calculus? ``registry``
+    is the question's (BracketCalculus.is_section passes it; THE typing types a
+    function only with its declaration, so a registry-free reading would miss
+    d(h) for a declared h)."""
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.algebra.derivation import degree_of
+
+    if _lichnerowicz_degree(N, e, registry) is not None:
+        return False
+    try:
+        return degree_of(e, registry) == Degree.const(1)
+    except ValueError:
+        return False
+
+
+def lichnerowicz_calculus(N: NambuPoissonStructure):
     """The tilde calculus of ``θ`` in the NAMBU dialect as a
     :class:`~jacopy.central.calculus.BracketCalculus`: anchor ``θ♯``
     (``N.sharp_vf``), bracket the Koszul bracket, forms = multivectors.
     Its ``d`` is the Lichnerowicz–Poisson differential ``d_θ = [θ,·]_SN``
-    — evaluated on 1-forms by the intrinsic Palais rule."""
-    from jacopy.core.symbolic_degree import Degree
-    from jacopy.algebra.derivation import degree_of
+    — evaluated on 1-forms by the intrinsic Palais rule. Its maps are N's
+    (``N.sharp_vf`` and library hooks of N): the calculus is identified by
+    N's multivector (K-SAG F25-I). No registry is part of it: its grading
+    hooks type with the registry of each question (one calculus per ``N``,
+    built with or without a registry, pickled or not; K-SAG F25G3 K4X-E M-1)."""
     from jacopy.central.calculus import BracketCalculus
+    from jacopy.central.calculus.bracket_calculus import CalculusHook
     from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
-    def form_degree(e, reg):
-        m = _tilde_multivector_degree(e, reg)
-        if m is None:
-            raise ValueError("multivector degree undetermined")
-        return Degree.const(m)
+    form_degree = CalculusHook(_lichnerowicz_form_degree, N)
+    section_test = CalculusHook(_lichnerowicz_section_test, N)
 
-    def section_test(e):
-        if _tilde_multivector_degree(e, registry) is not None:
-            return False
-        try:
-            return degree_of(e, None) == Degree.const(1)
-        except ValueError:
-            return False
+    from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
+    from jacopy.core.trust import _by_construction
+
+    bracket = CalculusHook(nambu_koszul_bracket, N)
+    anchor = N.sharp_vf
 
     return BracketCalculus(
         f"lichnerowicz-{N.pi._repr_inner()}",
-        anchor=N.sharp_vf,
-        bracket=lambda a, b: nambu_koszul_bracket(N, a, b),
+        anchor=anchor,
+        bracket=bracket,
         d_name="d_θ",
         lie_name="L̃",
         form_degree=form_degree,
@@ -500,8 +581,29 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         # (a Leibniz-algebroid bracket) but skew only for p = 1 (a
         # bivector: the Koszul bracket), see nambu_koszul_bracket.
         skew=N.p == 1,
+        # (each fact bound to every map it rests on: skewness to the bracket,
+        # right Leibniz to the anchor and the bracket; K-SAG F25G2 S-3)
+        skew_source=_by_construction("the Koszul bracket of a bivector (p = 1) is skew by construction", bracket,
+                                     claim=SKEW_CLAIM),
         right_leibniz=True,
+        right_leibniz_source=_by_construction(
+            "the Nambu-Koszul bracket is right-Leibniz with anchor the sharp map by construction",
+            anchor, bracket, claim=RIGHT_LEIBNIZ_CLAIM),
+        # WHOSE calculus: N's multivector (its order included) enters the identity
+        # of d_θ / L̃ and N owns the intrinsic rule (K-SAG F25-I)
+        structure=N,
+        # the calculus of the cotangent algebroid of N's base: its sections are
+        # 1-forms, its p-forms p-vectors (THE kind table types its values)
+        cotangent_of=_base_bundle(N.pi),
     )
+
+
+def _base_bundle(pi):
+    """The bundle of the base whose cotangent algebroid a tilde-type calculus
+    of the multivector ``pi`` is (``pi``'s own bundle; TM when it names none)."""
+    from jacopy.central.objects.bundle import TM
+
+    return pi.bundle if pi.bundle is not None else TM
 
 
 class RFluxClosureDeclaration(Definition):
@@ -518,16 +620,25 @@ class RFluxClosureDeclaration(Definition):
         from jacopy.core.multi_eval import MultiEval
 
         self._N, self._R = N, R
-        self._head = lichnerowicz_d(N, R, registry)
+        self._registry = registry  # THE typed-site question's registry (K-SAG F25-3, R-7)
+        self._head = lichnerowicz_d(N, R)
         self.owner = N
         self.anchor = MultiEval
         self.name = f"declared closure d_θR = 0 ({N.pi._repr_inner()}, R = {R._repr_inner()})"
 
     @property
     def identity(self):
-        return ("RFluxClosureDeclaration", self._N.pi._repr_inner(), self._R)
+        # the bivector ITSELF (structural identity), not its display name
+        return ("RFluxClosureDeclaration", self._N.pi, self._R)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.multi_eval import MultiEval
 
         return isinstance(expr, MultiEval) and expr.head == self._head
@@ -536,10 +647,10 @@ class RFluxClosureDeclaration(Definition):
         return Integer(0)
 
 
-def lichnerowicz_d(N: NambuPoissonStructure, R: Expr, registry=None) -> Expr:
+def lichnerowicz_d(N: NambuPoissonStructure, R: Expr) -> Expr:
     """``d_θ R`` — the Lichnerowicz–Poisson differential of a
     multivector (the intrinsic ``d`` of :func:`lichnerowicz_calculus`)."""
-    return Act(lichnerowicz_calculus(N, registry).d, R)
+    return Act(lichnerowicz_calculus(N).d, R)
 
 
 def _peel_tilde_contractions(e: Expr):
@@ -574,7 +685,14 @@ class TildeContractionAsEvalDefinition(Definition):
             and _tilde_multivector_degree(e, self._r) == 1
         )
 
-    def matches(self, e: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, e: Expr) -> bool:
         from jacopy.core.multi_eval import MultiEval
         from jacopy.core.pairing import Pairing
         from jacopy.central.objects import PVector
@@ -584,9 +702,15 @@ class TildeContractionAsEvalDefinition(Definition):
         if isinstance(e, Act) and is_scalar_function(e.arg, self._r):
             return self._is_contraction_vector(e.op)
         if isinstance(e, MultiEval) and e.args:
+            # β(Y…, v) → V(…, ι_{Y…} β) reads β as a FORM (an alternating map
+            # whose interior products are forms): a symmetric tensor head g(U, v)
+            # or a multivector head is no such site (K-SAG F25-T4)
+            from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+            head = kind_of(e.head, self._r)
             return self._is_contraction_vector(e.args[-1]) and not isinstance(
                 e.head, PVector
-            )
+            ) and head.kind == "form" and head.concrete_degree == len(e.args)
         return False
 
     def rewrite(self, e: Expr) -> Expr:
@@ -614,6 +738,9 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
     evaluation ``(ι_v β)(Y) = β(v, Y)`` and alternation (``θ(ι_v β,
     a)`` carries the opposite sign)."""
 
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
+
     def __init__(self, N: NambuPoissonStructure, registry=None) -> None:
         from jacopy.core.multi_eval import MultiEval
 
@@ -628,7 +755,7 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         from jacopy.core.multi_eval import MultiEval
         from jacopy.central.objects.interior import Interior
 
-        if not (isinstance(e, MultiEval) and e.head == self._N.pi and e.arity == 2):
+        if not (isinstance(e, MultiEval) and _same_value(e.head, self._N.pi) and e.arity == 2):
             return None
         for i in (0, 1):
             b = e.args[i]
@@ -637,11 +764,34 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
                 and isinstance(b.op, Interior)
                 and _peel_tilde_contractions(b.op.vector) is not None
                 and _tilde_multivector_degree(b.op.vector, self._r) == 1
+                and self._alternating_two_form(b.arg)
             ):
                 return i
         return None
 
-    def matches(self, e: Expr) -> bool:
+    def _alternating_two_form(self, beta: Expr) -> bool:
+        """The step ``β(v, θ♯a) = −β(θ♯a, v)`` swaps β's two slots: β must
+        be an ALTERNATING map (THE alternation judgment,
+        :func:`~jacopy.core.multi_eval.admits_alternation`, on two slots)
+        and a 2-form by THE typing (``ι_v β`` a 1-form in θ's slot). A
+        general (0,2)-tensor is not (T2b L3-1: ``θ(ζ, ι_v g) = −g(θ♯ζ, v)``
+        closed for a non-alternating g), nor a form of symbolic degree."""
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.core.multi_eval import admits_alternation
+        from jacopy.packages._registry import rule_registry
+
+        reg = self._r if self._r is not None else rule_registry(self)
+        k = kind_of(beta, reg)
+        return k.kind == "form" and k.concrete_degree == 2 and admits_alternation(beta, reg, arity=2)
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, e: Expr) -> bool:
         return self._site(e) is not None
 
     def rewrite(self, e: Expr) -> Expr:
@@ -662,12 +812,13 @@ def _lichnerowicz_engine(N, registry):
     from jacopy.central.calculus import IntrinsicDDefinition
 
     eng = _engine(N, registry, declare_fi=False)
-    eng.register(IntrinsicDDefinition(lichnerowicz_calculus(N, registry), registry))
+    eng.register(IntrinsicDDefinition(lichnerowicz_calculus(N), registry))
     eng.register(TildeContractionAsEvalDefinition(registry))
     eng.register(ThetaEvalOfContractionInteriorDefinition(N, registry))
     return eng
 
 
+@prover()
 def prove_r_twisted_jacobi_defect_is_dtheta_r(
     N: NambuPoissonStructure,
     R: Expr,
@@ -681,7 +832,7 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 40000,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """THE R-side Ševera theorem [Watamura §3], declaration-free: the
     Leibniz–Jacobi defect of the R-twisted bracket relative to the
     untwisted one is EXACTLY the Lichnerowicz–Poisson differential of
@@ -695,7 +846,9 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     (with [C'1] of the untwisted structure under the Poisson
     condition, :func:`~jacopy.packages.generalized.poisson_generalized.
     prove_theta_jacobi`): the R-twisted structure is a Courant
-    algebroid ⟺ ``d_θR = 0`` — the R-flux dual of ``dH = 0``."""
+    algebroid ⟺ ``d_θR = 0`` — the R-flux dual of ``dH = 0``.
+    Returns ``(vector_result, form_result)`` (one goal per component;
+    the vector record keeps the name ``r_twisted_jacobi_defect_is_dtheta_r``)."""
     from jacopy.core.multi_eval import MultiEval
     from jacopy.central.tangent.exterior import d
     from jacopy.packages.generalized.poisson_generalized import theta_dorfman
@@ -715,61 +868,49 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     vec_defect = Act(Sum(jac(BR, 0), Neg(jac(B0, 0))), h)
     form_defect = Sum(jac(BR, 1), Neg(jac(B0, 1)))
     dtheta = MultiEval(
-        lichnerowicz_d(N, R, registry), omega, eta, zeta, d(h),
+        lichnerowicz_d(N, R), omega, eta, zeta, d(h),
         alternating=True, slot_kind="covector",
     )
     engine = _lichnerowicz_engine(N, registry)
 
-    def nf(node):
-        from jacopy.algorithms.product_rule import product_rule
-        from jacopy.algorithms.simplify import simplify
+    from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form
 
-        cur = node
-        for _ in range(14):
-            expanded, _s = engine.expand(cur, max_steps=max_steps)
-            reduced = simplify(product_rule(expanded, registry), registry)
-            if reduced == cur:
-                break
-            cur = reduced
-        return cur
-
-    steps: List[ProofStep] = []
-    for label, node in (
-        ("vector Jacobi defect minus (d_θR)(ω,η,ζ,dh) normalizes to 0",
-         Sum(vec_defect, Neg(dtheta))),
-        ("form Jacobi defect normalizes to 0 (the R-term has no form part)",
-         form_defect),
-    ):
-        residual = nf(node)
-        if residual != Integer(0):
-            raise ProofFailure(
-                f"r_twisted_jacobi_defect: {label} FAILS — residual "
-                + residual._repr_inner()[:160]
-            )
-        steps.append(ProofStep(node, Integer(0), rule=label, justification="engine normal form"))
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="r_twisted_jacobi_defect_is_dtheta_r",
-        statement=(
-            "J_R − J_θ = (ι̃_ζ ι̃_η ι̃_ω d_θR, 0): the Leibniz-Jacobi defect of "
-            "the R-twisted tilde-Dorfman bracket is the Lichnerowicz-Poisson "
-            "differential d_θR = [θ,R]_SN contracted with the three forms "
-            "(any bivector, any trivector) — hence, with [C'1] under the "
-            "Poisson condition, R-twisted Courant ⟺ d_θR = 0 (Watamura §3)"
-        ),
-        lhs=vec_defect,
-        rhs=dtheta,
-        proof=chain,
-        generality="generic-function",
+    statement = (
+        "J_R − J_θ = (ι̃_ζ ι̃_η ι̃_ω d_θR, 0): the Leibniz-Jacobi defect of "
+        "the R-twisted tilde-Dorfman bracket is the Lichnerowicz-Poisson "
+        "differential d_θR = [θ,R]_SN contracted with the three forms "
+        "(any bivector, any trivector) — hence, with [C'1] under the "
+        "Poisson condition, R-twisted Courant ⟺ d_θR = 0 (Watamura §3)"
+    )
+    fields = dict(
         from_axioms=(
             "R-twisted / tilde-Dorfman + Lichnerowicz d_θ (intrinsic Palais) definitions",
             "tilde-contraction = evaluation (definitional)",
         ),
         notes="directive 14f.iii / Watamura §3 — the R-flux dual of dH = 0",
-    ).with_structural_requires()
-    return chain, theorem
+    )
+    results = []
+    # one goal per component (J-019): vec(J_R − J_θ)(h) = (d_θR)(ω,η,ζ,dh)
+    # and form(J_R − J_θ) = 0, each the RECORDED normalization of its
+    # difference (the chain runs lhs − rhs → 0)
+    for suffix, label, lhs, rhs in (
+        ("", "vector Jacobi defect minus (d_θR)(ω,η,ζ,dh) normalizes to 0", vec_defect, dtheta),
+        ("_form", "form Jacobi defect normalizes to 0 (the R-term has no form part)", form_defect, Integer(0)),
+    ):
+        node = Sum(lhs, Neg(rhs)) if rhs != Integer(0) else lhs
+        run = recorded_normal_form(engine, node, registry, rounds=14, max_steps=max_steps, partial=True)
+        results.append(certify_recorded(
+            lhs, rhs, ProofChain(list(run.chain)), registry, exhausted=not run.converged, max_steps=max_steps,
+            theorem=dict(name="r_twisted_jacobi_defect_is_dtheta_r" + suffix,
+                         statement=statement + ("" if not suffix else f" [component 2: {label}]"), **fields),
+        ))
+    return tuple(results)
 
 
+@prover(unverified=(
+    "the route is narrative: the defect theorem, the declared closure instance and the [C'1] "
+    "components are combined by hand-built steps at subterm sites (the chain does not replay)"
+))
 def prove_r_twisted_jacobi(
     N: NambuPoissonStructure,
     R: Expr,
@@ -784,7 +925,7 @@ def prove_r_twisted_jacobi(
     *,
     registry: Optional[PropertyRegistry] = None,
     cite_theta_jacobi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'1] for the R-twisted bracket under the DECLARED Poisson
     condition AND the DECLARED closure ``d_θR = 0``. The recorded
     target IS the Jacobiator (``lhs = J_R(h)``, ``rhs = 0``) and the chain shows the route:
@@ -796,7 +937,8 @@ def prove_r_twisted_jacobi(
 
     ``cite_theta_jacobi=False`` runs [C'1] in full (about two minutes)
     and attaches its steps. Both declarations are recorded; nothing is
-    inferred."""
+    inferred. Returns ``(vector_result, form_result)`` — one goal per
+    component (J-019): ``J_R(h) = 0`` and ``form(J_R) = 0``."""
     from jacopy.core.multi_eval import MultiEval
     from jacopy.central.tangent.exterior import d
     from jacopy.packages.generalized.poisson_generalized import (
@@ -804,9 +946,9 @@ def prove_r_twisted_jacobi(
         theta_dorfman,
     )
 
-    chain_d, thm_d = prove_r_twisted_jacobi_defect_is_dtheta_r(
-        N, R, U, omega, V, eta, W, zeta, h, registry=registry
-    )
+    from jacopy.proof.legs import leg_failed
+    from jacopy.proof.result import Goal
+
     x, y, z = (U, omega), (V, eta), (W, zeta)
 
     def BR(p, q):
@@ -820,8 +962,22 @@ def prove_r_twisted_jacobi(
 
     jr_vec, j0_vec = Act(jac(BR, 0), h), Act(jac(B0, 0), h)
     jr_form, j0_form = jac(BR, 1), jac(B0, 1)
+    goals = (Goal(jr_vec, Integer(0)), Goal(jr_form, Integer(0)))
+
+    def _not_reached(leg, results):
+        # a sub-theorem the argument rests on did not reach its goal: the
+        # builder's verdict on BOTH of its goals (each component rests on it)
+        failed = next(r for r in results if r.status not in ("CLOSED", "UNVERIFIED"))
+        return tuple(leg_failed(g, leg, failed, owner=N) for g in goals)
+
+    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
+        N, R, U, omega, V, eta, W, zeta, h, registry=registry
+    )
+    if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (defect_vec, defect_form)):
+        return _not_reached("Jacobi defect theorem (J_R − J_θ = d_θR)", (defect_vec, defect_form))
+    thm_d = defect_vec.theorem
     dtheta = MultiEval(
-        lichnerowicz_d(N, R, registry), omega, eta, zeta, d(h),
+        lichnerowicz_d(N, R), omega, eta, zeta, d(h),
         alternating=True, slot_kind="covector",
     )
     if cite_theta_jacobi:
@@ -830,26 +986,30 @@ def prove_r_twisted_jacobi(
         # record is verified-with-assumptions, and every result citing it
         # shows "[C'1] … taken as an assumption" in its requirements
         c1_vec = c1_form = None
-        thm_t = None
+        thm_t_vec = thm_t_form = None
         assumptions = ("declared Poisson condition ([C'1] CITED)", "declared closure d_θR = 0")
         cite = " (cited library theorem: prove_theta_jacobi — taken as an assumption here)"
         c1_tag, c1_role = "axiom", "assumption"
         # the licensing rules of the two [C'1] instance assumptions: explicit
         # instance hypotheses owned by N (a citing engine registers the same)
-        c1_key_vec = ExplicitAssumption(j0_vec, owner=N, name=assumptions[0] + " — vector component").key
-        c1_key_form = ExplicitAssumption(j0_form, owner=N, name=assumptions[0] + " — form component").key
+        c1_key_vec = _t_key_of(ExplicitAssumption(j0_vec, owner=N, name=assumptions[0] + " — vector component"))
+        c1_key_form = _t_key_of(ExplicitAssumption(j0_form, owner=N, name=assumptions[0] + " — form component"))
     else:
-        chain_t, thm_t = prove_theta_jacobi(
+        t_vec, t_form = prove_theta_jacobi(
             N, U, omega, V, eta, W, zeta, h, X, registry=registry
         )
-        c1_vec, c1_form = [chain_t.steps[0]], [chain_t.steps[1]]
+        if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (t_vec, t_form)):
+            # an unreached [C'1] is no "proven" step (K4X-E A-1)
+            return _not_reached("[C'1] of the θ-double (prove_theta_jacobi)", (t_vec, t_form))
+        thm_t_vec, thm_t_form = t_vec.theorem, t_form.theorem
+        c1_vec, c1_form = list(t_vec.chain.steps), list(t_form.chain.steps)
         assumptions = ("declared Poisson condition ([C'1] proven)", "declared closure d_θR = 0")
         cite = " (proven: prove_theta_jacobi, steps attached)"
         c1_tag, c1_role = "theorem", "theorem"
         c1_key_vec = c1_key_form = None
     # the [C'1] steps carry the source of the [C'1] law they instantiate:
     # the proven theorem's own, or (cited) that of prove_theta_jacobi
-    c1_source = thm_t.source if thm_t is not None else THETA_JACOBI_SOURCE
+    c1_source = thm_t_vec.source if thm_t_vec is not None else THETA_JACOBI_SOURCE
     closure = RFluxClosureDeclaration(N, R, registry)  # the licensing rule of the closure step
     assert closure.matches(dtheta)
     steps = [
@@ -857,13 +1017,13 @@ def prove_r_twisted_jacobi(
             jr_vec, Sum(j0_vec, dtheta),
             rule="J_R(h) = J_θ(h) + (d_θR)(ω,η,ζ,dh) — the R-side Ševera defect theorem",
             justification="engine normal form of the difference (sub-proof attached)",
-            children=[chain_d.steps[0]], provenance_tag="theorem",
+            children=list(defect_vec.chain.steps), provenance_tag="theorem",
         ),
         ProofStep(
             dtheta, closure.rewrite(dtheta),
             rule="declared closure d_θR = 0 (instance at (ω,η,ζ,dh))",
             justification="axiom instance of the opt-in R-flux closure",
-            provenance_tag="axiom", owner=N, role="assumption", key=closure.key,
+            provenance_tag="axiom", owner=N, role="assumption", key=_t_key_of(closure),
             source=closure.source,
         ),
         ProofStep(
@@ -871,50 +1031,71 @@ def prove_r_twisted_jacobi(
             rule=assumptions[0] + ": [C'1] of (TM)₀ ⊕ (T*M)_θ, "
             "vector component on the probe" + cite,
             justification="cited" if c1_vec is None else "proven",
-            children=c1_vec, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t, key=c1_key_vec,
+            children=c1_vec, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t_vec, key=c1_key_vec,
             source=c1_source,
         ),
         ProofStep(
             jr_form, j0_form,
             rule="form(J_R) = form(J_θ) — the R-term has no form part (defect theorem)",
             justification="engine normal form of the difference (sub-proof attached)",
-            children=[chain_d.steps[1]], provenance_tag="theorem",
+            children=list(defect_form.chain.steps), provenance_tag="theorem",
         ),
         ProofStep(
             j0_form, Integer(0),
             rule=assumptions[0] + ": [C'1] of (TM)₀ ⊕ (T*M)_θ, "
             "form component (paired with every X)" + cite,
             justification="cited" if c1_form is None else "proven",
-            children=c1_form, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t, key=c1_key_form,
+            children=c1_form, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t_form, key=c1_key_form,
             source=c1_source,
         ),
     ]
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="r_twisted_leibniz_jacobi",
-        statement=(
-            "[x,[y,z]]_R = [[x,y]_R,z]_R + [y,[x,z]_R]_R for the R-twisted "
-            "tilde-Dorfman bracket — [C'1] under the declared Poisson condition "
-            "and the declared R-flux closure d_θR = 0 (Watamura §3)"
-        ),
-        lhs=jr_vec,
-        rhs=Integer(0),
-        proof=chain,
+    from jacopy.proof.result import Goal, certify
+
+    fields = dict(
         generality="generic-function",
         from_axioms=assumptions + (thm_d.name,),
-        notes="directive 14f.iii / Watamura §3; lhs is the vector Jacobiator on the probe, "
-        "the form Jacobiator is carried in the chain",
-    ).with_structural_requires()
-    return chain, theorem
+        notes="directive 14f.iii / Watamura §3",
+    )
+    statement = (
+        "[x,[y,z]]_R = [[x,y]_R,z]_R + [y,[x,z]_R]_R for the R-twisted "
+        "tilde-Dorfman bracket — [C'1] under the declared Poisson condition "
+        "and the declared R-flux closure d_θR = 0 (Watamura §3)"
+    )
+    out = []
+    for name, part, lhs in (
+        ("r_twisted_leibniz_jacobi", steps[:3], jr_vec),
+        ("r_twisted_leibniz_jacobi_form", steps[3:], jr_form),
+    ):
+        from jacopy.proof.replay import replay
 
+        final, _why = replay(lhs, part)
+        if final is not None and final != Integer(0):
+            # the subterm-site steps leave a sum of zeros: its RECORDED
+            # simplification closes the transcript
+            from jacopy.proof.expansion import ExpansionEngine
+            from jacopy.packages.generalized._recorded import recorded_normal_form
 
+            part = list(part) + list(recorded_normal_form(ExpansionEngine([], registry=registry), final, registry).chain)
+        chain = ProofChain(part)
+        theorem = Theorem(
+            name=name,
+            statement=statement + ("" if lhs is jr_vec else " [component 2: form(J_R) = 0]"),
+            lhs=lhs,
+            rhs=Integer(0),
+            proof=chain,
+            **fields,
+        ).with_structural_requires(registry)
+        out.append(certify(Goal(lhs, Integer(0)), chain, registry=registry, theorem=theorem))
+    return tuple(out)
+
+@prover()
 def prove_derived_r_vanishes_under_poisson(
     N: NambuPoissonStructure,
     omega: Expr,
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The DERIVED twist ``R′(ω,η) = [θ♯ω, θ♯η] − θ♯[ω,η]_θ``
     [TW (7.25), arXiv 2409.11973] vanishes under the declared Poisson
     condition (TW, remark after Eq. (7.25): "the R′-twist vanishes
@@ -945,9 +1126,10 @@ def prove_derived_r_vanishes_under_poisson(
             "CatalOzerDoganYetismisoglu2025",
             "Eq. (7.25) and the remark after it",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_courant_relation(
     N: NambuPoissonStructure,
     R: Expr,
@@ -957,7 +1139,7 @@ def prove_r_twisted_courant_relation(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The R-twist commutes with skew-symmetrization: the R-twisted
     Courant bracket (skew form) is the R-twisted Dorfman minus
     ``D_θ⟨x,y⟩₊`` — component-wise, because the R-term is already

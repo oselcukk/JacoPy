@@ -1,7 +1,7 @@
-"""TM case — the Midterm Question 3 usual-calculus identity suite
+"""TM case — the usual-calculus identity suite
 (Phase 2.G; PDF item 9h).
 
-Q3's tilde-calculus half (d̃/L̃ from the Koszul bracket), the duality
+The tilde-calculus half (d̃/L̃ from the Koszul bracket), the duality
 conditions (K/K̃, derivator) and the triangular-bialgebroid Courant
 bracket are Phase 5/6 deliverables and are not covered here.
 """
@@ -34,15 +34,16 @@ def setup():
 
 
 class TestCartanZeroOneFormCompleteness:
-    """Q3 first sentence: ALL Cartan relations for 0- and 1-forms.
+    """ALL Cartan relations for 0- and 1-forms.
     Most were closed in 2.D; this class pins the stragglers."""
 
     def test_L_d_commute_on_one_forms(self, setup):
         """[L_X, d] = 0 on 1-forms — the last missing relation."""
         reg, _, _, X, Y, Z, f, omega, _ = setup
-        chain, used = prove_L_commutes_with_d_on_one_forms(
+        _res = prove_L_commutes_with_d_on_one_forms(
             omega, X, Y, Z, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) >= 1  # needs a vector-level bracket identity
 
@@ -78,27 +79,29 @@ class TestQ3CalculusIdentities:
 
     def test_L_L_commutator(self, setup):
         """L_U L_V μ − L_V L_U μ − L_[U,V] μ = 0 — already a 2.D
-        theorem; re-pinned here as part of the Q3 suite."""
+        theorem; re-pinned here as part of this suite."""
         from jacopy.central.tangent import prove_L_L_commutator_on_functions
 
         reg, U, W, _, _, _, f, _, _ = setup
-        assert prove_L_L_commutator_on_functions(U, W, f, registry=reg).steps
+        assert prove_L_L_commutator_on_functions(U, W, f, registry=reg).require().steps
 
     def test_L_d_iota_commutation(self, setup):
         """L_U dι_W η − dι_[U,W] η − dι_W L_U η = 0 (1-form η)."""
         reg, U, W, _, Y, _, f, _, eta = setup
-        chain, used = prove_L_d_iota_commutation(
+        _res = prove_L_d_iota_commutation(
             eta, U, W, Y, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
 
     def test_L_d_iota_exact(self, setup):
         """L_W dι_V ω − dι_W dι_V ω = 0 (1-form ω) — Cartan magic on
         the exact form dι_V ω."""
         reg, _, W, _, Y, Z, f, omega, _ = setup
-        chain, used = prove_L_d_iota_exact(
+        _res = prove_L_d_iota_exact(
             omega, Z, W, Y, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
 
     def test_L_d_iota_commutation_wrong_sign_fails(self, setup):
@@ -117,7 +120,7 @@ class TestQ3CalculusIdentities:
 
 
 class TestHeadSumLinearity:
-    """The structural rule Q3 exposed: sums in the head slot split."""
+    """The structural rule this suite exposed: sums in the head slot split."""
 
     def test_pairing_head_sum(self, setup):
         reg, _, _, X, _, _, _, omega, eta = setup

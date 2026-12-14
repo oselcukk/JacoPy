@@ -105,12 +105,12 @@ def right_leibniz_goal(A):
 for decl in [(), ("right-leibniz",), ("almost-leibniz",), ("local",)]:
     A = algebroid("E", declare=decl)
     lhs, rhs = right_leibniz_goal(A)
-    res = prove(algebroid_engine(A, registry=reg), lhs, rhs, registry=reg)
+    res = prove(lhs, rhs, engine=algebroid_engine(A, registry=reg), registry=reg)
     print(decl, res.status)
 
 El = algebroid("E", declare=("leibniz",))
 a1, a2, a3 = El.sections("u v w")
-res = prove(algebroid_engine(El, registry=reg), jacobiator(El, a1, a2, a3), jacopy.Zero, registry=reg)
+res = prove(jacobiator(El, a1, a2, a3), jacopy.Zero, engine=algebroid_engine(El, registry=reg), registry=reg)
 print(res.status, [a.name for a in res.declared])
 ```
 
@@ -161,7 +161,10 @@ CLOSED ['Leibniz-Jacobi (E): J(u,v,w) = 0']
 | transport the whole structure | `twisted = std.transport(Psi)` | block matrix | `AlgebroidData` | $\rho'=\rho\circ\Psi$, $\langle\cdot,\cdot\rangle'=\langle\Psi\cdot,\Psi\cdot\rangle$, $D'=\Psi^{-1}D$ |
 
 Each row of a report is a `CheckResult` with the fields `axiom`, `component`, `status`,
-`seconds`, `steps`, `residual` and `note`:
+`seconds`, `steps`, `residual`, `note`, `result` and `goal`. `result` is the proof kernel's
+`ProofResult` for the component's goal `goal` (`None` for a check that raised, reported as
+`FAILED`), and `r.requires` is `r.result.requires`. The `SuiteReport` itself has no
+`requires`:
 
 ```python
 rep = suite.run(e1, e2, f)
@@ -238,7 +241,11 @@ def split_scalar(x):                    # x = g*b  ->  (g, b)
         return x.children
     return None
 
-class RightLeibniz(jacopy.Definition):
+class OwnedRule(jacopy.Definition):     # a rule built FOR a structure: its owner is
+    def __init__(self, owner=None):     # set at construction and sealed (it cannot be
+        self.owner = owner              # reassigned afterwards)
+
+class RightLeibniz(OwnedRule):
     name = "right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b]"
     role = "assumption"
     anchor = AlgebroidBracket
@@ -248,7 +255,7 @@ class RightLeibniz(jacopy.Definition):
         g_, b = split_scalar(e.v)
         return Sum(Product(Act(A.anchor(e.u), g_), b), Product(g_, A.bracket(e.u, b)))
 
-class Antisymmetry(jacopy.Definition):
+class Antisymmetry(OwnedRule):
     name = "antisymmetry: [a, b] = −[b, a]"
     role = "assumption"
     anchor = AlgebroidBracket
@@ -272,9 +279,7 @@ class MyStructure:                      # records which axioms are declared
     def engine_rules(self, registry=None, *, phase=None):
         rules = []
         for k in sorted(self.declarations):
-            r = self.AXIOMS[k]()
-            r.owner = self              # the structure owns its axiom
-            rules.append(r)
+            rules.append(self.AXIOMS[k](owner=self))   # the structure owns its axiom
         return rules
     def __eq__(self, o):
         return isinstance(o, MyStructure) and o.declarations == self.declarations
@@ -291,7 +296,7 @@ def prove_with(declared, lhs=lhs, rhs=rhs):
     engine = algebroid_engine(A, registry=reg)   # definitional rules only
     for rule in S.engine_rules(reg):
         engine.register(rule)                    # plus the declared axioms
-    return S, engine, prove(engine, lhs, rhs, registry=reg)
+    return S, engine, prove(lhs, rhs, engine=engine, registry=reg)
 
 for declared in [(), ("right-leibniz",), ("antisymmetry",), ("right-leibniz", "antisymmetry")]:
     res = prove_with(declared)[2]
@@ -303,9 +308,9 @@ print("false identity:", res_wrong.status, "| residual:", jacopy.to_ascii(res_wr
 ```
 
 ```text
-() RESIDUAL 1
-('right-leibniz',) RESIDUAL 1
-('antisymmetry',) RESIDUAL 2
+() RESIDUAL 0
+('right-leibniz',) RESIDUAL 0
+('antisymmetry',) RESIDUAL 1
 ('right-leibniz', 'antisymmetry') CLOSED 4
 false identity: RESIDUAL | residual: -ρ(v)(f) * u
 ```
@@ -314,6 +319,75 @@ Of the four axiom sets, the identity closes only when both axioms are declared. 
 Leibniz alone the rule never fires, because $f$ sits in the first slot and the rule looks at
 the second. The false identity does not close even with both axioms, and its residual is
 exactly the missing term $-\rho(v)(f)\,u$.
+
+### Citing where your rule comes from
+
+A rule, an `ExplicitAssumption` or a `Theorem` names its literature source with
+`source = cite(key, locator)`. The library knows its own references; a work of your own is
+registered once with `jacopy.register_reference` and is then cited exactly like a library
+reference: next to the step, in the reference list, in LaTeX and in Jupyter.
+
+```python
+from jacopy.bibliography import cite, in_text
+from jacopy.display.ascii import chain_to_ascii
+
+jacopy.register_reference(
+    "Doe2026", authors=(("Doe", "J."),), year=2026,
+    title="Notes on bare algebroids", kind="unpublished", description="Lecture notes")
+
+class CitedRightLeibniz(RightLeibniz):
+    source = cite("Doe2026", "Lemma 2")
+
+S = MyStructure(("right-leibniz", "antisymmetry"))
+engine = algebroid_engine(A, registry=reg)
+engine.register(CitedRightLeibniz(owner=S))
+engine.register(Antisymmetry(owner=S))
+res = prove(lhs, rhs, engine=engine, registry=reg)
+print(res.status)
+for step in res.chain.steps:
+    if step.source:                              # what the transcript prints next to the step
+        print(step.rule, "—", in_text(step.source))
+print(chain_to_ascii(res.chain, references=True).split("\n\n")[-1])   # the reference list
+```
+
+```text
+CLOSED
+right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b] — (Doe, 2026, Lemma 2)
+References
+Doe, J. (2026). Notes on bare algebroids [Lecture notes].
+```
+
+A structure of your own may name a `source` too. Every step of one of its rules that names
+no source of its own then shows the structure's (a rule's own `source` wins):
+
+```python
+class CitedStructure(MyStructure):
+    source = cite("Doe2026", "Definition 1")
+
+S = CitedStructure(("right-leibniz", "antisymmetry"))
+engine = algebroid_engine(A, registry=reg)
+for rule in S.engine_rules(reg):
+    engine.register(rule)
+res = prove(lhs, rhs, engine=engine, registry=reg)
+print(res.status, sorted({in_text(s.source) for s in res.chain.steps if s.source}))
+```
+
+```text
+CLOSED ['(Doe, 2026, Definition 1)']
+```
+
+The source is information only: the rule or structure with and without it gives the same
+verdict and the same `requires`. A plain string (`source = "Doe 2026"`) is refused when the class is defined,
+and an unknown key says how to register it. A library key or alias cannot be registered
+again; re-running the registration with the same fields does nothing, different fields need
+`replace=True`. Registrations hold for the whole Python process; undo one with
+`jacopy.bibliography.unregister_reference(key)`, or register inside
+`with jacopy.bibliography.reference_scope():` to have them removed at the end of the block.
+
+Two functions are called `cite`. `jacopy.bibliography.cite` (used above) builds a
+*literature* citation for a `source` attribute. The top-level `jacopy.cite(engine, book,
+name)` is a different function: it cites a theorem you have *proved* into an engine, so that
+the engine may use it as a rewrite rule.
 
 ## Registering your own structure kind
 
@@ -336,7 +410,7 @@ class MyKind(StructureKind):
 
 kind = register_structure_kind(MyKind())
 S_full = MyStructure(("right-leibniz", "antisymmetry"))
-res = prove(assemble_engine(lhs, rhs, registry=reg, structures=(S_full,)), lhs, rhs, registry=reg)
+res = prove(lhs, rhs, engine=assemble_engine(lhs, rhs, registry=reg, structures=(S_full,)), registry=reg)
 print(res.status)
 ```
 
@@ -364,10 +438,11 @@ class ZeroBracketDefinition(jacopy.Definition):    # [a, 0] = 0
 
 fam = register_family(AlgebroidBracket, "user_bracket")
 frule = register_family_rule("user_bracket", lambda r: ZeroBracketDefinition(),
-                             "user brackets present", order=90)
+                             "user brackets present", order=90,
+                             key="user.zero-bracket")   # a lambda needs a stable key
 zb = A.bracket(p, Integer(0))
 print(Scan([zb]))
-print(prove(assemble_engine(zb, registry=reg, structures=(S_full,)), zb, Integer(0), registry=reg).status)
+print(prove(zb, Integer(0), engine=assemble_engine(zb, registry=reg, structures=(S_full,)), registry=reg).status)
 ```
 
 ```text
@@ -410,7 +485,7 @@ T_ab = antisymmetrize_indices(tab, ("a", "b"))
 
 ## Reading the results
 
-`prove(engine, lhs, rhs, registry=reg)` returns a `ProofResult`. The examples use the closed
+`prove(lhs, rhs, engine=engine, registry=reg)` returns a `ProofResult`. The examples use the closed
 proof with both axioms (`res2`) and the residual with right Leibniz alone (`res1`).
 
 ```python
@@ -427,16 +502,16 @@ print(diagnose(res1.residual, registry=reg, engine=eng1).hints)
 ```text
 CLOSED True
 ['antisymmetry: [a, b] = −[b, a]', 'right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b]', 'antisymmetry: [a, b] = −[b, a]', 'simplify']
-['declared', 'registry', 'structure'] 2
+['caller', 'registry'] 0
 True None
 []
 ```
 
 | What is read | In code | Note |
 |---|---|---|
-| status | `res2.status` | `CLOSED`, `RESIDUAL`, `BUDGET` or `INVALID`. A residual term is not a refutation |
+| status | `res2.status` | `CLOSED`, `RESIDUAL`, `BUDGET`, `INVALID` or `ERROR` (the library raised; no verdict). A residual term is not a refutation |
 | proof steps | `[s.rule for s in res2.chain.steps]` | Each step carries the rule that justifies it |
-| assumptions used | `res2.requires` | Records with `kind` and `name`; kinds include `declared`, `structure`, `registry` |
+| assumptions used | `res2.requires` | Records with `kind` and `name`; kinds include `caller` (an axiom you wrote), `declared`, `structure`, `registry` |
 | only the declared axioms | `res2.declared` | |
 | residual term | `res1.residual` | An expression for `RESIDUAL`, `None` for `CLOSED` |
 | summary text | `res2.summary()` | Status, goal, assumption lines and the step budget |

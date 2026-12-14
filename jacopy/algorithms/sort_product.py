@@ -15,7 +15,7 @@ former). Scalars (ℝ-constants by contract) sort to the front and contribute no
 sign: an ℝ-constant commutes with every ℝ-linear operator, a
 :class:`NonCommuting` one included. Graded factors sort by a stable
 structural key and contribute ``|a||b|`` per swap. Unclassified factors
-raise :class:`ValueError`; the fix is to declare their grading, not to
+raise :class:`~jacopy.errors.UngradedFactorError` (a ``ValueError``); the fix is to declare their grading, not to
 silently paper over the missing information.
 
 The sign is returned as a *polynomial in the degree variables*. Call
@@ -30,14 +30,8 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from jacopy.algebra.derivation import Derivation
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational
-from jacopy.core.properties import (
-    AntiCommuting,
-    Graded,
-    GradedCommutative,
-    NonCommuting,
-)
+from jacopy.core.expr import Expr, Integer, Neg, Product
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 
@@ -58,7 +52,7 @@ def _peel_neg(factor: Expr) -> Tuple[Expr, int]:
     negations simply cancel their parity contribution.
     """
     parity = 0
-    while isinstance(factor, Neg):
+    while library_instance(factor, Neg):
         parity ^= 1
         factor = factor.arg
     return factor, parity
@@ -79,7 +73,7 @@ def _explode_factor(factor: Expr) -> Tuple[List[Expr], int]:
     graded).
     """
     inner, parity = _peel_neg(factor)
-    if not isinstance(inner, Product):
+    if not library_instance(inner, Product):
         return ([inner], parity)
     result: List[Expr] = []
     for child in inner.children:
@@ -100,9 +94,11 @@ def _is_real_constant(factor: Expr, registry: PropertyRegistry) -> bool:
     degree 0 without a Graded declaration."""
     global _IS_REAL_CONSTANT
     if _IS_REAL_CONSTANT is None:
-        from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433
+        # THE order judgment's constant: a numeral the caller declared NonCommuting /
+        # of a non-zero degree is no constant of the sort (KC r4 M-3: the declarations before the type)
+        from jacopy.central.calculus.scalars import order_constant  # noqa: WPS433
 
-        _IS_REAL_CONSTANT = is_real_constant
+        _IS_REAL_CONSTANT = order_constant
     return _IS_REAL_CONSTANT(factor, registry)
 
 
@@ -119,42 +115,56 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     that still can't be classified raises with a hint about the
     missing declaration.
     """
-    if _is_real_constant(factor, registry):
-        return Degree.const(0)
-    if isinstance(factor, Derivation):
-        return factor.degree
-    prop = registry.get(factor, Graded)
-    if prop is not None:
-        return prop.degree
-    # Compound factor, delegate to the algebra-layer walker. It
-    # handles Act / Product / Neg / Pairing / BracketApply by
-    # recursing into children and summing degrees.
+    # THE degree law (one source, K1-8): the algebra-layer walker
+    # (own degree of a Derivation / graded atom, Act / Product / Neg /
+    # Power / Pairing / BracketApply recursion, registry constants and
+    # Graded declarations); only the error text is the sorter's
     from jacopy.algebra.derivation import degree_of
+    from jacopy.errors import UngradedFactorError
+
     try:
-        return degree_of(factor, registry)
+        degree = degree_of(factor, registry)
+        if degree is None:
+            # an ill-typed value has no degree (THE degree law refuses a mismatch):
+            # it stops commutation like an undeclared one, never a default parity
+            raise ValueError("no degree")
+        return degree
     except ValueError:
-        raise ValueError(
+        raise UngradedFactorError(
             f"Factor {factor!r} is neither Scalar nor Graded; "
             f"declare its grading before sorting"
         ) from None
 
 
 def _factor_key(
-    factor: Expr, registry: PropertyRegistry, constants=None
-) -> Tuple[int, str]:
+    factor: Expr, registry: PropertyRegistry, constants=None, cache=None
+) -> Tuple[int, tuple]:
     """Ordering key: ℝ-constants first (bucket 0, the SAME predicate as
-    the free swap — :func:`_is_real_constant`), others by repr."""
+    the free swap — :func:`_is_real_constant`), then THE structural
+    order (:func:`jacopy.core.order.structural_key`: consistent with
+    ``==``, names decide last; K1-10). ``cache`` maps ``id(factor)`` to
+    its key within one sort. Under a binder a bound variable is read by
+    its binding position (:func:`jacopy.core.order.order_key`)."""
+    from jacopy.core.order import order_key
+
+    if cache is not None:
+        hit = cache.get(id(factor))
+        if hit is not None:
+            return hit[1]
     if constants is None:
         const = _is_real_constant(factor, registry)
     else:
         const = factor in constants
-    return (0 if const else 1, repr(factor))
+    key = (0 if const else 1, order_key(factor))
+    if cache is not None:
+        cache[id(factor)] = (factor, key)  # the factor stays alive: its id is not reused
+    return key
 
 
 def _should_swap(
-    a: Expr, b: Expr, registry: PropertyRegistry, constants=None
+    a: Expr, b: Expr, registry: PropertyRegistry, constants=None, cache=None
 ) -> bool:
-    return _factor_key(a, registry, constants) > _factor_key(b, registry, constants)
+    return _factor_key(a, registry, constants, cache) > _factor_key(b, registry, constants, cache)
 
 
 def _swap_behavior(
@@ -172,97 +182,42 @@ def _swap_behavior(
       contract Scalar = ℝ-constant; ``D∘c = c∘D + D(c) =
       c∘D``, consistent with :func:`product_rule` killing ``D(c)``).
     * Either factor carries :class:`NonCommuting`, swap forbidden.
-    * Both carry :class:`AntiCommuting`, swap produces a flat ``-1``
-      (parity delta ``1``).
-    * Both carry :class:`GradedCommutative`, swap produces
-      ``(-1)^{|a||b|}``.
-    * Either factor is not a certified graded VALUE
-      (:func:`_swap_class`: a Derivation, a commutator, a vector /
-      multivector, a vector applied to a vector, …) with no explicit
-      marker pair above: swap FORBIDDEN. A Product of
-      operators is a composition, and composition is not governed by
-      the Koszul rule — degree alone would silently "prove"
-      ``X∘Y = Y∘X`` for degree-0 operators. Order is preserved;
-      commutativity must be opted
-      into via the markers.
-    * Both plain :class:`Graded` VALUES (forms, functions,
-      multivectors — the implicit Koszul default), swap produces
-      ``(-1)^{|a||b|}``.
+    * Two OPERATORS (a composition, THE type judge's
+      :func:`~jacopy.central.objects.kind.signed_swap_reading`) swap only by
+      an order relation of the two
+      (:func:`~jacopy.central.objects.kind.operator_relation`): the caller's
+      ``AntiCommute(D, E)`` (``-1``; with ``D = E`` the product is zero) /
+      ``Commute(D, E)`` (``+1``). A square the library proves zero is no
+      swap: ``d·d = 0`` is the library's rule ``d² = 0`` (where the applied
+      ``d(d(x)) = 0`` closes), not this sort's. Otherwise the composition keeps its order:
+      degree alone would silently "prove" ``X∘Y = Y∘X`` for degree-0
+      operators, and an operator whose action the library knows never
+      passes a form or a function with a sign (``d·a ≠ −a·d``).
+    * Both graded VALUES (forms, functions, symbols declared
+      :class:`Graded` — the Koszul law of their degrees), swap produces
+      ``(-1)^{|a||b|}``. Every other pair keeps its order (the laws and
+      their limits: :func:`~jacopy.central.calculus.scalars._order_by_typing`).
+
+    The answer is THE order judgment's
+    (:func:`~jacopy.central.calculus.scalars.order_judgment`, K-SAG F25-6
+    lane O): it reads the declarations of each factor's whole tree (a
+    ``NonCommuting`` symbol inside a power's base or a slot forbids the
+    move), never moves a function the caller also declared
+    ``NonCommuting`` (no sign, no zero from it); a hidden order
+    declaration (strict mode, ``axioms()``) is never replaced by a default
+    (K-SAG F25-4 T5).
     """
-    if constants is None:
-        a_const = _is_real_constant(a, registry)
-        b_const = _is_real_constant(b, registry)
-    else:  # classified once per factor by sort_product
-        a_const, b_const = a in constants, b in constants
-    if a_const or b_const:
-        return (True, Degree.const(0))
-    if registry.has(a, NonCommuting) or registry.has(b, NonCommuting):
-        return (False, Degree.const(0))
-    if registry.has(a, AntiCommuting) and registry.has(b, AntiCommuting):
-        return (True, Degree.const(1))
-    if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):
-        return (True, _degree_of(a, registry) * _degree_of(b, registry))
-    ca, cb = _swap_class(a, registry), _swap_class(b, registry)
-    if "op" in (ca, cb):
-        # Operator composition (a Derivation, a commutator, a vector
-        # field, a vector applied to a vector, …): no implicit
-        # commutativity — only certified VALUES swap.
-        return (False, Degree.const(0))
-    if "scalar" in (ca, cb):
-        return (True, Degree.const(0))  # a C∞ function commutes with values
-    if ca == "value" and cb == "value":
-        # Implicit default: both Graded VALUES → Koszul (operator and
-        # exterior gradings agree on vector-free values).
-        return (True, _degree_of(a, registry) * _degree_of(b, registry))
-    # a multivector-type element next to another non-scalar: the
-    # Product reading (wedge vs composition) and the grading are not
-    # certified — keep the order.
+    from jacopy.central.calculus.scalars import order_judgment  # noqa: WPS433 - THE order judgment
+
+    verdict, delta = order_judgment(a, b, registry, constants=constants)
+    if verdict.admits and delta is not None:
+        return (True, delta)
     return (False, Degree.const(0))
 
 
-def _swap_class(e: Expr, registry: PropertyRegistry) -> str:
-    """Default-reject classification for the implicit swap:
-    ``scalar`` (kind_of function/zero), ``value``
-    (a form, or an untyped vector-free value such as ``D(x)`` for a
-    declared ``Graded`` x), ``elem`` (a multivector-type element with a
-    certified exterior degree, e.g. ``d̃X``), else ``op`` — vectors
-    and commutators read as operators in a Product, so they never
-    move."""
-    from jacopy.central.objects.kind import (  # noqa: WPS433
-        has_vector_content,
-        kind_of,
-        wedge_factor_degree,
-    )
-
-    k = kind_of(e, registry).kind
-    if k in ("function", "zero"):
-        return "scalar"
-    if k == "form":
-        return "value"
-    if k == "multivector":
-        return "elem"
-    if k != "unknown":
-        return "op"  # vector, operator, tensor, mismatch
-    if _has_operator_content(e):
-        if has_vector_content(e, registry):
-            try:
-                wedge_factor_degree(e, registry)
-                return "elem"
-            except ValueError:
-                return "op"
-        return "op"
-    return "value"
-
-
-def _has_operator_content(e: Expr) -> bool:
-    from jacopy.algebra.commutator import Commutator
-    from jacopy.algebra.derivation import Act
-
-    if isinstance(e, (Derivation, Commutator)):
-        return True
-    if isinstance(e, Act):
-        return _has_operator_content(e.arg)  # the op slot is an application
-    return any(_has_operator_content(c) for c in e.children)
+# (a factor's class in a product — value, scalar, element or operator — and the product's reading for a
+# signed swap are THE type judge's: kind.product_factor_class / kind.signed_swap_reading, asked by THE
+# order judgment; K-SAG F26-T T0 gate r3, ruling 1b. The sort keeps no classification of its own.)
 
 
 # --------------------------------------------------------------------- #
@@ -280,9 +235,20 @@ def sort_product(
     like ``|α|*|β|`` survive intact.
 
     Non-:class:`Product` inputs pass through unchanged with exponent
-    ``0``. Single-factor products collapse to the lone factor.
+    ``0``. Single-factor products collapse to the lone factor. Two equal
+    adjacent factors with an odd self-swap sign (``a·a`` for a 1-form)
+    make the product ``Integer(0)``.
+
+    A caller's subclass of ``Product``, or a product whose factors (read
+    through ``Neg`` / ``Product``) hold a caller's subclass of a concrete
+    library class, passes through unchanged with exponent ``0`` (THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
-    if not isinstance(expr, Product):
+    if not library_instance(expr, Product):
+        return (expr, Degree.const(0))
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(expr):
         return (expr, Degree.const(0))
 
     raw_factors: List[Expr] = list(expr.children)
@@ -299,6 +265,9 @@ def sort_product(
         sub_factors, parity = _explode_factor(f)
         factors.extend(sub_factors)
         neg_parity ^= parity
+    # a factor holding a caller's compound (``X(MySum(f2, g2))``) is moved only as THE order judgment
+    # admits, which reads its content's declarations (one judge: the sort's own entry gate of KC r2 S-3
+    # gave the same verdict a second time and was retired, MERGE-F26-OC fix round 1)
 
     # Up-front classification check so an unclassified factor is
     # reported even when it happens to already be in canonical
@@ -309,6 +278,7 @@ def sort_product(
     constants = {f for f in set(factors) if _is_real_constant(f, registry)}
     sign_exp = Degree.const(neg_parity)
     n = len(factors)
+    keys: dict = {}
     # Bubble sort: stable enough for our size, and each swap's sign
     # contribution is easy to track. A NonCommuting pair blocks the
     # swap entirely, the factors stay adjacent in whatever order they
@@ -317,7 +287,7 @@ def sort_product(
     for i in range(n):
         for j in range(n - 1 - i):
             a, b = factors[j], factors[j + 1]
-            if not _should_swap(a, b, registry, constants):
+            if not _should_swap(a, b, registry, constants, keys):
                 continue
             can_swap, delta = _swap_behavior(a, b, registry, constants)
             if not can_swap:
@@ -325,6 +295,20 @@ def sort_product(
             factors[j], factors[j + 1] = b, a
             sign_exp = sign_exp + delta
 
+    # two equal adjacent factors whose swap sign is odd: x·x = −x·x, so
+    # the product is zero (K-SAG gate 2 K-5: a·a = 0 for a 1-form, as
+    # a·b + b·a already is)
+    for j in range(len(factors) - 1):
+        a, b = factors[j], factors[j + 1]
+        if a == b:
+            can_swap, delta = _swap_behavior(a, b, registry, constants)
+            if can_swap and delta.parity() == 1:
+                from jacopy.algorithms.symmetry_canon import zero_admitted  # noqa: WPS433
+
+                # the zero drops every OTHER factor: only when each is defined and
+                # typed (K4X-D K-1; THE predicate of the definedness rule, lane T5)
+                if zero_admitted(factors, registry):
+                    return (Integer(0), Degree.const(0))
     if not factors:
         return (expr, sign_exp)
     if len(factors) == 1:

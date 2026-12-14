@@ -35,11 +35,14 @@ slot-walking substitution protocol.
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+from jacopy.central.objects.operand import same_bundle as _typing_same_bundle  # one predicate (K-SAG F25-5 B)
+
 from typing import Optional
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Neg, Product, Sum, Symbol
+from jacopy.core.expr import Expr, Neg, Product, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
@@ -76,15 +79,12 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 #: Degree sentinel: the hole sits where the expression is NOT certified
 #: ``C^∞``-linear in it.
 _NONLINEAR = -1
-
-#: A fresh atom, used only to detect a hole hidden inside an atom whose
-#: ``substitute_atom`` reaches private state.
-_HOLE_PROBE = Symbol("⟪coframe-recombination hole probe⟫")
 
 # ---- the kind tables (the ONLY place classes are listed) ------------ #
 
@@ -97,7 +97,9 @@ _HOLE_PROBE = Symbol("⟪coframe-recombination hole probe⟫")
 #: because it also acts on functions). Followed by another factor, any
 #: Derivation (these included) is an operator acting on what follows.
 def _is_section_value(e: Expr) -> bool:
-    return isinstance(e, VectorField) or getattr(e, "section_value", False) is True
+    from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+    return isinstance(e, VectorField) or declared_attr(e, "section_value", False, statement="is a section value") is True
 
 
 #: Declared tensor ATOMS without slots — sections of a tensor bundle by
@@ -267,7 +269,11 @@ class _LinearityCertifier:
         if e.children:
             degs = {self.degree(c) for c in e.children}
             return 0 if degs == {0} else _NONLINEAR
-        if e.substitute_atom(self._hole, _HOLE_PROBE) == e:
+        # the hole's absence, asked of the identity (never a substitution
+        # probe: a hole hidden in a reference is still there; K-SAG F25G3 K4X-B K-4)
+        from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+
+        if not any(n == self._hole for n in iter_identity_nodes(e)):
             return 0
         return _NONLINEAR
 
@@ -403,7 +409,15 @@ class CoframeRecombinationDefinition(Definition):
     def _split(self, expr):
         if not isinstance(expr, IndexedSum):
             return None
-        dummy = expr.dummy._repr_inner()
+        # the sum runs over THIS frame (T2b L4-3: a range h@TM is another sum)
+        if not (isinstance(expr.range_, Frame) and expr.range_ == self._frame):
+            return None
+        from jacopy.core.binding import binder_var
+
+        bv = binder_var(expr.dummy)
+        if bv.sort != "index":
+            return None  # a Symbol dummy binds no index label (jacopy.core.binding)
+        dummy = bv.key
         body = expr.body
         sign = False
         if isinstance(body, Neg):
@@ -416,9 +430,9 @@ class CoframeRecombinationDefinition(Definition):
             if not (
                 isinstance(c, Act)
                 and isinstance(c.op, AnchoredVF)
-                and c.op.algebroid_name == self._alg.name
+                and owned_by(self._alg, c.op)
                 and isinstance(c.op.section, FrameField)
-                and c.op.section.base_name == self._frame.name
+                and self._frame.owns(c.op.section)  # THE frame identity test (name + bundle)
                 and c.op.section.index == dummy
                 and is_scalar_function(c.arg, self._registry)
             ):
@@ -437,12 +451,23 @@ class CoframeRecombinationDefinition(Definition):
             return sign, c.arg, rest, coframe_atom, factors, k
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         split = self._split(expr)
         if split is None:
             return False
         sign, f, rest, coframe_atom, factors, k = split
-        dummy = expr.dummy._repr_inner()
+        dummy = expr.dummy.name  # an index-sort dummy (checked by _split)
+        from jacopy.core.binding import occurs_unreachable  # noqa: WPS433
+
+        if any(occurs_unreachable(r, coframe_atom) for r in rest):
+            return False  # e^s held by a reference: the substitution cannot consume it
         substituted = [
             r.substitute_atom(coframe_atom, self._alg.D(f))
             for r in rest
@@ -480,14 +505,21 @@ def modified_torsion(
     u: Expr,
     v: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``ᴸT(u,v) := T⁽⁰⁾(u,v) + Σ_s L(e^s, ∇_{e_s}u, v)``
-    [MC Def 3.7 with the canonical representative]."""
-    if fr.bundle != alg.bundle:
+    [MC Def 3.7 with the canonical representative].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v), on_capture="fresh")
     dummy = FrameIndex(bound)
     return Sum(
         torsion(conn, u, v),
@@ -495,7 +527,7 @@ def modified_torsion(
             dummy,
             fr,
             LocalityOperator(
-                alg.name,
+                alg,
                 fr.dual().field(bound),
                 conn(fr.field(bound), u),
                 v,
@@ -513,31 +545,39 @@ def projected_curvature(
     v: Expr,
     w: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``ᴸ̂R(u,v,w) := R⁽⁰⁾(u,v)w + Σ_s ∇_{𝒫(L(e^s, ∇_{e_s}u, v))} w``
-    [MC Def 3.11 / Cor 3.3]."""
+    [MC Def 3.11 / Cor 3.3].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
     if not isinstance(projector, LocalityProjector):
         raise TypeError(
             "projected_curvature expects a LocalityProjector"
         )
-    if fr.bundle != alg.bundle:
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v, w), on_capture="fresh")
     dummy = FrameIndex(bound)
     correction_body = Act(
         CovariantOp(
             conn.name,
             projector(
                 LocalityOperator(
-                    alg.name,
+                    alg,
                     fr.dual().field(bound),
                     conn(fr.field(bound), u),
                     v,
                 )
             ),
             bundle=conn.bundle,
+            structure=conn.structure,
         ),
         w,
     )
@@ -554,11 +594,6 @@ def _engine(
     *,
     projectors=(),
 ):
-    from jacopy.central.calculus.indexed_rules import (
-        IndexedSumEvalPushInDefinition,
-        IndexedSumLinearityDefinition,
-        KroneckerContractionDefinition,
-    )
     from jacopy.packages.metric_affine.decomposition import (
         IndexedSumOperatorPushDefinition,
     )
@@ -566,17 +601,17 @@ def _engine(
         e_connection_engine,
     )
 
+    # the rules of the indexed sum and of the Kronecker delta are the algebroid engine's own
+    # (jacopy.central.calculus.indexed_rules.index_object_rules)
     engine = e_connection_engine(
         alg, registry=registry, projectors=projectors
     )
     engine.register(CoframeRecombinationDefinition(alg, fr, registry))
-    engine.register(IndexedSumLinearityDefinition(registry))
-    engine.register(IndexedSumEvalPushInDefinition())
-    engine.register(KroneckerContractionDefinition())
     engine.register(IndexedSumOperatorPushDefinition())
     return engine
 
 
+@prover()
 def prove_modified_torsion_tensorial(
     alg: Algebroid,
     conn: Connection,
@@ -586,26 +621,32 @@ def prove_modified_torsion_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> tuple:
+) -> tuple:  # (ProofResult, ProofResult)
     """``ᴸT(f·u, v) = f·ᴸT(u, v)`` AND ``ᴸT(u, f·v) = f·ᴸT(u, v)`` —
     the modified torsion is a genuine tensor on a local algebroid
     [MC Corollary 3.2 / Definition 3.7]: the recombined ``L(Df,u,v)`` cancels the
-    pseudo defect."""
-    first = ExpandAndSimplify().prove(
+    pseudo defect.
+
+    Returns one :class:`~jacopy.proof.result.ProofResult` per slot
+    ``(first, second)``, each with its own goal."""
+    first = _kernel_prove(
         modified_torsion(alg, conn, fr, Product(f, u), v),
         Product(f, modified_torsion(alg, conn, fr, u, v)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(alg, fr, registry),
     )
-    second = ExpandAndSimplify().prove(
+    second = _kernel_prove(
         modified_torsion(alg, conn, fr, u, Product(f, v)),
         Product(f, modified_torsion(alg, conn, fr, u, v)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(alg, fr, registry),
     )
     return first, second
 
 
+@prover()
 def prove_projected_curvature_first_slot(
     alg: Algebroid,
     conn: Connection,
@@ -617,24 +658,20 @@ def prove_projected_curvature_first_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ᴸ̂R(f·u, v, w) = f·ᴸ̂R(u, v, w)`` [MC Cor 3.3, first slot]:
     the recombined ``∇_{𝒫(L(Df,u,v))}w`` meets the projector's
     absorption rule (``L̂ ∈ [L̃]``) and cancels the pseudo defect."""
-    return ExpandAndSimplify().prove(
-        projected_curvature(
+    return _kernel_prove(projected_curvature(
             alg, conn, fr, projector, Product(f, u), v, w
-        ),
-        Product(
+        ), Product(
             f, projected_curvature(alg, conn, fr, projector, u, v, w)
-        ),
-        registry=registry,
-        engine=_engine(
+        ), method=ExpandAndSimplify(), registry=registry, engine=_engine(
             alg, fr, registry, projectors=(projector,)
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_projected_curvature_last_slot(
     alg: Algebroid,
     conn: Connection,
@@ -646,23 +683,18 @@ def prove_projected_curvature_last_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ᴸ̂R(u, v, f·w) = f·ᴸ̂R(u, v, w)`` [MC Prop 3.3-3.4 composed]:
     the ``R⁽⁰⁾`` part needs the anchor morphism, the correction's
     Leibniz term dies by the projector's KERNEL rule
     (``ρ(𝒫(L(…))) = 0`` — ``im(L̂) ⊂ ker ρ``)."""
-    return ExpandAndSimplify().prove(
-        projected_curvature(
+    return _kernel_prove(projected_curvature(
             alg, conn, fr, projector, u, v, Product(f, w)
-        ),
-        Product(
+        ), Product(
             f, projected_curvature(alg, conn, fr, projector, u, v, w)
-        ),
-        registry=registry,
-        engine=_engine(
+        ), method=ExpandAndSimplify(), registry=registry, engine=_engine(
             alg, fr, registry, projectors=(projector,)
-        ),
-    )
+        ))
 
 
 def generalized_ricci_anomaly(
@@ -674,14 +706,21 @@ def generalized_ricci_anomaly(
     v: Expr,
     w: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``Σ_s [∇_{L(e^s,∇_{e_s}u,v)}w − ∇_{𝒫L(e^s,∇_{e_s}u,v)}w]`` —
     the ``(1−𝒫)``-anomaly of the generalized Ricci identity
-    [ADM eq (3.36)]."""
+    [ADM eq (3.36)].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v, w), on_capture="fresh")
     dummy = FrameIndex(bound)
     L_node = LocalityOperator(
-        alg.name,
+        alg,
         fr.dual().field(bound),
         conn(fr.field(bound), u),
         v,
@@ -691,15 +730,11 @@ def generalized_ricci_anomaly(
         fr,
         Sum(
             Act(
-                CovariantOp(conn.name, L_node, bundle=conn.bundle), w
+                conn.op(L_node), w
             ),
             Neg(
                 Act(
-                    CovariantOp(
-                        conn.name,
-                        projector(L_node),
-                        bundle=conn.bundle,
-                    ),
+                    conn.op(projector(L_node)),
                     w,
                 )
             ),
@@ -707,6 +742,7 @@ def generalized_ricci_anomaly(
     )
 
 
+@prover()
 def prove_generalized_ricci_identity(
     alg: Algebroid,
     conn: Connection,
@@ -734,7 +770,7 @@ def prove_generalized_ricci_identity(
 
     def cov(direction: Expr, arg: Expr) -> Expr:
         return Act(
-            CovariantOp(conn.name, direction, bundle=conn.bundle),
+            conn.op(direction),
             arg,
         )
 
@@ -751,9 +787,4 @@ def prove_generalized_ricci_identity(
             alg, conn, fr, projector, u, v, w
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry, projectors=(projector,)),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry, projectors=(projector,)))

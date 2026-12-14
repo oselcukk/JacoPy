@@ -45,9 +45,16 @@ class TestAnholonomyCoefficient:
         assert g._repr_inner() == "γ^c_ab"
 
     def test_antisymmetry_normalization(self, setup):
-        _, e, _ = setup
+        # two positions are ordered by the constructor, with the sign of the exchange; two names no sum binds
+        # stand as the caller wrote them (a name's text decides nothing: K-SAG F26 round 10f), and the
+        # simplifier's slot-order pass gives their normal form
+        from jacopy.algorithms.simplify import simplify
+
+        reg, e, _ = setup
+        assert anholonomy_coefficient(e, "c", 2, 1) == Neg(anholonomy_coefficient(e, "c", 1, 2))
         flipped = anholonomy_coefficient(e, "c", "b", "a")
-        assert flipped == Neg(anholonomy_coefficient(e, "c", "a", "b"))
+        assert isinstance(flipped, AnholonomyCoefficient) and flipped.lower == ("b", "a")
+        assert simplify(flipped, reg) == Neg(anholonomy_coefficient(e, "c", "a", "b"))
 
     def test_repeated_lower_is_zero(self, setup):
         _, e, _ = setup
@@ -127,7 +134,7 @@ class TestHolonomicFrame:
         reg, e, _ = setup
         assert prove_holonomic_gamma_vanishes(
             e, "c", "a", "b", registry=reg
-        ).steps
+        ).require().steps
 
     def test_only_declared_frame_affected(self, setup):
         reg, e, _ = setup
@@ -144,13 +151,13 @@ class TestHolonomicFrame:
 class TestFrameProperties:
     def test_gamma_antisymmetry(self, setup):
         reg, e, _ = setup
-        assert prove_gamma_antisymmetry(e, "c", "a", "b", registry=reg).steps
+        assert prove_gamma_antisymmetry(e, "c", "a", "b", registry=reg).require().steps
 
     def test_coframe_differential(self, setup):
         """de^c(e_a, e_b) = −γ^c_ab — Palais + duality + is_constant +
         coefficient extraction, all in one proof."""
         reg, e, _ = setup
-        chain = prove_coframe_differential(e, "c", "a", "b", registry=reg)
+        chain = prove_coframe_differential(e, "c", "a", "b", registry=reg).require()
         assert chain.steps
 
     def test_coframe_differential_wrong_sign_fails(self, setup):
@@ -172,8 +179,7 @@ class TestFrameProperties:
 
     def test_frame_jacobi(self, setup):
         reg, e, f = setup
-        chain, used = prove_frame_jacobi(
-            e, "e", "a", "b", "c", f, registry=reg
-        )
+        _res = prove_frame_jacobi(e, "e", "a", "b", "c", f, registry=reg)
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == 1

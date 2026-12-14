@@ -34,7 +34,7 @@ eng = tangent_engine(registry=reg)
 engE = algebroid_engine(E, registry=reg)
 engX = tangent_engine(registry=reg)           # an engine for extra assumptions
 chain = jacopy.show_equal(jacopy.lie_derivative(X)(f), X(f), registry=reg, engine=eng)
-res = prove_result(eng, jacopy.lie_derivative(X)(Y), jacopy.lie_bracket(X, Y), registry=reg)
+res = prove_result(jacopy.lie_derivative(X)(Y), jacopy.lie_bracket(X, Y), engine=eng, registry=reg)
 ```
 
 ## Objects
@@ -123,7 +123,7 @@ See [Defining objects](objects.md) and [Algebroids](algebroids.md).
 |---|---|
 | algebroid axioms | `algebroid("C", declare=("courant",))` |
 | add an axiom later | `E.with_declarations("antisymmetric")` |
-| $d\omega=0$ (recorded) | `reg.declare(omega, Closed())` |
+| $d\omega=0$ (read by the engines; in `requires`) | `reg.declare(omega, Closed())` |
 | is $\omega$ closed? | `reg.has(omega, Closed)` |
 | a single assumption $[X,Y]=0$ | `engX.register(ExplicitAssumption(jacopy.lie_bracket(X, Y), jacopy.Zero))` |
 
@@ -134,8 +134,8 @@ See [Running proofs](running-proofs.md).
 | Mathematics | JacoPy |
 |---|---|
 | prove $\mathcal L_Xf=X(f)$ | `jacopy.show_equal(jacopy.lie_derivative(X)(f), X(f), registry=reg, engine=eng)` |
-| shortest proof | `jacopy.prove(jacopy.lie_bracket(X, Y)(f), -jacopy.lie_bracket(Y, X)(f), registry=reg, engine=eng, prefer="shortest")` |
-| status and assumptions | `prove_result(eng, d(f*h), f*d(h) + h*d(f), registry=reg)` |
+| shortest proof | `jacopy.prove(jacopy.lie_bracket(X, Y)(f), -jacopy.lie_bracket(Y, X)(f), registry=reg, engine=eng, method="search", prefer="shortest").chain` |
+| status and assumptions | `jacopy.prove(d(f*h), f*d(h) + h*d(f), engine=eng, registry=reg)` |
 | proof on an algebroid | `jacopy.show_equal(lie_E(E, u)(v), E.bracket(u, v), registry=reg, engine=engE)` |
 | normal form | `jacopy.normalize(eng, jacopy.lie_derivative(X)(f*h), reg).expr` |
 | ready-made theorem $\mathcal L_Xf=\iota_Xdf+d\iota_Xf$ | `tg.prove_cartan_magic_on_functions(X, f, registry=reg)` |

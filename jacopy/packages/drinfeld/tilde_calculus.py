@@ -1,6 +1,7 @@
 """
 The Nambu tilde calculus IS a calculus — App D instantiation of the
-drinfeld paper [DD = arXiv:2312.06584], eqs DD (D.5)-(D.13).
+drinfeld paper [DD = arXiv:2312.06584], eqs DD (D.5)-(D.13)
+(JHEP numbering; arXiv v1 (9.17)-(9.25)).
 
 The double and twist modules built the tilde elements ``ℒ̃`` (:func:`~jacopy.
 packages.drinfeld.double.lie_tilde_nambu`), ``ι̃_ω V = ι_V ω`` and
@@ -28,6 +29,11 @@ alone — are declaration-free.
 """
 
 from __future__ import annotations
+import contextvars
+
+from jacopy.core.order import precedes
+from jacopy.core.trust import owner_of as _t_owner_of
+from jacopy.core.trust import same_value as _same_value
 
 from typing import List, Optional, Tuple
 
@@ -39,7 +45,6 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import d
 from jacopy.packages.drinfeld.double import lie_tilde_nambu
@@ -53,6 +58,7 @@ from jacopy.packages.poisson.nambu import (
 from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
     LieIotaCommutatorDefinition,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def iota_tilde(U: Expr, eta: Expr) -> Expr:
@@ -92,20 +98,28 @@ class NambuMorphismDeclaration(Definition):
 
     def __init__(self, structure) -> None:
         self._N = structure
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             "declared FI (bracket morphism): "
             "[Πω, Πη] = Π[ω,η]_Kos"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
         X, Y = expr.X, expr.Y
         return (
             isinstance(X, NambuSharpVF)
             and isinstance(Y, NambuSharpVF)
-            and X.pi == self._N.pi
-            and Y.pi == self._N.pi
+            and _same_value(X.pi, self._N.pi)
+            and _same_value(Y.pi, self._N.pi)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -114,11 +128,24 @@ class NambuMorphismDeclaration(Definition):
         )
 
 
+def _typed_vector(v: Expr) -> bool:
+    """``v`` is a vector by THE typing (:func:`~jacopy.central.objects.kind.kind_of`,
+    in the proof context's registry)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    return kind_of(v, ctx[0] if ctx is not None else None).kind == "vector"
+
+
 class InteriorAnticommuteDefinition(Definition):
     """``ι_X ι_Y x → −ι_Y ι_X x`` when ``(X, Y)`` violates the
     canonical order — alternation of forms, applied as a sorting
     rewrite so composed interiors reach one normal form (strictly
     order-reducing, hence terminating)."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     name = "interior anticommutation: ι_X ι_Y = −ι_Y ι_X (canonical order)"
     anchor = Act
@@ -141,20 +168,34 @@ class InteriorAnticommuteDefinition(Definition):
             return None
         X = expr.op.vector
         Y = inner.op.vector
+        # ι_X ι_Y = −ι_Y ι_X is the graded commutation of two DEGREE −1
+        # operators: both subscripts must be vectors by THE typing (a
+        # bivector subscript is even and would commute — T2b L1-1 —, an
+        # undeclared or undefined one has no degree at all)
+        if not (_typed_vector(X) and _typed_vector(Y)):
+            return None
         # Canonical order: SHARP-subscripted interiors outermost
         # (so ι_W ι_{Πω} → −ι_{Πω} ι_W and the FI pairing-swap rule
-        # can see the sharp directly under d), then repr order.
-        def key(v):
-            return (
-                0 if isinstance(v, NambuSharpVF) else 1,
-                v._repr_inner(),
-            )
-
-        if key(X) <= key(Y):
+        # can see the sharp directly under d), then THE structural order
+        # (jacopy.core.order.precedes), never the printed text: a display
+        # name is no part of the identity, and two equal terms get one
+        # chain (K-SAG F26 ADSIRA)
+        x_sharp, y_sharp = isinstance(X, NambuSharpVF), isinstance(Y, NambuSharpVF)
+        if x_sharp != y_sharp:
+            if x_sharp:
+                return None
+        elif not precedes(Y, X):
             return None
         return sign, X, Y, inner.arg
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._parts(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -174,101 +215,340 @@ def _is_cartan_tm_d(op) -> bool:
     return belongs_to(op, CARTAN_TM)
 
 
-class FISharpPairingSwapDefinition(Definition):
-    """THEOREM-tagged CONSEQUENCE of the declared FI (both
-    orientations + Lie antisymmetry):
+def pairing_swap_site(N, expr: Expr):
+    """``(a, b)`` when ``expr`` is ``Π(d(ι_{Πa} b))`` of ``N`` under the
+    TM Cartan ``d`` (:func:`_is_cartan_tm_d`) with ``b`` before ``a`` in
+    THE structural order (:func:`jacopy.core.order.precedes`): a site the
+    FI pairing-swap consequence (:func:`fi_pairing_swap`) orients to
+    ``−Π(d(ι_{Πb} a))``. ``None`` otherwise (under the ``d`` of any other
+    calculus the swap is no consequence of the FI)."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
 
-        Π( d( ι_{Πa} b ) ) → −Π( d( ι_{Πb} a ) )
+    if not (isinstance(expr, NambuSharpVF) and _same_value(expr.pi, N.pi)):
+        return None
+    slot = expr.omega
+    if not (isinstance(slot, Act) and isinstance(slot.op, ExteriorDerivative) and _is_cartan_tm_d(slot.op)):
+        return None
+    inner = slot.arg
+    if not (
+        isinstance(inner, Act)
+        and isinstance(inner.op, Interior)
+        and isinstance(inner.op.vector, NambuSharpVF)
+        and _same_value(inner.op.vector.pi, N.pi)
+    ):
+        return None
+    a = inner.op.vector.omega
+    b = inner.arg
+    if not precedes(b, a):  # THE structural order (jacopy.core.order)
+        return None
+    return a, b
 
-    applied as a canonical-ordering rewrite (fires when ``repr(a) >
-    repr(b)``; strictly order-reducing, hence terminating). Scoped to
-    the TM Cartan ``d`` (:func:`_is_cartan_tm_d`): under the ``d`` of
-    any other calculus the rewrite is not a consequence of the FI and
-    does not fire.
 
-    Derivation: FI gives [Πa,Πb] = Π[a,b]_Kos for BOTH orderings;
-    with [Πb,Πa] = −[Πa,Πb] and the Koszul symmetric part
-    [a,b] + [b,a] = d g_Z(a,b) this forces Π(d g_Z(a,b)) = 0, i.e.
-    Π(dι_{Πa}b) = −Π(dι_{Πb}a). THIS is the g_Z-family residual of
-    the DD (D.5)-(D.7) diagnosis — not an extra assumption, a derivable
-    face of the FI itself (it surfaces as the twisted-FI
-    consistency residual)."""
+def pairing_swap_record(declaration, N, a: Expr, b: Expr, registry, *, engine, name: Optional[str] = None,
+                        source=None):
+    """``Π(dι_{Πa}b) = −Π(dι_{Πb}a)`` DERIVED from ``declaration`` (a
+    declared rule of ``N`` rewriting a bracket of two sharps ``[Πa,Πb]``:
+    the fundamental identity, or a twisted one whose twist is
+    antisymmetric) by THE engine (:mod:`jacopy.proof.instances`):
 
-    role = "assumption"  # a declared / opt-in hypothesis, not a definition
+    * ``[Πa,Πb] + [Πb,Πa] = NF`` — the recorded normalization by
+      ``declaration`` and the DEFINITIONS of ``engine`` (Koszul bracket,
+      Cartan magic, sharp linearity), the bracket orientation left out;
+    * ``[Πa,Πb] + [Πb,Πa] = 0`` — Lie antisymmetry (the bracket orientation
+      theorem);
+    * ``NF = 0`` — the first read backwards, then the second
+      (:func:`jacopy.proof.instances.zero_in_face`); ``NF`` is the
+      Koszul symmetric part ``Π(dι_{Πa}b) + Π(dι_{Πb}a)`` in normal form;
+    * ``Π(dι_{Πa}b) = −Π(dι_{Πb}a)`` — that record cited.
+
+    Every record replays; the requirements name ``declaration`` by its own
+    name (no other declaration). A pair the derivation does not reach
+    raises :class:`~jacopy.proof.strategies.ProofFailure` (never a
+    hand-built record)."""
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
+    from jacopy.core.traverse import iter_nodes
+    from jacopy.proof.expansion import ExpansionEngine, effective_role
+    from jacopy.proof.instances import normal_form_record, proved, zero_in_face
+    from jacopy.proof.theorems import TheoremDefinition
+
+    Pa, Pb = N.sharp_vf(a), N.sharp_vf(b)
+    lhs = N.sharp_vf(d(Act(Interior(Pa), b)))
+    rhs = Neg(N.sharp_vf(d(Act(Interior(Pb), a))))
+    name = name or f"FI pairing swap at ({a._repr_inner()}, {b._repr_inner()})"
+    defs = [
+        r for r in engine.definitions
+        if effective_role(r) == "definition" and not isinstance(r, BracketOrientationDefinition)
+    ]
+    seed = Sum(LieBracketVF(Pa, Pb), LieBracketVF(Pb, Pa))
+    both = normal_form_record(ExpansionEngine([declaration] + defs, registry=registry), seed, registry,
+                              name=f"{name}: both orientations")
+    if both.rhs == Integer(0):
+        # the symmetric part vanishes by the definitions alone (p = 1: the
+        # pairing evaluation's alternation): the swap is definitional
+        return proved(name, lhs, rhs, defs + [SlotZeroDefinition()], registry=registry,
+                      statement="Π(dι_{Πa}b) = −Π(dι_{Πb}a) (definitional here)", source=source)
+    if any(isinstance(n, LieBracketVF) for n in iter_nodes(both.rhs)):
+        raise ProofFailure(f"{name}: the declaration does not reduce [Πa,Πb] + [Πb,Πa] to its Koszul face")
+    antisym = proved(f"{name}: Lie antisymmetry", seed, Integer(0), [BracketOrientationDefinition(registry)],
+                     registry=registry)
+    zero = zero_in_face(f"{name}: Koszul symmetric part", seed, [antisym],
+                        engine=ExpansionEngine([declaration], registry=registry), registry=registry, face=both,
+                        source=source)
+    return proved(name, lhs, rhs, [TheoremDefinition(zero), declaration] + defs + [SlotZeroDefinition()],
+                  registry=registry, statement="FI consequence: Π(dι_{Πa}b) = −Π(dι_{Πb}a)", source=source)
+
+
+def fi_pairing_swap(engine, N, a: Expr, b: Expr, registry):
+    """THE consequence of the declared fundamental identity at ``(a, b)``:
+    ``Π(dι_{Πa}b) = −Π(dι_{Πb}a)`` (FI at both orderings, Lie
+    antisymmetry, the Koszul symmetric part ``[a,b] + [b,a] = dι_{Πa}b +
+    dι_{Πb}a``) — the g_Z family of the DD (D.5)-(D.7) diagnosis. A
+    DERIVED record (:func:`pairing_swap_record`) resting on the FI
+    declaration alone; ``None`` when ``N`` does not declare the FI on
+    ``engine`` (then there is no consequence)."""
+    fi = _fi_rule(engine, N)
+    if fi is None:
+        return None
+    return pairing_swap_record(fi, N, a, b, registry, engine=engine, source=NambuMorphismDeclaration.source)
+
+
+def cite_pairing_swaps(engine, N, exprs, registry, *, derive, seen=None) -> list:
+    """Register on ``engine`` a derived pairing-swap record
+    (``derive(a, b)``: :func:`fi_pairing_swap` or another
+    :func:`pairing_swap_record`) for every site
+    (:func:`pairing_swap_site`) of ``N`` in ``exprs`` not in ``seen``.
+    A site the derivation does not reach is left alone (its terms stay in
+    the residual). Returns the records registered."""
+    from jacopy.core.traverse import iter_nodes
+    from jacopy.proof.theorems import TheoremDefinition
+
+    seen = set() if seen is None else seen
+    out = []
+    for expr in exprs:
+        for node in iter_nodes(expr):
+            site = pairing_swap_site(N, node)
+            if site is None or site in seen:
+                continue
+            seen.add(site)
+            try:
+                record = derive(*site)
+            except ProofFailure:
+                continue
+            if record is None:
+                return out
+            engine.register(TheoremDefinition(record))
+            out.append(record)
+    return out
+
+
+#: at most this many proof attempts, each with the pairing-swap records its
+#: predecessor's residual called for (:func:`retry_with_pairing_swaps`)
+_SWAP_ROUNDS = 4
+
+
+def retry_with_pairing_swaps(N, attempt, *, make_engine, registry, declaration=None, source=None):
+    """``attempt(engine)`` (a :class:`~jacopy.proof.result.ProofResult`) on
+    ``make_engine()``; while its RESIDUAL shows pairing-swap sites of
+    ``N`` (:func:`pairing_swap_site`), a fresh engine holding the records
+    derived so far (registered BEFORE ``attempt`` adds anything of its
+    own) is tried again. The records come from the declared FI of ``N``
+    on the engine (:func:`fi_pairing_swap`) or, with
+    ``declaration(engine)`` given, from the rule it returns
+    (:func:`pairing_swap_record`; e.g. a twisted FI). No declaration on
+    the engine: no record, the first verdict stands."""
+    from jacopy.proof.theorems import TheoremDefinition
+
+    seen: set = set()
+    swaps: list = []
+    res = None
+    for _round in range(_SWAP_ROUNDS):
+        engine = make_engine()
+        for record in swaps:
+            engine.register(TheoremDefinition(record))
+        res = attempt(engine)
+        if res.status != "RESIDUAL" or res.residual is None:
+            return res
+        if declaration is None:
+            def derive(a, b, _e=engine):
+                return fi_pairing_swap(_e, N, a, b, registry)
+        else:
+            rule = declaration(engine)
+
+            def derive(a, b, _e=engine, _r=rule):
+                return pairing_swap_record(_r, N, a, b, registry, engine=_e, source=source)
+        new = cite_pairing_swaps(engine, N, [res.residual], registry, seen=seen, derive=derive)
+        if not new:
+            return res
+        swaps.extend(new)
+    return res
+
+
+#: the record cited by the swap rule's rewrite just made (per caller context,
+#: never on the rule: a rule is an immutable value shared by every thread and
+#: task); read by the engine when it builds that rewrite's step
+_SWAP_CITED = contextvars.ContextVar("jacopy_fi_pairing_swap_cited", default=None)
+
+_SITE_CITATION = []  # the site-citation class, built once on first use (see _site_citation)
+
+
+def _site_citation(derive):
+    """The derived pairing-swap record at ONE site, proved lazily by
+    ``derive()`` (:func:`fi_pairing_swap`) in the evidence scope of
+    :class:`~jacopy.packages.generalized._cited_rule.CitedTheoremMixin`
+    (a site the derivation does not reach stays inert). Not a rule. The
+    class is built on first use: the mixin's package imports this module."""
+    if not _SITE_CITATION:
+        from jacopy.packages.generalized._cited_rule import CitedTheoremMixin
+
+        class _SwapSiteCitation(CitedTheoremMixin):
+            def __init__(self, derive) -> None:
+                self._derive = derive
+
+            def _prove_cited(self):
+                record = self._derive()
+                if record is None:
+                    raise ProofFailure("no declared fundamental identity: no pairing-swap consequence")
+                return record
+
+        _SITE_CITATION.append(_SwapSiteCitation)
+    return _SITE_CITATION[0](derive)
+
+
+class FIPairingSwapConsequence(Definition):
+    """The pairing swap ``Π(dι_{Πa}b) → −Π(dι_{Πb}a)`` at the sites of
+    :func:`pairing_swap_site` (the TM Cartan ``d``; ``b`` before ``a`` in
+    THE structural order), CITED at each site from the record
+    :func:`pairing_swap_record` DERIVES there from the structure's declared
+    fundamental identity (:func:`fi_pairing_swap`) — never a hand-stamped
+    rule.
+
+    The tilde engine of a structure that declares the FI carries it
+    (:func:`nambu_tilde_engine`): the recipe is the structure's declaration
+    and this engine assembly; the record at each site is derived. Every
+    firing's step cites the site's record (``cites``; foundational mode
+    inlines its chain), so a result resting on it lists the FI declaration
+    in its requirements (no other declaration) and the record's chain
+    replays. The derivation runs on the structure's own tilde engine
+    without this rule (``_tilde_engine(..., swap=False)``)."""
+
+    role = "theorem"  # each firing cites a derived theorem (the site's record)
+    source = NambuMorphismDeclaration.source
 
     anchor = NambuSharpVF
 
-    def __init__(self, structure) -> None:
+    def __init__(self, structure, registry=None) -> None:
         self._N = structure
-        self.name = (
-            "theorem (FI consequence): Π(dι_{Πa}b) = −Π(dι_{Πb}a)"
-        )
+        self._registry = registry
+        self.owner = structure  # the records are derived on this structure (sealed)
+        self.name = "theorem (derived from the declared FI): Π(dι_{Πa}b) = −Π(dι_{Πb}a)"
+        # private caches: the derivation engine, one lazy citation per site
+        self._engine = None
+        self._sites = {}
 
-    def _parts(self, expr: Expr):
-        from jacopy.central.calculus.bracket_calculus import (
-            ExteriorDerivative,
-        )
+    def requirements(self, expr: Expr):
+        # no precondition of its own: each firing cites a record whose
+        # requirements (the declared FI) flow through ``cites``
+        return ()
 
-        if not (
-            isinstance(expr, NambuSharpVF)
-            and expr.pi == self._N.pi
-        ):
-            return None
-        slot = expr.omega
-        if not (
-            isinstance(slot, Act)
-            and isinstance(slot.op, ExteriorDerivative)
-            and _is_cartan_tm_d(slot.op)
-        ):
-            return None
-        inner = slot.arg
-        if not (
-            isinstance(inner, Act)
-            and isinstance(inner.op, Interior)
-            and isinstance(inner.op.vector, NambuSharpVF)
-            and inner.op.vector.pi == self._N.pi
-        ):
-            return None
-        a = inner.op.vector.omega
-        b = inner.arg
-        if a._repr_inner() <= b._repr_inner():
-            return None
-        return a, b
+    def _derivation_engine(self):
+        if self._engine is None:
+            self._engine = _tilde_engine(self._N, self._registry, swap=False)
+        return self._engine
 
-    def matches(self, expr: Expr) -> bool:
-        return self._parts(expr) is not None
+    def _record(self, expr: Expr):
+        site = pairing_swap_site(self._N, expr)
+        if site is None:
+            return None
+        cited = self._sites.get(site)
+        if cited is None:
+            a, b = site
+
+            def derive(_a=a, _b=b):
+                return fi_pairing_swap(self._derivation_engine(), self._N, _a, _b, self._registry)
+
+            cited = self._sites.setdefault(site, _site_citation(derive))
+        if not cited._licensed():
+            return None
+        record = cited.theorem
+        # the record states exactly this site (default reject)
+        return record if _same_value(record.lhs, expr) else None
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry) and self._record(expr) is not None
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        return pairing_swap_site(self._N, expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        a, b = self._parts(expr)
-        return Neg(
-            self._N.sharp_vf(
-                d(Act(Interior(self._N.sharp_vf(b)), a))
-            )
-        )
+        record = self._record(expr)
+        if record is None:
+            raise ProofFailure(f"{self.name}: no derived record at {expr._repr_inner()[:100]}")
+        _SWAP_CITED.set((id(self), record))
+        return record.rhs
+
+    @property
+    def theorem(self):
+        """The record cited by the rewrite this rule just made in this context
+        (the engine reads it when it builds that step); ``None`` before."""
+        held = _SWAP_CITED.get()
+        return held[1] if held is not None and held[0] == id(self) else None
 
     def theorem_proof_builder(self):
-        from jacopy.proof.step import ProofStep
+        def build(expr) -> ProofChain:
+            record = self._record(expr)
+            return record.proof if record is not None else ProofChain([])
 
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        self.rewrite(matched),
-                        rule=(
-                            "FI (both orientations) + Lie "
-                            "antisymmetry + Koszul symmetric part"
-                        ),
-                        justification=(
-                            "Π(d g_Z(a,b)) = 0 follows from the "
-                            "declared FI applied to [Πa,Πb] and "
-                            "[Πb,Πa]"
-                        ),
-                    )
-                ]
-            )
+        return build
 
-        return _builder
+
+def fi_consequence_rules(N, registry=None) -> List[Definition]:
+    """The rules ``N``'s declared fundamental identity licenses BEYOND its
+    own ``engine_rules``: :class:`FIPairingSwapConsequence` when ``N`` is a
+    Nambu structure that declares the FI, else nothing.
+
+    ONE source for every engine that carries ``N``: the tilde engine ``N``
+    hosts (:func:`_tilde_engine`) and an assembled engine where ``N`` is a
+    member (:func:`~jacopy.research.engine_assembly.assemble_engine`), so
+    the order of structures never decides whether the swap is available.
+    Each rule is bound to ``N`` (owner sealed; key ``(class, N's name)``):
+    two FI-declaring structures carry two rules, never one deduplicated.
+
+    The declaration is read through the structure's own provider: the
+    swap rides exactly where ``N`` contributes its declared FI rule
+    (:class:`NambuMorphismDeclaration`, ``engine_rules(phase="declared")``)."""
+    from jacopy.core.trust import _bind_structure
+    from jacopy.packages.poisson.nambu import NambuPoissonStructure
+
+    if not isinstance(N, NambuPoissonStructure):
+        return []
+    if not any(type(r) is NambuMorphismDeclaration for r in N.engine_rules(registry, phase="declared")):
+        return []
+    rule = FIPairingSwapConsequence(N, registry)
+    _bind_structure(rule, N, identity=(type(rule).__name__, N.name))
+    return [rule]
+
+
+def tilde_zero_result(N, node: Expr, *, registry, declare_fi: bool, max_steps: int) -> ProofResult:
+    """``node = 0`` by :class:`~jacopy.proof.strategies.ExpandAndSimplify`
+    on :func:`nambu_tilde_engine`, the FI pairing swap cited as derived
+    records where the residual shows it
+    (:func:`retry_with_pairing_swaps`)."""
+    from jacopy.proof.strategies import ExpandAndSimplify
+
+    return retry_with_pairing_swaps(
+        N,
+        lambda engine: _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine,
+                                     max_steps=max_steps),
+        make_engine=lambda: _tilde_engine(N, registry, declare_fi=declare_fi), registry=registry,
+    )
+
+
+from jacopy.packages.poisson.core import pairing_roles  # noqa: E402  (THE role read of a pairing)
 
 
 class NambuSharpPairingEvalDefinition(Definition):
@@ -280,8 +560,8 @@ class NambuSharpPairingEvalDefinition(Definition):
     At p = 1 it lets the canonical alternating sort merge ``⟨η,Πω⟩``
     with ``−⟨ω,Πη⟩`` (the g_Z degeneration); at p ≥ 2 on a
     decomposable coframe wedge it produces the multivector's frame
-    components (the E6-paper (4.13) ↔ ⊛ bridge; that paper's
-    label is unverified — NOT DD (4.13), which
+    components (the manuscript Eq. (4.13) ↔ ⊛ bridge of an unpublished
+    manuscript (in preparation); the label is unverified — NOT DD (4.13), which
     is the symmetric-part decomposition). Opaque p-forms
     stay inert (honest)."""
 
@@ -303,47 +583,53 @@ class NambuSharpPairingEvalDefinition(Definition):
         from jacopy.core.symbolic_degree import Degree
         from jacopy.core.wedge import Wedge
 
-        p = self._N.p
-        if p == 1:
-            return [omega]
-        if not (
-            isinstance(omega, Wedge) and len(omega.children) == p
-        ):
-            return None
-        for leg in omega.children:
-            try:
-                if degree_of(leg, self._registry) != Degree.const(1):
-                    return None
-            except ValueError:
-                return None
-        return list(omega.children)
+        from jacopy.central.objects.kind import is_one_form_leg
 
-    def matches(self, expr: Expr) -> bool:
+        p = self._N.p
+        legs = [omega] if p == 1 else (list(omega.children) if isinstance(omega, Wedge) and len(omega.children) == p else None)
+        # every leg a 1-form by THE typing, the p = 1 leg included (T2b L1-3,
+        # L1-4: ⟨w, Π(w)⟩ = 0 closed for a 2-form w)
+        if legs is None or not all(is_one_form_leg(leg, self._registry) for leg in legs):
+            return None
+        return legs
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
 
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, NambuSharpVF)
-            and expr.X.pi == self._N.pi
-            and self._legs(expr.X.omega) is not None
-        )
+        return isinstance(expr, Pairing) and pairing_roles(expr, self._sharp) is not None
+
+    def _sharp(self, x) -> bool:
+        # the Nambu sharp read by ROLE, either slot (pairing_roles)
+        return isinstance(x, NambuSharpVF) and _same_value(x.pi, self._N.pi) and self._legs(x.omega) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.multi_eval import MultiEval
 
+        sharp, beta, _ = pairing_roles(expr, self._sharp)
         return MultiEval(
             self._N.pi,
-            *self._legs(expr.X.omega),
-            expr.alpha,
+            *self._legs(sharp.omega),
+            beta,
             alternating=True,
             slot_kind="covector",
         )
 
 
-def _tilde_engine(N, registry, *, declare_fi: bool = False):
+def _tilde_engine(N, registry, *, declare_fi: bool = False, swap: bool = True):
     """The tilde-calculus engine of ``N``: the twist stack plus the
     structure's own pairing and declared rules
     (:meth:`~jacopy.packages.poisson.nambu.NambuPoissonStructure.engine_rules`).
+    When ``N`` declares the fundamental identity the engine also carries
+    :class:`FIPairingSwapConsequence`, which cites at each pairing-swap
+    site the record it derives there from that declaration (``swap=False``:
+    not carried; the engine that derivation runs on).
 
     ``declare_fi=True`` is the historical spelling of "N declares the
     fundamental identity": it is applied to ``N`` itself
@@ -361,6 +647,9 @@ def _tilde_engine(N, registry, *, declare_fi: bool = False):
         eng.register(rule)
     for rule in N.engine_rules(registry, phase="declared"):
         eng.register(rule)
+    if swap:
+        for rule in fi_consequence_rules(N, registry):
+            eng.register(rule)
     return eng
 
 
@@ -370,102 +659,87 @@ def _tilde_engine(N, registry, *, declare_fi: bool = False):
 nambu_tilde_engine = _tilde_engine
 
 
-def _fi_key(engine, N):
-    """The key of the declared FI rule registered on ``engine`` for
-    ``N`` (the licensing rule of every FI instance step); ``None`` when
-    the FI is not declared there — the instance is then a legacy
-    record, not a verified assumption."""
+def _fi_rule(engine, N):
+    """The declared FI rule registered on ``engine`` for ``N``, or ``None``
+    when ``N`` does not declare the fundamental identity there (then no FI
+    instance exists: none is built)."""
     for r in engine.definitions:
-        owner = getattr(r, "owner", None)
-        if isinstance(r, NambuMorphismDeclaration) and getattr(owner, "pi", None) == N.pi:
-            return r.key
+        owner = _t_owner_of(r)
+        if isinstance(r, NambuMorphismDeclaration) and _same_value(getattr(owner, "pi", None), N.pi):
+            return r
     return None
 
 
-def _cite_fi_instances(engine, N, omega, eta, W, h, registry):
-    """Register DECLARED-FI instances in their composed-action face
-    (the two-normal-form technique): the defect
+def fi_composed_face(engine, N, omega, eta, s, registry):
+    """The DECLARED fundamental identity at ``(ω, η)`` in its
+    composed-action face on the scalar ``s``,
 
-        Π(ω)(Π(η)(s)) − Π(η)(Π(ω)(s)) − Π([ω,η]_Kos)(s)
+        S = Π(ω)(Π(η)(s)) − Π(η)(Π(ω)(s)) − Π([ω,η]_Kos)(s),
 
-    for the probe scalars ``s ∈ {h, W(h)}``, each also W-lifted and
-    in both signs, normalized BY THE CITING ENGINE and registered as
-    Sum-subset citations with rhs 0. Provenance: axiom instance (the
-    FI is a declaration — the instance chain records the congruence,
-    it does not pretend a proof)."""
-    from jacopy.proof.step import ProofStep
-    from jacopy.proof.theorems import (
-        Theorem,
-        TheoremBook,
-        TheoremDefinition,
-    )
-    from jacopy.packages.poisson.tilde import normalized_by
+    DERIVED by the engine (:mod:`jacopy.proof.instances`): the Lie
+    bracket action ``[Πω,Πη](s) = Πω(Πη s) − Πη(Πω s)`` (the definition,
+    fired at that one node) read backwards, then the declared rule fired at
+    the one bracket ``[Πω,Πη]``. Returns ``(S, theorem S = 0)``, or ``None``
+    when ``N`` does not declare the FI on ``engine``."""
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.central.tangent.lie_bracket import LieBracketActionDefinition
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.proof.instances import citing_rules, proved
+    from jacopy.proof.theorems import TheoremDefinition
 
-    fi_key = _fi_key(engine, N)
-    # metadata of the licensing declaration (copied, never hand-typed)
-    fi_source = NambuMorphismDeclaration.source if fi_key is not None else None
-    book = TheoremBook()
-    names = []
-    Pw = N.sharp_vf(omega)
-    Pe = N.sharp_vf(eta)
+    fi = _fi_rule(engine, N)
+    if fi is None:
+        return None
+    source = NambuMorphismDeclaration.source
+    Pw, Pe = N.sharp_vf(omega), N.sharp_vf(eta)
     kos = N.sharp_vf(nambu_koszul_bracket(N, omega, eta))
+    br = LieBracketVF(Pw, Pe)
+    at_bracket = proved("declared FI at [Πω,Πη] (bracket face)", Sum(Act(br, s), Neg(Act(kos, s))), Integer(0),
+                        [_InstanceOf(fi, br)], registry=registry, source=source)
+    action = proved("Lie bracket action at [Πω,Πη](s)", Act(br, s),
+                    Sum(Act(Pw, Act(Pe, s)), Neg(Act(Pe, Act(Pw, s)))),
+                    [_InstanceOf(LieBracketActionDefinition(registry), Act(br, s))], registry=registry)
+    S = Sum(Act(Pw, Act(Pe, s)), Neg(Act(Pe, Act(Pw, s))), Neg(Act(kos, s)))
+    zero = proved("declared FI instance (composed-action face)", S, Integer(0),
+                  [TheoremDefinition(action, reverse=True), TheoremDefinition(at_bracket)]
+                  + citing_rules(engine) + [SlotZeroDefinition()], registry=registry, source=source)
+    return S, zero
+
+
+def _cite_fi_instances(engine, N, omega, eta, W, h, registry):
+    """Register DECLARED-FI instances in their composed-action face: the
+    defect ``S`` of :func:`fi_composed_face` for the probe scalars
+    ``s ∈ {h, W(h)}``, each also W-lifted and in both signs, normalized BY
+    THE CITING ENGINE and registered as Sum-subset citations with rhs 0.
+    Every record is DERIVED (:func:`jacopy.proof.instances.zero_in_face`:
+    the normalization cited backwards, then the derived ``S = 0``) and
+    replays; its requirements name the declaration. ``N`` not declaring the
+    FI on ``engine``: nothing is registered. A lift the derivation does not
+    reach is not registered (never a hand-built record)."""
+    from jacopy.proof.instances import normal_form_record, zero_in_face
+    from jacopy.proof.theorems import TheoremDefinition
+
     for s_expr, stag in ((h, "h"), (Act(W, h), "Wh")):
-        S = Sum(
-            Act(Pw, Act(Pe, s_expr)),
-            Neg(Act(Pe, Act(Pw, s_expr))),
-            Neg(Act(kos, s_expr)),
-        )
+        face = fi_composed_face(engine, N, omega, eta, s_expr, registry)
+        if face is None:
+            return
+        S, zero = face
         for lift, ltag in ((None, "flat"), (W, "Wlift")):
             for sgn, gtag in (((lambda x: x), "p"), (Neg, "n")):
                 seed = S if lift is None else Act(lift, S)
                 seed = sgn(seed)
-                lifted = normalized_by(engine, seed, registry)
+                nm = f"fi_inst_{stag}_{ltag}_{gtag}"
+                recorded = normal_form_record(engine, seed, registry, name=f"{nm}: recorded normal form")
+                lifted = recorded.rhs
                 if lifted == Integer(0):
                     continue
-                nm = f"fi_inst_{stag}_{ltag}_{gtag}"
-                book.add(
-                    Theorem(
-                        name=nm,
-                        statement=(
-                            "declared FI instance "
-                            "(composed-action face)"
-                        ),
-                        lhs=lifted,
-                        rhs=Integer(0),
-                        proof=ProofChain(
-                            [
-                                ProofStep(
-                                    seed,
-                                    Integer(0),
-                                    rule=(
-                                        "declared FI: [Πω,Πη] = "
-                                        "Π[ω,η]_Kos (instance + "
-                                        "congruence)"
-                                    ),
-                                    justification=(
-                                        "axiom instance of the "
-                                        "opt-in fundamental identity"
-                                    ),
-                                    provenance_tag="axiom",
-                                    owner=N,
-                                    role="assumption",
-                                    key=fi_key,
-                                    source=fi_source,
-                                )
-                            ]
-                        ),
-                        generality="instance",
-                        source=fi_source,
-                    ).with_structural_requires(),
-                    # a hand-built axiom-instance step (+ congruence) whose
-                    # endpoints are not the record's sides: not a proof
-                    # record — an
-                    # explicit unverified assumption, visible when cited
-                    unverified=True,
-                )
-                names.append(nm)
-    for nm in names:
-        engine.register(TheoremDefinition(book.get(nm), allow_legacy=True, unverified=True))  # legacy records: explicit
+                try:
+                    record = zero_in_face(nm, seed, [zero], engine=engine, registry=registry, face=recorded,
+                                          statement="declared FI instance (composed-action face)",
+                                          source=NambuMorphismDeclaration.source)
+                except ProofFailure:
+                    continue  # not derivable in this face: not cited
+                engine.register(TheoremDefinition(record))
 
 
 def _prove_condition(
@@ -477,16 +751,22 @@ def _prove_condition(
     declare_fi: bool,
     max_steps: int,
     instance_args=None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
 
-    engine = _tilde_engine(N, registry, declare_fi=declare_fi)
-    if declare_fi and instance_args is not None:
-        omega, eta, W, h = instance_args
-        _cite_fi_instances(engine, N, omega, eta, W, h, registry)
-    try:
+    # The FI pairing-swap consequence enters as DERIVED records
+    # (fi_pairing_swap) at the sites the residual shows; a retry
+    # normalizes the FI instances under them too (they are registered
+    # first). Without the declared FI there is no record and no retry.
+    last = {}
+
+    def attempt(engine):
+        last["engine"] = engine
+        if declare_fi and instance_args is not None:
+            omega, eta, W, h = instance_args
+            _cite_fi_instances(engine, N, omega, eta, W, h, registry)
         return prove_with_bracket_identities(
             node,
             Integer(0),
@@ -495,22 +775,36 @@ def _prove_condition(
             engine=engine,
             max_steps=max_steps,
         )
-    except ProofFailure:
-        # Fallback (the p = 1 face): stall-time difference-test
-        # citation with the deep-instance families. Honest: raises
-        # again if the residual survives.
-        if not (declare_fi and instance_args is not None and N.p == 1):
-            raise
-        omega, eta, W, h = instance_args
-        deep = _p1_deep_instances(
-            engine, N, omega, eta, W, h, registry
-        )
-        chain = _stall_difference_prove(
-            engine, node, deep, registry
-        )
-        return chain, []
+
+    res = retry_with_pairing_swaps(
+        N, attempt, make_engine=lambda: _tilde_engine(N, registry, declare_fi=declare_fi), registry=registry)
+    # ERROR (the library's own exception while the attempt ran) is the verdict, never "did not close": the
+    # fallback below does not run in its place, and the exception stays in ``error`` (K-SAG F26 package follow-up
+    # round 2, item 3; cd1-tilde-547)
+    if res.status in ("CLOSED", "UNVERIFIED", "INVALID", "ERROR"):
+        return res
+    engine = last["engine"]
+    # Fallback (the p = 1 face): THE zero combination
+    # (jacopy.proof.zero_span) of the deep-instance families — the exact
+    # ℚ-linear solve, then a chain the kernel replays; the instance
+    # records are DERIVED (jacopy.proof.instances) and replay too. No
+    # combination: the combiner's RESIDUAL (it names the candidates it
+    # considered, and any whose record could not be derived).
+    if not (declare_fi and instance_args is not None and N.p == 1):
+        return res
+    from jacopy.proof.zero_span import prove_zero_by_span
+
+    omega, eta, W, h = instance_args
+    deep = _p1_deep_instances(
+        engine, N, omega, eta, W, h, registry, seen=set()
+    )
+    result, _solution = prove_zero_by_span(
+        node, deep, engine=engine, registry=registry,
+        oracle_kw={"source": "tilde_calculus._prove_condition"})
+    return result
 
 
+@prover()
 def prove_tilde_calculus_condition_one(
     N,
     omega: Expr,
@@ -522,7 +816,7 @@ def prove_tilde_calculus_condition_one(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.5): ``ℒ̃_ω ℒ̃_η W − ℒ̃_η ℒ̃_ω W = ℒ̃_{[ω,η]_Kos} W`` —
     the tilde Lie derivatives represent the Koszul bracket. Needs
     the declared FI (``declare_fi=False`` fails honestly with the
@@ -555,6 +849,7 @@ def prove_tilde_calculus_condition_one(
     )
 
 
+@prover()
 def prove_tilde_calculus_condition_two(
     N,
     omega: Expr,
@@ -566,7 +861,7 @@ def prove_tilde_calculus_condition_two(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.6): ``ℒ̃_ω 𝒦̃_η W − 𝒦̃_η ℒ̃_ω W = 𝒦̃_{[ω,η]_Kos} W``.
     Same assumption structure as DD (D.5)."""
     node = Act(
@@ -598,6 +893,7 @@ def prove_tilde_calculus_condition_two(
     )
 
 
+@prover()
 def prove_tilde_calculus_condition_three(
     N,
     omega: Expr,
@@ -609,7 +905,7 @@ def prove_tilde_calculus_condition_three(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.7): ``ℒ̃_ω 𝒦̃_η W + 𝒦̃_η 𝒦̃_ω W = 𝒦̃_{[ω,η]_Kos} W``.
     Same assumption structure as DD (D.5)."""
     node = Act(
@@ -644,6 +940,7 @@ def prove_tilde_calculus_condition_three(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_jacobi_compat_d9(
     N,
     U: Expr,
@@ -653,7 +950,7 @@ def prove_jacobi_compat_d9(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.9) [the second Jacobi compatibility DD (4.37) in tilde
     instantiation]:
 
@@ -675,15 +972,10 @@ def prove_jacobi_compat_d9(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d12(
     N,
     omega: Expr,
@@ -693,7 +985,7 @@ def prove_jacobi_compat_d12(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.12) [the second dual condition in DD (4.40)]:
 
         ℒ̃_{dι_V ω} W + [d̃ι̃_ω V, W]_Lie = 0
@@ -712,15 +1004,10 @@ def prove_jacobi_compat_d12(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d13(
     N,
     mu: Expr,
@@ -730,7 +1017,7 @@ def prove_jacobi_compat_d13(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.13) [the third dual condition in DD (4.40), ``g_A = 0``]:
 
         d̃ι̃_{ℒ_U μ} V − d̃ι̃_{dι_V μ} U + d̃ι̃_μ [U,V]_Lie = 0
@@ -757,15 +1044,10 @@ def prove_jacobi_compat_d13(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d11(
     N,
     omega: Expr,
@@ -776,7 +1058,7 @@ def prove_jacobi_compat_d11(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.11) [the first dual Jacobi compatibility in DD (4.40)]: the
     derivator of ``ℒ̃_ω`` over the Lie bracket is measured by the
     ``𝒦``-twisted tilde operators,
@@ -831,6 +1113,7 @@ def g_z_pairing(N, a: Expr, b: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_jacobi_compat_d8(
     N,
     U: Expr,
@@ -839,7 +1122,7 @@ def prove_jacobi_compat_d8(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.8) [the first Jacobi compatibility DD (4.36) in tilde
     instantiation]: the Z-derivator of ``ℒ_U`` over the higher
     Koszul bracket is measured by the ``𝒦̃``-twisted operators,
@@ -864,15 +1147,10 @@ def prove_jacobi_compat_d8(
         Neg(L(kappa_tilde_nambu(N, eta, U), mu)),
         Neg(kappa(kappa_tilde_nambu(N, mu, U), eta)),
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d10(
     N,
     omega: Expr,
@@ -881,7 +1159,7 @@ def prove_jacobi_compat_d10(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.10) [the third Jacobi compatibility DD (4.38) in tilde
     instantiation, with the ``g_Z`` metric and ``𝔻_Z = d`` — the code's
     normalisation; the product ``𝔻_Z g_Z`` equals the paper's
@@ -927,46 +1205,113 @@ def prove_jacobi_compat_d10(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
-# Stall-time difference-test citation (closes the p = 1 face)          #
+# Zero candidates of the p = 1 face (combined by jacopy.proof.zero_span) #
 # ------------------------------------------------------------------- #
 
 
-def _node_size(x: Expr) -> int:
-    if x.is_atom:
-        n = 1
-        slots = getattr(x, "rewritable_slots", None)
-        if slots:
-            for sl in slots:
-                n += _node_size(sl)
-        return n
-    n = 1
-    for c in x.children:
-        n += _node_size(c)
-    return n
+def instance_candidate(engine, registry, label: str, seed: Expr, zeros, *, extra=(), source=None, seen=None):
+    """ONE zero candidate for :mod:`jacopy.proof.zero_span` from DERIVED
+    zero records: ``seed`` is an instance (possibly lifted: ``d``, a vector
+    field, a pairing, a sign) of the identities ``zeros`` (theorems
+    ``Z_i = 0`` whose chains replay). The candidate's expression is
+    ``NF(seed)`` under the citing ``engine``; its record ``NF(seed) = 0`` is
+    derived on first use (:func:`jacopy.proof.instances.zero_in_face`; a
+    seed the zeros do not reach raises there and the combiner drops it).
+    ``None`` when the instance normalizes to 0, or when ``seen`` (a set of
+    structural keys) already holds ``seed``. One sign per seed: the
+    combiner finds the sign."""
+    from jacopy.core.order import structural_key
+    from jacopy.proof.instances import normal_form_record, zero_in_face
+    from jacopy.proof.zero_span import ZeroCandidate
+
+    if seen is not None:
+        k = structural_key(seed)
+        if k in seen:
+            return None
+        seen.add(k)
+    face = normal_form_record(engine, seed, registry, name=f"instance {label}: recorded normal form")
+    nf = face.rhs
+    if nf == Integer(0):
+        return None
+    zeros = tuple(zeros)
+
+    def record():
+        return zero_in_face(f"instance {label}", seed, zeros, engine=engine, registry=registry, face=face,
+                            extra=extra, source=source, statement=f"instance {label} = 0 (derived, normalized)")
+
+    return ZeroCandidate(label=label, expr=nf, normal_form=nf, record=record)
 
 
-def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
-    """The p = 1 deep-instance normal forms: the s-BRIDGE
-    (⟨b,[W,Πa]⟩ = W(Π(a,b)) + Π-legs — the general-Koszul-Jacobi family, derivable
-    from the pairing Leibniz + magic, packaged as a declared-FI /
-    congruence instance) and the FI-ON-EXACTS family (θ = d(Wh)),
-    each in ±, d-, W- and Π-PAIRED lifts, normalized by the CITING
-    engine. Returns ``[(name, lhs_nf, proof_chain)]``."""
-    from jacopy.core.multi_eval import MultiEval
+def s_bridge(engine, N, a, b, W, registry):
+    """The p = 1 s-BRIDGE at ``(a, b, W)`` — NOT a declaration: the node
+    ``Q = ⟨L_W b, Πa⟩`` read two ways by DEFINITIONS (the intrinsic ``L``
+    on a pairing: ``Q = W⟨b,Πa⟩ − ⟨b,[W,Πa]⟩``; Cartan magic then the sharp
+    pairing evaluation: ``Q = Π(a, dι_W b) + Π(a, ι_W db)``). Returns
+    ``(D, theorem D = 0)`` with ``D`` the difference of the two faces (its
+    normal form is the hand-written bridge
+    ``Π(d⟨b,W⟩, a) + Π(ι_W db, a) − ⟨b,[W,Πa]⟩ + W(Π(a,b))`` up to sign);
+    every record replays (:mod:`jacopy.proof.instances`). ``None`` when the
+    engine lacks one of the definitions."""
     from jacopy.core.pairing import Pairing
-    from jacopy.central.tangent.lie_bracket import lie_bracket
-    from jacopy.packages.poisson.tilde import normalized_by
-    from jacopy.proof.step import ProofStep
+    from jacopy.central.calculus.bracket_calculus import HeadSumDefinition, IntrinsicLDefinition, SlotZeroDefinition
+    from jacopy.central.calculus.interior_rules import InteriorActDefinition
+    from jacopy.central.calculus.slot_rules import PairingArgSplitDefinition
+    from jacopy.central.calculus.tensor_calculus import TensorLieEvalDefinition
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.instances import normal_form_record, proved
+    from jacopy.proof.theorems import TheoremDefinition
+
+    rules = list(engine.definitions)
+
+    def one(cls):
+        return next((r for r in rules if isinstance(r, cls)), None)
+
+    magic, interior, head, split = (one(MagicFormulaDefinition), one(InteriorActDefinition),
+                                    one(HeadSumDefinition), one(PairingArgSplitDefinition))
+    sharp = next((r for r in rules if isinstance(r, NambuSharpPairingEvalDefinition)
+                  and _same_value(getattr(_t_owner_of(r), "pi", None), N.pi)), None)
+    if None in (magic, interior, head, split, sharp) or one(IntrinsicLDefinition) is None:
+        return None
+    LWb = Act(CARTAN_TM.lie(W), b)
+    Q = Pairing(LWb, N.sharp_vf(a))
+    intrinsic = normal_form_record(
+        ExpansionEngine([r for r in rules if not isinstance(r, (MagicFormulaDefinition, TensorLieEvalDefinition))],
+                        registry=registry), Q, registry, name="s-bridge: intrinsic-L face of <L_W b, Πa>")
+    magic_face = normal_form_record(
+        ExpansionEngine([_InstanceOf(magic, LWb), interior, SlotZeroDefinition()], registry=registry), Q, registry,
+        name="s-bridge: Cartan-magic face of <L_W b, Πa>")
+    q2 = magic_face.rhs
+    x1, x2 = d(Pairing(b, W)), Act(Interior(W), d(b))
+    sharp_face = normal_form_record(
+        ExpansionEngine([head, split, _InstanceOf(sharp, Pairing(x1, N.sharp_vf(a))),
+                         _InstanceOf(sharp, Pairing(x2, N.sharp_vf(a))), SlotZeroDefinition()], registry=registry),
+        q2, registry, name="s-bridge: sharp-evaluation face")
+    D = Sum(sharp_face.rhs, Neg(intrinsic.rhs))
+    zero = proved("s-bridge (two faces of <L_W b, Πa>)", D, Integer(0),
+                  [TheoremDefinition(sharp_face, reverse=True), TheoremDefinition(magic_face, reverse=True),
+                   TheoremDefinition(intrinsic, reverse=True), SlotZeroDefinition()], registry=registry)
+    return D, zero
+
+
+def _p1_deep_instances(engine, N, omega, eta, W, h, registry, *, role: str = "", seen=None):
+    """The p = 1 deep-instance zero candidates: the s-BRIDGE
+    (:func:`s_bridge`: two definitional faces of ``⟨L_W b, Πa⟩``, no
+    declaration) and the declared FI on the scalar ``W(h)``
+    (:func:`fi_composed_face`; the FI-on-exacts face ``θ = d(Wh)``), each in
+    its d-, W- and Π-PAIRED lifts, normalized by the CITING engine
+    (:func:`instance_candidate`; the records are derived and replay). The FI
+    family is absent when ``N`` does not declare the FI on ``engine``.
+    Labels are built from ROLES (``role`` prefix, family, lift, which
+    orientation of the two forms), never from names. Returns
+    ``[ZeroCandidate]``."""
+    from jacopy.core.multi_eval import MultiEval
 
     def ME(*a):
         return MultiEval(
@@ -974,31 +1319,15 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
         )
 
     book = []
-    for (a, b) in ((omega, eta), (eta, omega)):
-        book.append(("sbridge", Sum(
-            ME(d(Pairing(b, W)), a),
-            ME(Act(Interior(W), d(b)), a),
-            Neg(Pairing(b, lie_bracket(W, N.sharp_vf(a)))),
-            Act(W, ME(a, b)),
-        )))
-        theta = d(Act(W, h))
-        book.append(("fiexact", Sum(
-            ME(theta, nambu_koszul_bracket(N, a, b)),
-            ME(d(ME(theta, b)), a),
-            Neg(ME(d(ME(theta, a)), b)),
-        )))
+    for orient, (a, b) in (("ab", (omega, eta)), ("ba", (eta, omega))):
+        bridge = s_bridge(engine, N, a, b, W, registry)
+        if bridge is not None:
+            book.append((f"sbridge[{orient}]",) + bridge)
+        face = fi_composed_face(engine, N, a, b, Act(W, h), registry)
+        if face is not None:
+            book.append((f"fiexact[{orient}]",) + face)
     out = []
-    for tag, S in book:
-        chain = ProofChain([ProofStep(
-            S,
-            Integer(0),
-            rule=(
-                "p=1 deep instance: declared FI / pairing-bridge "
-                "(+ congruence lifts d, W, Π-pairing)"
-            ),
-            justification="axiom instance + congruence",
-            provenance_tag="axiom",
-        )])
+    for tag, S, zero in book:
         lifts = (
             ("", S),
             ("_d", d(S)),
@@ -1007,72 +1336,7 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
             ("_pdWh", ME(d(S), d(Act(W, h)))),
         )
         for ltag, base_seed in lifts:
-            for sgn, gtag in (
-                ((lambda x: x), "p"),
-                (Neg, "n"),
-            ):
-                nf = normalized_by(
-                    engine, sgn(base_seed), registry
-                )
-                if nf != Integer(0):
-                    out.append(
-                        (f"{tag}{ltag}_{gtag}", nf, chain)
-                    )
+            cand = instance_candidate(engine, registry, f"{role}{tag}{ltag}", base_seed, (zero,), seen=seen)
+            if cand is not None:
+                out.append(cand)
     return out
-
-
-def _stall_difference_prove(
-    engine, node, instances, registry, *, max_rounds: int = 10
-):
-    """Stall-time citation: normalize ``node`` to its stall
-    residual, then repeatedly subtract instance lhs's whenever the
-    result is STRICTLY SMALLER (node-size metric ⟹ termination).
-    Soundness: each accepted step rewrites
-    ``R → NF(R − lhs)`` with ``lhs = 0`` a cited instance and NF a
-    chain of registered-rule applications. Returns a
-    :class:`ProofChain` or raises :class:`ProofFailure`."""
-    from jacopy.packages.poisson.tilde import normalized_by
-    from jacopy.proof.step import ProofStep
-    from jacopy.proof.strategies import ProofFailure
-
-    steps = []
-    residual = normalized_by(engine, node, registry)
-    if residual != node:
-        steps.append(ProofStep(
-            node, residual,
-            rule="normalize (engine fixpoint + simplify)",
-            justification="registered rules",
-        ))
-    rounds = 0
-    while residual != Integer(0) and rounds < max_rounds:
-        rounds += 1
-        progressed = False
-        for name, lhs, chain in instances:
-            cand = normalized_by(
-                engine, Sum(residual, Neg(lhs)), registry
-            )
-            if _node_size(cand) < _node_size(residual):
-                step = ProofStep(
-                    residual, cand,
-                    rule=f"cite instance {name}: subtract lhs = 0",
-                    justification=(
-                        "instance + normalization (6.J "
-                        "stall-time difference test)"
-                    ),
-                    provenance_tag="axiom",
-                )
-                for sub in chain:
-                    step.add_child(sub)
-                steps.append(step)
-                residual = cand
-                progressed = True
-                if residual == Integer(0):
-                    break
-        if not progressed:
-            break
-    if residual != Integer(0):
-        raise ProofFailure(
-            "stall-difference citation left residual "
-            f"{residual._repr_inner()}"
-        )
-    return ProofChain(steps)

@@ -37,6 +37,8 @@ Mechanical theorems:
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import same_value as _same_value
 
 from typing import Any, Optional, Tuple
 
@@ -47,14 +49,13 @@ from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
-from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
-from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects import forms
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import d
 from jacopy.packages.poisson.core import PoissonStructure, SharpVF
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class SymplecticHamiltonianVF(Derivation):
@@ -66,6 +67,15 @@ class SymplecticHamiltonianVF(Derivation):
     identify them, definitions stay separate (policy §1)."""
 
     __slots__ = ("_omega", "_f")
+    linear_edges = ((0, "any"),)
+    #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
+    acts_as_tangent_vector_field = "typed-tm-vector"
+
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_omega',)
 
     def __init__(
         self, omega: Expr, f: Expr, *, name: Optional[str] = None
@@ -74,10 +84,8 @@ class SymplecticHamiltonianVF(Derivation):
             raise TypeError(
                 "SymplecticHamiltonianVF requires Expr omega and f"
             )
-        display = (
-            name if name is not None else f"X^ω_{f._repr_inner()}"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("SymplecticHamiltonianVF", degree=0)
+        self._init_display(name, f"X^ω_{f._repr_inner()}")
         self._omega = omega
         self._f = f
 
@@ -97,11 +105,27 @@ class SymplecticHamiltonianVF(Derivation):
     def rewritable_slots(self):
         return (self._f,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, f: Expr) -> "SymplecticHamiltonianVF":
-        return SymplecticHamiltonianVF(self._omega, f)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, SymplecticHamiltonianVF(self._omega, f, name=rebuilt_display_name(self, (f,))))
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``X_f`` of a 2-form and a function is a
+        vector field on the form's bundle."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+
+        bundle = kind_of(self._omega, registry).bundle
+        return typed_from_operands(Kind("vector", bundle=bundle),
+                                   ((self._omega, "form", 2), (self._f, "function")), registry)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._omega, self._f)
+        return (self._degree, self._omega, self._f)
 
 
 class SymplecticStructure:
@@ -112,6 +136,7 @@ class SymplecticStructure:
     (``symplectic_engine(declare_closed=True)``)."""
 
     __slots__ = ("_omega",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, omega: Expr) -> None:
         if not isinstance(omega, Expr):
@@ -170,9 +195,10 @@ class SymplecticHamiltonianDefinition(Definition):
       slots the FIRST fires (deterministic)."""
 
     anchor = (Act, MultiEval)
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite("CannasDaSilva2006", "Sect. 18.1, Definition 18.1")
 
-    def __init__(self, structure: SymplecticStructure) -> None:
+    def __init__(self, structure: SymplecticStructure, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._S = structure
         self.name = (
             "symplectic Hamiltonian "
@@ -182,19 +208,37 @@ class SymplecticHamiltonianDefinition(Definition):
     def _own_hamiltonian(self, expr: Expr) -> bool:
         return (
             isinstance(expr, SymplecticHamiltonianVF)
-            and expr.omega == self._S.omega
+            and _same_value(expr.omega, self._S.omega)
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Act):
             return (
                 isinstance(expr.op, Interior)
                 and self._own_hamiltonian(expr.op.vector)
-                and expr.arg == self._S.omega
+                and _same_value(expr.arg, self._S.omega)
             )
         if isinstance(expr, MultiEval):
-            return expr.head == self._S.omega and any(
-                self._own_hamiltonian(a) for a in expr.args
+            # ω is a 2-form: exactly two VECTOR slots, the evaluation typed
+            # by THE typing (T2b L1-9: ω(X_f, Y, Z), ω(a, X_f) unfolded)
+            from jacopy.central.objects.kind import kind_of
+            from jacopy.packages._registry import rule_registry
+
+            # the rule's own registry first (as its typed_site asks), else the
+            # proof context's (K-SAG F25G3 K4X-E K-4)
+            reg = rule_registry(self)
+            return (
+                _same_value(expr.head, self._S.omega)
+                and expr.arity == 2
+                and all(kind_of(a, reg).kind in ("vector", "zero") for a in expr.args)
+                and any(self._own_hamiltonian(a) for a in expr.args)
             )
         return False
 
@@ -226,7 +270,7 @@ class SymplecticClosedDeclaration(Definition):
     (node form and evaluated head form)."""
 
     role = "assumption"  # a declared axiom, not a definition
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite("CannasDaSilva2006", "Sect. 1.3, Definition 1.5")
 
     anchor = (Act, MultiEval)
 
@@ -254,10 +298,17 @@ class SymplecticClosedDeclaration(Definition):
             isinstance(expr, Act)
             and isinstance(expr.op, ExteriorDerivative)
             and belongs_to(expr.op, CARTAN_TM)
-            and expr.arg == self._S.omega
+            and _same_value(expr.arg, self._S.omega)
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Act):
             return self._is_d_omega(expr)
         if isinstance(expr, MultiEval):
@@ -270,10 +321,23 @@ class SymplecticClosedDeclaration(Definition):
 
 class SharpFlatIdentityDeclaration(Definition):
     """``π♯(ι_X ω) → X`` — the primitive face of the DECLARED
-    compatibility ``π = ω⁻¹`` (sharp ∘ flat = id)."""
+    compatibility ``π = ω⁻¹`` (sharp ∘ flat = id).
+
+    Convention: JacoPy's π = ω⁻¹ means π♯(ι_X ω) = X with
+    (ι_X ω)(Y) = ω(X,Y) and ⟨β, π♯α⟩ = π(α,β); this is the convention
+    of Kosmann-Schwarzbach (2008), Sect. 7.4, with ω replaced by −ω
+    (there ι_X ω = −ω♭(X), ω♭ = (π♯)⁻¹)."""
 
     role = "assumption"  # a declared axiom, not a definition
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite(
+        "KosmannSchwarzbach2008",
+        "Sect. 7.4",
+        note=(
+            "JacoPy's π = ω⁻¹ means π♯(ι_X ω) = X with (ι_X ω)(Y) = ω(X,Y) and ⟨β, π♯α⟩ = π(α,β); "
+            "this is the convention of Kosmann-Schwarzbach (2008), Sect. 7.4, with ω replaced by −ω "
+            "(there ι_X ω = −ω♭(X), ω♭ = (π♯)⁻¹)."
+        ),
+    )
 
     anchor = SharpVF
 
@@ -286,16 +350,23 @@ class SharpFlatIdentityDeclaration(Definition):
             "declared π = ω⁻¹ (primitive): π♯(ι_X ω) = X"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (
-            isinstance(expr, SharpVF) and expr.pi == self._P.pi
+            isinstance(expr, SharpVF) and _same_value(expr.pi, self._P.pi)
         ):
             return False
         a = expr.alpha
         return (
             isinstance(a, Act)
             and isinstance(a.op, Interior)
-            and a.arg == self._S.omega
+            and _same_value(a.arg, self._S.omega)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -321,12 +392,19 @@ class PoissonOmegaBridgeDeclaration(Definition):
             "declared π = ω⁻¹ (exact view): π(df, dg) = ω(X_g, X_f)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.packages.poisson.showcase import is_exact_form
 
         return (
             isinstance(expr, MultiEval)
-            and expr.head == self._P.pi
+            and _same_value(expr.head, self._P.pi)
             and expr.arity == 2
             and all(is_exact_form(a) for a in expr.args)
         )
@@ -376,7 +454,7 @@ def symplectic_engine(
         from jacopy.central.tangent.tangent_expansion import tangent_engine
 
         engine = tangent_engine(registry=registry)
-    engine.register(SymplecticHamiltonianDefinition(S))
+    engine.register(SymplecticHamiltonianDefinition(S, registry))
     if declare_closed:
         engine.register(SymplecticClosedDeclaration(S))
     return engine
@@ -390,16 +468,12 @@ def symplectic_engine(
 def _normalized_by(engine, seed: Expr, registry) -> Expr:
     """Engine normal form: an adapter over
     :func:`jacopy.proof.normalize.normalize` with THIS helper's historical
-    defaults (10 rounds, 1024 steps per expansion pass). A step-budget
-    exhaustion raises as ``engine.expand`` used to; a round exhaustion
-    returns the last expression (historical behaviour — callers that need
-    the guarantee use ``require_normal_form``)."""
+    defaults (10 rounds, 1024 steps per expansion pass). A result that is
+    not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, seed, registry, rounds=10, max_steps=1024)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    return nf.expr
+    return normalize(engine, seed, registry, rounds=10, max_steps=1024).require("symplectic normal form").expr
 
 
 def _cite_closedness_instances(
@@ -408,8 +482,12 @@ def _cite_closedness_instances(
     """Register ``±`` evaluated-closedness instance theorems for each
     vector-field triple ``(U, V, W)``: the Palais expansion of
     ``dω(U, V, W)`` vanishes. Two legs — the expansion with the
-    declaration WITHHELD, the declared kill — combined explicitly
-    (the poisson_jacobi tactic pattern)."""
+    declaration WITHHELD, the declared kill — cited as records
+    (:func:`jacopy.packages.poisson.tilde._declared_face_zero`), every
+    instance derived and replayed (the poisson_jacobi pattern)."""
+    from jacopy.packages.poisson.tilde import _declared_face_zero
+    from jacopy.proof.instances import citing_rules, normal_form_record, zero_in_face
+    from jacopy.proof.strategies import ProofFailure
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
 
     book = TheoremBook()
@@ -433,66 +511,46 @@ def _cite_closedness_instances(
             S, registry=registry, declare_closed=False
         )
         pal = _normalized_by(bare, eval_node, registry)
-        leg1 = ExpandAndSimplify().prove(
-            eval_node, pal, registry=registry, engine=bare
-        )
-        step1 = ProofStep(
-            eval_node,
-            pal,
-            rule="Palais expansion of dω(U,V,W)",
-            justification="declaration withheld",
-        )
-        for s in leg1:
-            step1.add_child(s)
         declared = symplectic_engine(S, registry=registry)
-        leg2 = ExpandAndSimplify().prove(
-            eval_node,
-            Integer(0),
-            registry=registry,
-            engine=declared,
-        )
-        step2 = ProofStep(
-            eval_node,
-            Integer(0),
-            rule="declared closed symplectic structure",
-            justification="dω = 0, so its evaluation vanishes",
-        )
-        for s in leg2:
-            step2.add_child(s)
-        step3 = ProofStep(
-            pal,
-            Integer(0),
-            rule="combine the two legs",
-            justification="the Palais form equals dω(U,V,W) = 0",
-        )
-        chain = ProofChain([step1, step2, step3])
+        try:
+            zero = _declared_face_zero(eval_node, pal, bare, declared, registry,
+                                       "the Palais expansion of the declared dω = 0")
+        except ProofFailure:
+            continue  # the declaration does not kill dω(U,V,W) here: no instance
         tag = "_".join(x._repr_inner() for x in (U, V, W))
         for sign, sfx in (((lambda x: x), "pos"), (Neg, "neg")):
             name = f"closedness_{S.omega._repr_inner()}_{tag}_{sfx}"
             if name in book:
                 continue
-            lhs = _normalized_by(engine, sign(pal), registry)
+            recorded = normal_form_record(engine, sign(pal), registry, name=f"{name}: recorded normal form")
+            lhs = recorded.rhs
             if lhs == Integer(0):
                 continue  # degenerate instance; nothing to cite
+            try:
+                record = zero_in_face(name, sign(pal), [zero], engine=engine, registry=registry, face=recorded,
+                                      extra=citing_rules(declared))
+            except ProofFailure:
+                continue  # not derivable in this face: not cited (never a hand-built record)
             book.add(
                 Theorem(
                     name=name,
                     statement="dω(U,V,W)-Palais = 0 (closedness)",
                     lhs=lhs,
                     rhs=Integer(0),
-                    proof=chain,
+                    proof=record.proof,
                     generality="instance",
                     from_axioms=(
                         f"closed symplectic "
                         f"({S.omega._repr_inner()}): dω = 0",
                     ),
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(name)
     if names:
-        cite(engine, book, *names, allow_legacy=True)
+        cite(engine, book, *names)
 
 
+@prover()
 def prove_hamiltonian_flow_invariance(
     S: SymplecticStructure,
     f: Expr,
@@ -500,7 +558,7 @@ def prove_hamiltonian_flow_invariance(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``(L_{X_f} ω)(Y, Z) = 0`` — the Hamiltonian flow
     preserves the symplectic form. Mechanism: the intrinsic ``L``
     unroll + the defining relation ``ι_{X_f}ω = df`` + the cited
@@ -518,11 +576,10 @@ def prove_hamiltonian_flow_invariance(
         alternating=True,
         slot_kind="vector",
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_bracket_via_omega(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -530,7 +587,7 @@ def prove_bracket_via_omega(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 1: ``{f, g} = ω(X_g, X_f)`` (first-slot interior
     convention — see the module docstring; the opposite slot order is
     mechanically refused)."""
@@ -541,16 +598,12 @@ def prove_bracket_via_omega(
         alternating=True,
         slot_kind="vector",
     )
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_bracket_via_iota(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -558,19 +611,15 @@ def prove_bracket_via_iota(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 2: ``{f, g} = ι_{X_f} dg``."""
     rhs = Act(Interior(S.hamiltonian(f)), d(g))
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_bracket_via_double_iota(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -578,22 +627,18 @@ def prove_bracket_via_double_iota(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 3: ``{f, g} = ι_{X_f} ι_{X_g} ω``."""
     rhs = Act(
         Interior(S.hamiltonian(f)),
         Act(Interior(S.hamiltonian(g)), S.omega),
     )
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_sharp_flat_identity(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -601,14 +646,9 @@ def prove_sharp_flat_identity(
     beta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨β, π♯(ι_X ω)⟩ = ⟨β, X⟩`` — the primitive bridge face on a
     generic 1-form ``β``."""
-    return ExpandAndSimplify().prove(
-        Pairing(beta, SharpVF(P.pi, S.flat(X))),
-        Pairing(beta, X),
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(Pairing(beta, SharpVF(P.pi, S.flat(X))), Pairing(beta, X), method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))

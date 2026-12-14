@@ -25,16 +25,16 @@ class TestBnGeneralizedGeometry:
 
     def test_symmetric_part_is_d_pairing(self, bn_setup):
         reg, f, g, s, U, V, Y, om, et = bn_setup
-        c1, c2, c3 = ex.prove_bn_symmetric_part(
+        c1, c2, c3 = (r.require() for r in ex.prove_bn_symmetric_part(
             U, f, om, V, g, et, Y, registry=reg
-        )
+        ))
         assert c1.steps and c2.steps and c3.steps
 
     def test_right_leibniz(self, bn_setup):
         reg, f, g, s, U, V, Y, om, et = bn_setup
-        c1, c2, c3 = ex.prove_bn_right_leibniz(
+        c1, c2, c3 = (r.require() for r in ex.prove_bn_right_leibniz(
             U, f, om, V, g, et, s, Y, registry=reg
-        )
+        ))
         assert c1.steps and c2.steps and c3.steps
 
 
@@ -60,17 +60,17 @@ class TestExceptionalCourant:
     ):
         reg, f, U, V, om2, et2, om5, et5, s2, s5 = exc_setup
         N = nambu_structure(p=2)
-        c2, c5 = ex.prove_exceptional_symmetric_part(
+        c2, c5 = (r.require() for r in ex.prove_exceptional_symmetric_part(
             N, U, om2, om5, V, et2, et5, s2, s5, registry=reg
-        )
+        ))
         assert c2.steps and c5.steps
 
     def test_right_leibniz(self, exc_setup):
         reg, f, U, V, om2, et2, om5, et5, s2, s5 = exc_setup
         N = nambu_structure(p=2)
-        c2, c5 = ex.prove_exceptional_right_leibniz(
+        c2, c5 = (r.require() for r in ex.prove_exceptional_right_leibniz(
             N, U, om2, om5, V, et2, et5, f, s2, s5, registry=reg
-        )
+        ))
         assert c2.steps and c5.steps
 
 
@@ -92,10 +92,9 @@ class TestAtiyahBridge:
         (f,) = functions("fa", registry=reg)
         X, Y, Z, W = vector_fields("Xa Ya Za Wa")
         nabla = connection("∇")
-        chain, used = prove_bianchi_second(
-            nabla, X, Y, Z, W, f, registry=reg
-        )
-        assert chain.steps and used
+        res = prove_bianchi_second(nabla, X, Y, Z, W, f, registry=reg)
+        assert res.status == "UNVERIFIED"  # cites the narrative covariant-Jacobi record (K-SAG F25 round 2)
+        assert res.chain.steps and res.lemmas
 
 
 class TestMultivectorInterior:
@@ -130,7 +129,7 @@ class TestMultivectorInterior:
         # ι_{fΠ}: the coefficient is graded through the registry (Phase 8
         # 2a — an undeclared symbol is no longer guessed to be a scalar)
         node = Act(
-            MultivectorInterior(Product(f, N3.pi), registry=reg), om5
+            MultivectorInterior.of(Product(f, N3.pi), reg), om5
         )
         assert rule.matches(node)
         assert rule.rewrite(node) == Product(
@@ -139,7 +138,8 @@ class TestMultivectorInterior:
 
     def test_decomposable_eval_consistency(self):
         """ι_{X∧Y∧Z}ω₅ evaluated on 2 slots == ω₅(X,Y,Z,·,·) —
-        the E6-paper (4.13) convention (unverified label) closes
+        the manuscript Eq. (4.13) convention (unpublished manuscript (in
+        preparation); unverified label) closes
         mechanically."""
         from jacopy.algebra.derivation import Act
         from jacopy.core.expr import Integer, Neg, Sum
@@ -177,7 +177,7 @@ class TestMultivectorInterior:
         assert chain.steps
 
     def test_boxtimes_buildable_and_typed(self):
-        """(Π₃⊛Π₃)(ω₅) = ½Π₃(ι_{Π₃}ω₅) — the E6-paper (4.14) bundle map now
+        """(Π₃⊛Π₃)(ω₅) = ½Π₃(ι_{Π₃}ω₅) — the manuscript Eq. (4.14) bundle map now
         exists as an expression (atomic Π₃: inert, honest)."""
         from jacopy.core.expr import Product, Rational
 
@@ -201,7 +201,7 @@ class TestExceptionalDecompositionReadings:
         slots5 = list(vector_fields("Zx1 Zx2 Zx3 Zx4 Zx5"))
         chain = ex.prove_exceptional_h_second_entry_linear(
             U, om2, V, et2, f, slots5, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_h_first_entry_symbol(self):
@@ -214,7 +214,7 @@ class TestExceptionalDecompositionReadings:
         slots5 = list(vector_fields("Zx1 Zx2 Zx3 Zx4 Zx5"))
         chain = ex.prove_exceptional_h_first_entry_symbol(
             U, om2, V, et2, f, slots5, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_r_reading_is_same_cross_term(self):
@@ -241,14 +241,14 @@ class TestBnDecompositionReadings:
         reg, f, g, s, U, V, Y, om, et = bn_setup
         chain = ex.prove_bn_twist_symmetric_part(
             f, g, Y, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_split1_z_symmetric_part(self, bn_setup):
         reg, f, g, s, U, V, Y, om, et = bn_setup
         chain = ex.prove_bn_split1_z_symmetric_part(
             f, om, g, et, Y, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_structural_identifications(self, bn_setup):
@@ -295,12 +295,12 @@ class TestExceptionalBoxtimesTwist:
         reg, f, h, U, om2, om5, N3, N6 = self._hosts()
         chain = ex.prove_exceptional_twist_linear(
             N3, N6, U, om2, om5, f, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_inverse_law(self):
         reg, f, h, U, om2, om5, N3, N6 = self._hosts()
         chain = ex.prove_exceptional_twist_inverse(
             N3, N6, U, om2, om5, h, registry=reg
-        )
+        ).require()
         assert chain.steps

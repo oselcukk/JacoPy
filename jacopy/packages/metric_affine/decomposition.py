@@ -29,6 +29,7 @@ bound index).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional, Tuple
 
@@ -39,25 +40,22 @@ from jacopy.core.expr import Expr, Product
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.pairing import Pairing
 from jacopy.proof.expansion import Definition
-from jacopy.central.calculus.indexed_rules import contains_index
 from jacopy.central.objects.connection import Connection, CovariantOp
 from jacopy.central.objects.frame import Frame, FrameField, FrameIndex
-from jacopy.central.tangent.anholonomy import AnholonomyCoefficient
+from jacopy.central.tangent.anholonomy import anholonomy_coefficient
 from jacopy.packages.metric_affine.metric import MetricValue
 from jacopy.packages.metric_affine.frame_components import (
     ConnectionCoefficient,
 )
 
-_BOUND_CANDIDATES = ("s", "t", "u", "v", "w", "x")
+def _fresh_label(*exprs: Expr) -> str:
+    """A bound index label free in ``exprs`` — THE fresh-name service
+    (:mod:`jacopy.core.fresh`; index pool ``s, t, u, …``, never
+    exhausted)."""
+    from jacopy.core.binding import INDEX_POOL
+    from jacopy.core.fresh import fresh_name
 
-
-def _fresh_bound(*taken: str) -> str:
-    for name in _BOUND_CANDIDATES:
-        if name not in taken:
-            return name
-    raise ValueError(
-        "no fresh bound-index name available; rename the free indices"
-    )
+    return fresh_name("s", avoid=exprs, pool=INDEX_POOL)
 
 
 class ConnectionFrameDecompositionDefinition(Definition):
@@ -87,32 +85,37 @@ class ConnectionFrameDecompositionDefinition(Definition):
             "∇_{e_b} e_c = Σ_s Γ^s_bc e_s"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
             return False
-        if expr.op.connection_name != self._conn.name:
+        if not self._conn.owns(expr.op):  # THE connection identity test (name + bundle)
             return False
         direction, arg = expr.op.vector, expr.arg
         return (
             isinstance(direction, FrameField)
             and isinstance(arg, FrameField)
-            and all(
-                leg.base_name == self._frame.name
-                and leg.bundle == self._frame.bundle
-                for leg in (direction, arg)
-            )
+            and all(self._frame.owns(leg) for leg in (direction, arg))  # THE frame identity test
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         b = expr.op.vector.index
         c = expr.arg.index
-        s = _fresh_bound(b, c)
+        s = _fresh_label(expr)
         return IndexedSum(
             FrameIndex(s),
             self._frame,
             Product(
                 ConnectionCoefficient(
-                    self._conn.name, self._frame.name, s, b, c
+                    self._conn.name, self._frame.name, s, b, c,
+                    bundle=self._frame.bundle, connection_bundle=self._conn.bundle,
+                    connection_structure=self._conn.structure, index_base=self._frame.index_base,
                 ),
                 self._frame.field(s),
             ),
@@ -140,28 +143,32 @@ class BracketFrameDecompositionDefinition(Definition):
             f"frame decomposition ({fr.name}): [e_a, e_b] = Σ_s γ^s_ab e_s"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
         legs = (expr.X, expr.Y)
-        return all(
-            isinstance(leg, FrameField)
-            and leg.base_name == self._frame.name
-            and leg.bundle == self._frame.bundle
-            for leg in legs
-        )
+        return all(isinstance(leg, FrameField) and self._frame.owns(leg) for leg in legs)  # THE frame identity test
 
     def rewrite(self, expr: Expr) -> Expr:
         a = expr.X.index
         b = expr.Y.index
-        s = _fresh_bound(a, b)
+        s = _fresh_label(expr)
+        # γ^s_ab from anholonomy_coefficient, legs in the bracket's order: the factory puts two positions
+        # (or labels a sum binds) into its canonical order, with the sign, and keeps a pair of free names as
+        # written (the simplifier orders that pair where it stands). The bracket's orientation is THE
+        # structural order, which below a binder reads the bound label by its position (K-SAG F26-MEK
+        # item 7), not by its text
         return IndexedSum(
             FrameIndex(s),
             self._frame,
-            Product(
-                AnholonomyCoefficient(self._frame.name, s, a, b),
-                self._frame.field(s),
-            ),
+            Product(anholonomy_coefficient(self._frame, s, a, b), self._frame.field(s)),
         )
 
 
@@ -176,7 +183,14 @@ class IndexedSumOperatorPushDefinition(Definition):
     )
     anchor = (Act, Pairing)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.algebroid.context import AnchoredVF
 
         if isinstance(expr, Pairing):
@@ -197,79 +211,22 @@ class IndexedSumOperatorPushDefinition(Definition):
             )
         return False
 
-    @staticmethod
-    def _renamed_on_capture(inner: IndexedSum, *others: Expr):
-        """α-convert ``inner`` when the surrounding operands mention
-        its bound name; ``None`` when no capture."""
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-            fresh_bound_name,
-        )
-
-        dummy = inner.dummy._repr_inner()
-        if not any(contains_index(o, dummy) for o in others):
-            return None
-        fresh = fresh_bound_name(inner.body, *others)
-        return inner.with_dummy(FrameIndex(fresh))
-
     def rewrite(self, expr: Expr) -> Expr:
+        # THE push-in of the binding contract (jacopy.core.binding):
+        # a bound index occurring free in the outer operands is α-renamed
+        # first, never captured
+        from jacopy.core.binding import push_into_binder
+
         if isinstance(expr, Pairing):
-            inner = expr.X
-            renamed = self._renamed_on_capture(inner, expr.alpha)
-            if renamed is not None:
-                return Pairing(expr.alpha, renamed)
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Pairing(expr.alpha, inner.body),
-            )
+            return push_into_binder(expr.X, (expr.alpha,), lambda b: Pairing(expr.alpha, b))
         if isinstance(expr.arg, IndexedSum):
-            inner = expr.arg
-            renamed = self._renamed_on_capture(inner, expr.op)
-            if renamed is not None:
-                return Act(expr.op, renamed)
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Act(expr.op, inner.body),
-            )
+            return push_into_binder(expr.arg, (expr.op,), lambda b: Act(expr.op, b))
         from jacopy.central.algebroid.context import AnchoredVF
 
         op = expr.op
         if isinstance(op, AnchoredVF):
-            inner = op.section
-            renamed = self._renamed_on_capture(inner, expr.arg)
-            if renamed is not None:
-                return Act(
-                    AnchoredVF(op.algebroid_name, renamed), expr.arg
-                )
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Act(
-                    AnchoredVF(op.algebroid_name, inner.body),
-                    expr.arg,
-                ),
-            )
-        inner = op.vector
-        renamed = self._renamed_on_capture(inner, expr.arg)
-        if renamed is not None:
-            return Act(
-                CovariantOp(
-                    op.connection_name, renamed, bundle=op.bundle
-                ),
-                expr.arg,
-            )
-        return IndexedSum(
-            inner.dummy,
-            inner.range_,
-            Act(
-                CovariantOp(
-                    op.connection_name, inner.body, bundle=op.bundle
-                ),
-                expr.arg,
-            ),
-        )
+            return push_into_binder(op.section, (expr.arg,), lambda b: Act(op.with_slots(b), expr.arg))
+        return push_into_binder(op.vector, (expr.arg,), lambda b: Act(op.with_slots(b), expr.arg))
 
 
 class MetricIndexedSumPushDefinition(Definition):
@@ -281,7 +238,14 @@ class MetricIndexedSumPushDefinition(Definition):
     anchor = MetricValue
     source = cite("DereliDogan2020", "Section 2, definition of metric-affine geometries")
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.indexed_sum import IndexedSum
 
         return isinstance(expr, MetricValue) and any(
@@ -289,26 +253,13 @@ class MetricIndexedSumPushDefinition(Definition):
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.core.binding import push_into_binder
         from jacopy.core.indexed_sum import IndexedSum
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-            fresh_bound_name,
-        )
-        from jacopy.central.objects.frame import FrameIndex
 
         first = isinstance(expr.X, IndexedSum)
         inner, other = (expr.X, expr.Y) if first else (expr.Y, expr.X)
-        if contains_index(other, inner.dummy._repr_inner()):
-            fresh = fresh_bound_name(inner.body, other)
-            renamed = inner.with_dummy(FrameIndex(fresh))
-            return (
-                expr.with_slots(renamed, other)
-                if first
-                else expr.with_slots(other, renamed)
-            )
-        body = (
-            expr.with_slots(inner.body, other)
-            if first
-            else expr.with_slots(other, inner.body)
+        return push_into_binder(
+            inner,
+            (other,),
+            lambda b: expr.with_slots(b, other) if first else expr.with_slots(other, b),
         )
-        return IndexedSum(inner.dummy, inner.range_, body)

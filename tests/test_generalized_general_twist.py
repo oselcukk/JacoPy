@@ -29,7 +29,11 @@ def setup():
     (f,) = functions("f", registry=reg)
     # The transports CITE initial-bracket axioms, so the context
     # must genuinely declare them (2026-09-09 audit, finding 1).
-    E = algebroid(
+    # a BOURBAKI algebroid: the symmetric-part / invariance transports build
+    # its R-valued g, 𝔻, ℒ^R, which are bound to the structure (K-SAG F25-4R bq)
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context(
         "E",
         declare=(
             "right-leibniz",
@@ -47,17 +51,19 @@ def setup():
 
 def test_twist_transports_bilinearity(setup):
     reg, f, E, u, v, w = setup
-    chain, thm = prove_general_twist_bilinearity(
+    _res = prove_general_twist_bilinearity(
         E, u, v, w, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "invertible Ψ" in thm.statement
 
 
 def test_twist_transports_right_leibniz_with_primed_anchor(setup):
     reg, f, E, u, v, w = setup
-    chain, thm = prove_general_twist_right_leibniz(
+    _res = prove_general_twist_right_leibniz(
         E, u, v, f, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "ρ' = ρ∘Ψ" in thm.statement
 
 
@@ -68,7 +74,8 @@ def test_twist_transports_jacobi(setup):
     )
 
     reg, f, E, u, v, w = setup
-    chain, thm = prove_general_twist_jacobi(E, u, v, w, registry=reg)
+    _res = prove_general_twist_jacobi(E, u, v, w, registry=reg)
+    chain, thm = _res.require(), _res.theorem
     assert "Leibniz-Jacobi transports" in thm.statement
     # The RECORDED equation is the advertised twisted Jacobiator
     # itself (finding 6), reusable by TheoremDefinition.
@@ -79,7 +86,10 @@ def test_twist_transports_jacobi(setup):
         Neg(br(v, br(u, w))),
     )
     assert thm.rhs == Integer(0)
-    assert len(chain.steps) == 2
+    # the structural leg, the Jacobiator definition and the declared
+    # Leibniz-Jacobi, all recorded (no hand step): CLOSED
+    assert _res.status == "CLOSED"
+    assert any("Leibniz-Jacobi" in a.name for a in _res.requires)
 
 
 def test_jacobi_without_declaration_is_conditional(setup):
@@ -88,9 +98,10 @@ def test_jacobi_without_declaration_is_conditional(setup):
     reg, f, E, u, v, w = setup
     E2 = algebroid("E_rl", declare=("right-leibniz",))
     a, b, c = E2.sections("a b c")
-    chain, thm = prove_general_twist_jacobi(
+    _res = prove_general_twist_jacobi(
         E2, a, b, c, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     # No declared jacobi: only the structural identity is
     # recorded — rhs is the Ψ⁻¹-instance, NOT zero.
     assert thm.rhs != Integer(0)
@@ -105,15 +116,17 @@ def test_twist_transports_bourbaki_data(setup):
     # Full theorems need the EXPLICIT R-valued declaration: the
     # central scalar flags certify EMetric, not BMetric/BLieRE
     # (2026-09-09 recheck, finding A).
-    chain, thm = prove_general_twist_symmetric_part(
+    _res = prove_general_twist_symmetric_part(
         E, u, v, registry=reg, declare_r_axioms=True
     )
+    chain, thm = _res.require(), _res.theorem
     assert "𝔻' = Ψ⁻¹∘𝔻" in thm.statement
     assert thm.rhs == Integer(0)
     assert any("R-VALUED" in a for a in thm.from_axioms)
-    chain2, thm2 = prove_general_twist_invariance(
+    _res = prove_general_twist_invariance(
         E, u, v, w, registry=reg, declare_r_axioms=True
     )
+    chain2, thm2 = _res.require(), _res.theorem
     assert "g' = g(Ψ·,Ψ·)" in " ".join(
         (thm2.statement,) + thm2.from_axioms + (thm2.notes,)
     )
@@ -128,14 +141,17 @@ def test_bourbaki_transports_without_r_declaration_are_conditional(
     reg, f, E, u, v, w = setup
     # Without declare_r_axioms only the structural identity is
     # recorded: rhs is the Ψ-carried instance, NOT zero.
-    for chain, thm in (
+    for res in (
         prove_general_twist_symmetric_part(E, u, v, registry=reg),
         prove_general_twist_invariance(E, u, v, w, registry=reg),
     ):
+        thm = res.theorem
         assert thm.rhs != Integer(0)
         assert "STRUCTURAL identity only" in thm.statement
         assert "NOT established here" in thm.statement
-        assert len(chain.steps) == 1
+        # the structural identity alone, recorded: CLOSED, no axiom cited
+        assert res.status == "CLOSED"
+        assert not any(a.kind in ("declared", "caller") for a in res.requires)
 
 
 def test_right_leibniz_transport_needs_the_initial_axiom(setup):
@@ -178,18 +194,19 @@ def test_standard_construction_on_independent_a(setup):
     a, b, c = A.sections("a b c")
     z, y, x = B.z_sections("z y x")
     be = algebroid_engine(A, registry=reg)
-    assert prove_standard_symmetric_part(
+    assert all(r.status == "CLOSED" for r in prove_standard_symmetric_part(
         a, z, b, y,
         registry=reg,
         bracket=A.bracket,
         base_engine=be,
-    )[0].steps
-    assert prove_standard_metric_invariance(
+    ))
+    res = prove_standard_metric_invariance(
         a, z, b, y, c, x,
         registry=reg,
         bracket=A.bracket,
         base_engine=be,
-    )[0].steps
+    )
+    assert res.status == "UNVERIFIED" and res.chain.steps  # (9.15) cited by hand-built steps
 
 
 # ---- 13k: the exceptional Ψ_Π rotation ---------------------------- #
@@ -208,16 +225,19 @@ def exc():
 
 def test_exceptional_rotation_form_slots_separate(exc):
     reg, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_rotated_form_decomposition(
+    results = prove_rotated_form_decomposition(
         N3, N6, U, om2, om5, V, et2, et5, registry=reg
     )
-    assert "Ψ_Π-invariant" in thm.statement
-    assert len(chain.steps) == 2
+    # the 2-form and the 5-form slot: one goal each (J-019)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("Ψ_Π-invariant" in r.theorem.statement for r in results)
 
 
 def test_exceptional_rotation_vector_slot_separates(exc):
     reg, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_rotated_vector_decomposition(
+    res = prove_rotated_vector_decomposition(
         N3, N6, U, om2, om5, V, et2, et5, registry=reg
     )
-    assert "⊛(form₅')" in thm.statement
+    assert res.status == "CLOSED"
+    assert "⊛(form₅')" in res.theorem.statement

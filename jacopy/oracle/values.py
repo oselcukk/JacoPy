@@ -28,13 +28,16 @@ each function):
 
 from __future__ import annotations
 
+import re
 from itertools import combinations, permutations
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import sympy as sp
 
+from jacopy.errors import JacoPyError
 
-class Unsupported(Exception):
+
+class Unsupported(JacoPyError):
     """Raised when a node or a value combination has no model semantics.
 
     ``kind`` is the histogram key (usually a node type name), ``path`` the
@@ -56,7 +59,7 @@ class DomainError(Unsupported):
     on a test argument where one of them is nonzero are different."""
 
 
-class Budget(Exception):
+class Budget(JacoPyError):
     """The per-check time or size budget ran out."""
 
 
@@ -166,6 +169,23 @@ class OpV:
 
     def __repr__(self) -> str:
         return f"Op({self.label})"
+
+
+# --------------------------------------------------------------------- #
+# Index labels                                                           #
+# --------------------------------------------------------------------- #
+
+#: the canonical decimal of an integer: the stored text of a position label
+_POSITION = re.compile(r"0|-?[1-9][0-9]*", re.ASCII)
+
+
+def position_of(label: str):
+    """The integer a POSITION label names, ``None`` for a name: the
+    canonical decimal of an integer, restated here independently of the
+    library's label reader (the oracle reads the stored label text only).
+    A position is a constant of a frame whose indices are ``index_base …
+    index_base+rank−1``; a name is a variable the run assigns."""
+    return int(label) if _POSITION.fullmatch(label) else None
 
 
 # --------------------------------------------------------------------- #

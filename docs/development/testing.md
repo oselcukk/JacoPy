@@ -3,9 +3,11 @@
 This page lists the test groups that protect JacoPy and the commands
 that run them. A change is ready when all of them pass. The counts
 change as the suite grows and are not the criterion; the commands are.
-For orientation: at version 0.1.0 the fast suite reports 2,572
-passed, 12 skipped and 5 xfailed tests in 122 test files, and the
-notebook smoke run passes 4/4.
+For orientation: at commit `0ee257a` there are 307 test files under
+`tests/`; the pass/skip totals are not repeated here because they
+change with nearly every merge. An earlier record (122 test files) had
+the notebook smoke run passing 4/4; that figure was not re-measured at
+`0ee257a`.
 
 ## 1. Fast suite (every push, every supported Python)
 
@@ -23,7 +25,7 @@ missing. Install it with `pip install -e ".[test,oracle]"` (or
 ### Wheel run (CI job `wheel`)
 
 In CI (`.github/workflows/tests.yml`, job `wheel`) the fast suite runs
-on Python 3.10, 3.11, 3.12, 3.13 and 3.14 **from the installed wheel**,
+on Python 3.10, 3.11, 3.12, 3.13, 3.14 and 3.15 **from the installed wheel**,
 with only `pytest` next to it (no sympy): the wheel is built with
 `python -m build`, installed into a clean interpreter, and the tests
 are executed from a copy of `tests/` outside the repository so the
@@ -55,13 +57,16 @@ variable and the expected time):
 
 ```sh
 JACOPY_RUN_SLOW=1 .venv/bin/python -m pytest tests -q          # ~1–2 min closures
-JACOPY_RUN_VERY_SLOW=1 .venv/bin/python -m pytest tests -q     # the ~14 min rotated metric invariance
+JACOPY_RUN_VERY_SLOW=1 .venv/bin/python -m pytest tests -q     # the rotated metric invariance (see below)
 ```
 
 CI runs the `JACOPY_RUN_SLOW=1` set in the `slow` job on the weekly
 schedule and on a manual `workflow_dispatch` with `slow = true`. The
-`JACOPY_RUN_VERY_SLOW=1` closure (about fourteen minutes) is not run
-by CI; run it locally before a release.
+`JACOPY_RUN_VERY_SLOW=1` closure is not run by CI; run it locally
+before a release. Its one dated measurement: about fourteen minutes
+(1-form component 65 s, 4-form component 765 s), recorded on
+9 September 2026 with the commit that added the test; the time depends
+on the machine and on the code version.
 
 ## 3. The model oracle
 
@@ -122,9 +127,8 @@ branch and compare the results with the same commands on `main`:
 4. the notebook smoke run (section 4);
 5. for packaging changes, the wheel run (section 1).
 
-Known bugs are kept visible as strict `xfail` tests (for example the
-AgreementOnGenerators domain cases in
-`tests/test_audit_0b00e1b_p1_core_round4.py`); a strict `xfail` that
+Known bugs are kept visible as strict `xfail` tests (the migration
+register `tests/test_ksag_migration_register.py`); a strict `xfail` that
 starts passing fails the run, so the fix must remove the marker.
 
 ## Optional dependencies

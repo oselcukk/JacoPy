@@ -50,7 +50,7 @@ $X(f) = df(X) + d(0)$. The library ships this proof as a ready-made builder:
 ```python
 import jacopy.central.tangent as tg
 
-chain = tg.prove_cartan_magic_on_functions(X, f, registry=reg)
+chain = tg.prove_cartan_magic_on_functions(X, f, registry=reg).require()
 for step in chain.steps:
     print(step.role, "|", step.before, "->", step.after)
 ```
@@ -77,7 +77,7 @@ P = jacopy.pairing
 lhs = P(L_X(omega), Y)
 rhs = P(i_X(d(omega)), Y) + P(d(i_X(omega)), Y)
 
-result = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+result = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 print(result.summary())
 ```
 
@@ -130,7 +130,7 @@ engine = tangent_engine(registry=reg)
 engine.register(ActExpansionDefinition(reg))
 
 dd = jacopy.multi_eval(d(d(omega)), X, Y, Z)
-print(prove(engine, dd, jacopy.Zero, registry=reg).summary())
+print(prove(dd, jacopy.Zero, engine=engine, registry=reg).summary())
 ```
 
 ```text
@@ -153,17 +153,20 @@ $$\big\langle \omega,\; -[X,[Y,Z]] + [Y,[X,Z]] - [Z,[X,Y]] \big\rangle,$$
 
 and the bracket combination vanishes by the Jacobi identity for vector fields. The
 library's builder `prove_d_squared_zero_on_one_forms` does this second step for
-you: it proves the vector-level identity as a lemma and uses it.
+you: it proves the vector-level identity as a lemma (an equality of vector fields,
+by agreement on a generic function) and cites it; the result's `lemmas` are those
+records.
 
 ```python
-chain, lemmas = tg.prove_d_squared_zero_on_one_forms(omega, X, Y, Z, f, registry=reg)
-print(f"closed: {chain.final == jacopy.Zero}, {len(chain.steps)} steps")
+res = tg.prove_d_squared_zero_on_one_forms(omega, X, Y, Z, f, registry=reg)
+chain, lemmas = res.require(), res.lemmas
+print(f"{res.status}: {len(chain.steps)} steps")
 for lemma in lemmas:
     print("lemma:", lemma.statement)
 ```
 
 ```text
-closed: True, 20 steps
+CLOSED: 20 steps
 lemma: ((-[X,[Y,Z]_VF]_VF) + [Y,[X,Z]_VF]_VF + (-[Z,[X,Y]_VF]_VF)) = 0 (vector-level bracket identity)
 ```
 

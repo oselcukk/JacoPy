@@ -26,13 +26,18 @@ each certified on its own):
 
   is ``C^∞``-linear (both slots, sums and scalars), has image in
   ``ker ρ``, absorbs coboundary values, is idempotent and is the
-  identity on ``ker ρ`` — every requirement of [MC Def 3.10] and of
-  [ADM Def 3.8] (DereliDogan2023, the extra condition ``P|ker ρ = id``). The ``B``-field family
+  identity on ``ker ρ``: the six checks this module reads from
+  [MC Def 3.10] and [ADM Def 3.8] (DereliDogan2023, the extra
+  condition ``P|ker ρ = id``). The list of six is written by hand
+  (``_projector_checks``); it is not derived from the definitions, and
+  its completeness against them has not been checked. The ``B``-field family
   ``C(U, ·) = ι_U B`` (:func:`b_field_projector`) is the ANTISYMMETRIC
   subfamily; in dimension one every 2-form vanishes while
   ``C(u∂ₓ) = u dx`` still works, so the freedom is NOT only a
-  ``B``-transform. This result holds for ``C = 0``
-  too — it certifies "is a locality projector", nothing more.
+  ``B``-transform. Each call certifies the ``C`` it is given: an opaque
+  ``(0,2)``-tensor stands for any ``C``, a concrete one (``C = 0``, for
+  example) only for itself — it certifies "is a locality projector",
+  nothing more.
 * :func:`prove_projector_differs_from_pr2_on_a_frame` — the
   NON-uniqueness, certified by a concrete WITNESS instead of a
   residual the engine failed to reduce (a non-zero normal form is
@@ -53,14 +58,22 @@ condition on the complement one would expect ``C`` to be forced
 antisymmetric (a ``B``-field); the definitions examined carry no such
 condition.
 
+"Exact" names the setting, not an object the engine builds: no
+Courant structure ``(ρ, D)`` is constructed (the two membership
+provers run :func:`~jacopy.packages.drinfeld.double.double_engine`
+with two linearity rules). ``ρ`` and ``D`` enter only through the checks:
+"image in ``ker ρ``" is "the vector component is ``0``", and
+"absorbs coboundary values" is ``P(0, dg) = (0, dg)``.
+
 Every input is TYPE-CHECKED (a 2-form ``B``, a ``(0,2)``-tensor
 ``C``, a 1-form ``ω``, a vector ``U``, scalar functions ``h, g``):
 an unknown or wrong type is refused, never certified.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
-from typing import List, Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple
 
 from jacopy.algebra.derivation import Act, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
@@ -68,9 +81,8 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form, zero_result
 from jacopy.bibliography import cite
 from jacopy.central.objects.endomorphism import EndoForm
 from jacopy.central.objects.interior import Interior
@@ -84,14 +96,14 @@ from jacopy.central.tangent.exterior import d
 # --------------------------------------------------------------------- #
 
 
-def _kind(expr: Expr, registry):
+def _kind(expr: Expr, registry) -> "Kind":
     from jacopy.central.objects.kind import kind_of
 
     return kind_of(expr, registry)
 
 
 def _on_tm(k, what: str) -> None:
-    if k.bundle is not None and not getattr(k.bundle, "is_tangent", False):
+    if k.bundle is not None and not is_tangent_bundle(k.bundle):
         raise TypeError(f"{what} lives on the bundle {k.bundle.name!r}, not on TM ⊕ T*M")
 
 
@@ -126,12 +138,16 @@ def _require_function(expr: Expr, what: str, registry) -> None:
 def _require_bundle_map(C: Expr, what: str, registry=None) -> None:
     """``C`` must be a bundle map ``TM → T*M``: a ``(0,2)``-tensor or a
     2-form on TM (the antisymmetric case), or zero. A bivector (a
-    (2,0)-tensor) is refused even though its degree is 2."""
+    (2,0)-tensor) is refused even though its degree is 2. The carrier
+    judgment is THE musical one (:func:`jacopy.central.objects.kind.musical_carrier_fit`
+    of ``C♭``; K-SAG F25-4, lanes T5 and R): an undecided carrier is refused."""
+    from jacopy.central.objects.kind import musical_carrier_fit
+    from jacopy.central.objects.musical import Flat
+
     k = _kind(C, registry)
     if k.kind == "zero":
         return
-    ok = (k.kind == "tensor" and k.signature == (0, 2)) or (k.kind == "form" and k.degree == 2)
-    if not ok:
+    if musical_carrier_fit(Flat(C), registry) != "ok":
         raise TypeError(f"{what} must be a (0,2)-tensor or a 2-form on TM (a bundle map TM → T*M)")
     _on_tm(k, what)
 
@@ -162,16 +178,29 @@ class ProjectorAbsorbsExactFormsDefinition(Definition):
         self._registry = registry
         self.name = f"declared locality projector ({map_name}): {map_name}(dg) = dg on exact forms"
 
-    def matches(self, expr: Expr) -> bool:
-        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
-        from jacopy.central.calculus.scalars import is_scalar_function
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.tangent.exterior import CARTAN_TM
+
+        # the hypothesis is about the TM exterior derivative of the exact Courant
+        # algebroid: the d of another calculus (d~ of a Poisson structure, an
+        # algebroid's d_E, a bare caller d) is not an exact TM form (K-SAG F25G2
+        # T1 K-3)
         return (
             isinstance(expr, EndoForm)
             and expr.endo_name == self._name
             and not expr.inverted
             and isinstance(expr.arg, Act)
             and isinstance(expr.arg.op, ExteriorDerivative)
+            and belongs_to(expr.arg.op, CARTAN_TM)
             and is_scalar_function(expr.arg.arg, self._registry)
         )
 
@@ -225,13 +254,14 @@ def locally_exact_form(fs: Sequence[Expr], gs: Sequence[Expr]) -> Expr:
     return Sum(*(Product(f, d(g)) for f, g in zip(fs, gs)))
 
 
+@prover()
 def prove_projector_fixes_locally_exact_forms(
     fs: Sequence[Expr],
     gs: Sequence[Expr],
     *,
     projector_name: str = "𝒫",
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[MC Prop 4.2, the argument] — a ``C^∞``-linear form-slot map
     ``C`` that fixes exact forms fixes every locally exact 1-form:
 
@@ -245,31 +275,16 @@ def prove_projector_fixes_locally_exact_forms(
     omega = locally_exact_form(fs, gs)
     diff = Sum(EndoForm(projector_name, omega), Neg(omega))
     engine = _engine(registry, projector_name=projector_name)
-    nf = _norm(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "projector_fixes_locally_exact_forms FAILS — residual " + nf._repr_inner()[:160]
-        )
-    chain = ProofChain(
-        [
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=f"{projector_name}(Σ f_i dg_i) − Σ f_i dg_i normalizes to 0 "
-                "(C∞-linearity + declared absorption on exact forms)",
-                justification="engine normal form",
-            )
-        ]
-    )
-    theorem = Theorem(
+    # C∞-linearity + declared absorption on exact forms: the RECORDED
+    # normalization of P(Σ f_i dg_i) − Σ f_i dg_i to 0
+    run = recorded_normal_form(engine, diff, registry, partial=True)
+    return certify_recorded(
+        EndoForm(projector_name, omega), omega, ProofChain(list(run.chain)), registry,
+        exhausted=not run.converged, theorem=dict(
         name="locality_projector_is_identity_on_ker_rho",
         statement="a C∞-linear locality projector fixing coboundary values fixes "
         "every locally exact 1-form: 𝒫|_{ker ρ = T*M} = id (MC Prop 4.2, the part "
         "the proof establishes)",
-        lhs=EndoForm(projector_name, omega),
-        rhs=omega,
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             f"declared: {projector_name}(dg) = dg (L̂ ∈ [L̃] on the exact Courant algebroid)",
             "C∞-linearity of the projector (endomorphism linearity)",
@@ -278,8 +293,8 @@ def prove_projector_fixes_locally_exact_forms(
         "argument — see prove_linear_projector_is_a_locality_projector and "
         "prove_projector_differs_from_pr2_on_a_frame",
         source=cite("DereliDogan2020", "Proposition 4.2, proof"),
-    ).with_structural_requires()
-    return chain, theorem
+        ),
+    )
 
 
 # --------------------------------------------------------------------- #
@@ -308,13 +323,20 @@ def _pair_diff(a, b) -> Tuple[Expr, Expr]:
     return (Sum(a[0], Neg(b[0])), Sum(a[1], Neg(b[1])))
 
 
+def _scale(h, x):
+    """``h·x`` in the C∞-module of x's slot: the zero section stays the zero
+    (``h·0 = 0``; a function times the numeral is the zero FUNCTION to the
+    typing, no vector — K-SAG F25G positive typing)."""
+    return Integer(0) if x == Integer(0) else Product(h, x)
+
+
 def _projector_checks(P, U, V, omega, eta, h, g):
     """The six requirements on a candidate ``P(U, ω) -> (vec, form)``."""
     e, e2 = (U, omega), (V, eta)
     return [
         (
             "C∞-linearity: P(h·(U,ω)) − h·P(U,ω)",
-            _pair_diff(P(Product(h, U), Product(h, omega)), tuple(Product(h, c) for c in P(*e))),
+            _pair_diff(P(_scale(h, U), _scale(h, omega)), tuple(_scale(h, c) for c in P(*e))),
         ),
         (
             "additivity on two DIFFERENT sections: P((U,ω)+(V,η)) − P(U,ω) − P(V,η)",
@@ -327,22 +349,19 @@ def _projector_checks(P, U, V, omega, eta, h, g):
     ]
 
 
-def _run_checks(name: str, checks, engine, registry) -> List[ProofStep]:
-    steps: List[ProofStep] = []
+def _run_checks(name: str, statement: str, checks, engine, registry, **fields) -> Tuple[ProofResult, ...]:
+    """One kernel result per requirement and component (J-019: each claim
+    its own goal ``diff = 0``, the RECORDED engine normalization; a record
+    ``<name>_c<i>`` per result that reaches its goal)."""
+    out = []
     for label, (dv, df) in checks:
         for comp, diff in (("vector", dv), ("form", df)):
-            nf = _norm(engine, diff, registry)
-            if nf != Integer(0):
-                raise ProofFailure(f"{name}: {label} [{comp}] FAILS — residual " + nf._repr_inner()[:160])
-        steps.append(
-            ProofStep(
-                Sum(dv, df),
-                Integer(0),
-                rule=label + " normalizes to (0, 0)",
-                justification="engine normal form of both components",
-            )
-        )
-    return steps
+            out.append(zero_result(diff, engine, registry, theorem=dict(
+                name=f"{name}_c{len(out) + 1}",
+                statement=f"{statement} [{label} — {comp} component normalizes to 0]",
+                **fields,
+            )))
+    return tuple(out)
 
 
 def _check_section_inputs(U, V, omega, eta, h, g, registry) -> None:
@@ -354,6 +373,15 @@ def _check_section_inputs(U, V, omega, eta, h, g, registry) -> None:
     _require_function(g, "g", registry)
 
 
+_STATEMENT_LINEAR_LOCALITY_PROJECTOR_FAMILY = (
+    "P_C(U,ω) = (0, ω + C(U,·)), for the bundle map C: TM → T*M ((0,2)-tensor) given "
+    "(an opaque C stands for every bundle map, a concrete C only for itself), passes the six "
+    "locality-projector checks on TM ⊕ T*M with ρ(U,ω) = U: C∞-linear, image in "
+    "ker ρ, absorbs coboundary values, idempotent, identity on ker ρ"
+)
+
+
+@prover()
 def prove_linear_projector_is_a_locality_projector(
     C: Expr,
     U: Expr,
@@ -364,44 +392,45 @@ def prove_linear_projector_is_a_locality_projector(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
-    """``P_C(U, ω) = (0, ω + C(U, ·))``, for ANY ``(0,2)``-tensor ``C``,
-    satisfies every requirement of a locality projector on the exact
-    Courant algebroid — six mechanical checks (linearity in scalars,
+) -> Tuple[ProofResult, ...]:
+    """``P_C(U, ω) = (0, ω + C(U, ·))``, for the ``(0,2)``-tensor ``C``
+    given (an opaque ``C`` stands for any ``C``; a concrete one, such as
+    ``C = 0``, only for itself), passes the six hand-written checks of a
+    locality projector on ``TM ⊕ T*M`` (linearity in scalars,
     additivity on two different sections, image in ``ker ρ``,
     absorption of coboundary values, idempotence, identity on
-    ``ker ρ``). This certifies "is a locality projector" and nothing
+    ``ker ρ``; see the module docstring for what they stand for and
+    what they leave out). This certifies "is a locality projector" and nothing
     about ``P_C ≠ pr₂`` (true for ``C = 0`` as well); the
-    non-uniqueness is a separate, witnessed theorem."""
+    non-uniqueness is a separate, witnessed theorem. Returns one result
+    per requirement and component (twelve goals)."""
     _require_bundle_map(C, "C", registry)
     _check_section_inputs(U, V, omega, eta, h, g, registry)
     engine = _engine(registry)
-    steps = _run_checks(
-        "linear_projector",
+    return _run_checks(
+        "linear_locality_projector_family",
+        _STATEMENT_LINEAR_LOCALITY_PROJECTOR_FAMILY,
         _projector_checks(lambda u, w: linear_projector(C, u, w, registry=registry), U, V, omega, eta, h, g),
         engine,
         registry,
-    )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="linear_locality_projector_family",
-        statement="P_C(U,ω) = (0, ω + C(U,·)) is a locality projector on the exact Courant "
-        "algebroid for every bundle map C: TM → T*M ((0,2)-tensor): C∞-linear, image in "
-        "ker ρ, absorbs coboundary values, idempotent, identity on ker ρ",
-        lhs=steps[0].before,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             "exact Courant algebroid TM ⊕ T*M with ρ(U,ω) = U, D f = (0, df) up to normalization",
             "partial evaluation of a (0,2)-tensor (C∞-linear in the fixed slot)",
         ),
         notes="MC Prop 4.2: the proof fixes P on ker ρ only; the B-field family "
         "ι_U B is the antisymmetric subfamily C(U,·) = ι_U B",
-    ).with_structural_requires()
-    return chain, theorem
+    )
 
 
+_STATEMENT_B_FIELD_LOCALITY_PROJECTOR = (
+    "P_B(U,ω) = (0, ω + ι_U B), for the 2-form B given (an opaque B stands for every 2-form, "
+    "a concrete B only for itself), passes the six locality-projector checks on "
+    "TM ⊕ T*M with ρ(U,ω) = U (C∞-linear, im ⊂ ker ρ, absorbs coboundary values, "
+    "idempotent, identity on ker ρ) — the antisymmetric subfamily of the P_C family"
+)
+
+
+@prover()
 def prove_b_field_projector_is_a_locality_projector(
     B: Expr,
     U: Expr,
@@ -412,13 +441,14 @@ def prove_b_field_projector_is_a_locality_projector(
     V: Optional[Expr] = None,
     eta: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ...]:
     """The antisymmetric subfamily: ``P_B(U, ω) = (0, ω + ι_U B)`` for a
-    2-form ``B`` satisfies every requirement of a locality projector
-    (six checks; additivity is tested on two DIFFERENT sections,
+    2-form ``B`` (opaque: any ``B``; concrete: only that one) passes
+    the six hand-written checks of a locality projector (additivity is tested on two DIFFERENT sections,
     fresh ones when ``V``/``η`` are not given). Certifies membership
     only — see :func:`prove_projector_differs_from_pr2_on_a_frame` for
-    the non-uniqueness."""
+    the non-uniqueness. Returns one result per requirement and component
+    (twelve goals)."""
     from jacopy.central.objects import forms, vector_fields
 
     _require_form(B, 2, "B", registry)
@@ -428,29 +458,18 @@ def prove_b_field_projector_is_a_locality_projector(
         (eta,) = forms("η′", degree=1)
     _check_section_inputs(U, V, omega, eta, h, g, registry)
     engine = _engine(registry)
-    steps = _run_checks(
-        "b_field_projector",
+    return _run_checks(
+        "b_field_locality_projector",
+        _STATEMENT_B_FIELD_LOCALITY_PROJECTOR,
         _projector_checks(lambda u, w: b_field_projector(B, u, w, registry=registry), U, V, omega, eta, h, g),
         engine,
         registry,
-    )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="b_field_locality_projector",
-        statement="P_B(U,ω) = (0, ω + ι_U B) is a locality projector on the exact Courant "
-        "algebroid for every 2-form B (C∞-linear, im ⊂ ker ρ, absorbs coboundary values, "
-        "idempotent, identity on ker ρ) — the antisymmetric subfamily of the P_C family",
-        lhs=steps[0].before,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             "exact Courant algebroid TM ⊕ T*M with ρ(U,ω) = U, D f = (0, df) up to normalization",
             "interior product and Cartan calculus definitions (engine rules)",
         ),
         notes="membership only; P_B = pr₂ when B = 0 — non-uniqueness needs a witness",
-    ).with_structural_requires()
-    return chain, theorem
+    )
 
 
 # --------------------------------------------------------------------- #
@@ -458,15 +477,18 @@ def prove_b_field_projector_is_a_locality_projector(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_projector_differs_from_pr2_on_a_frame(
     fr,
     *,
     dim: int = 2,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """THE FINDING on [MC Prop 4.2], certified by a WITNESS: on a frame
     ``(e_a)`` of declared dimension ``dim ≥ 2`` take ``B = e⁰ ∧ e¹``
-    and ``U = e₀``. Then the form component of
+    and ``U = e₀``, writing ``e₀``, ``e₁`` for the frame's first two fields
+    (the positions ``index_base`` and ``index_base + 1``: ``e_1``, ``e_2``
+    on a frame with the default base). Then the form component of
     ``P_B(U, 0) − pr₂(U, 0) = (0, ι_{e₀}(e⁰ ∧ e¹))`` paired with ``e₁``
     normalizes to the literal ``1`` (and with ``e₀`` to ``0``): the gap
     is a 1-form with value 1 on a basis vector, hence non-zero by
@@ -478,7 +500,10 @@ def prove_projector_differs_from_pr2_on_a_frame(
     Why a witness: a normal form the engine merely fails to reduce is
     not a non-zero certificate (for
     ``B = df ∧ dg``, ``U = Π(B)`` the gap ``U(f)dg − U(g)df`` is zero by
-    alternation, which the Cartan engine does not know)."""
+    alternation, which the Cartan engine does not know).
+
+    Returns ``(witness, at_e0, vector)``: ``⟨gap, e₁⟩ = 1`` (carrying
+    the theorem), ``⟨gap, e₀⟩ = 0`` and ``vec(gap) = 0``."""
     if dim < 2:
         raise ValueError("the witness needs a frame of dimension ≥ 2 (a 2-form on a line is 0)")
     known = getattr(getattr(fr, "bundle", None), "dim", None)
@@ -491,43 +516,29 @@ def prove_projector_differs_from_pr2_on_a_frame(
     from jacopy.core.wedge import Wedge
 
     co = fr.dual()
-    e0, e1 = fr.field("0"), fr.field("1")
-    B = Wedge(co.field("0"), co.field("1"))
-    gap_vec, gap_form = _pair_diff(b_field_projector(B, e0, Integer(0)), (Integer(0), Integer(0)))
+    # the frame's first two positions (its declared index base on; ``e₀``, ``e₁`` below are these two fields)
+    first, second = fr.index_base, fr.index_base + 1
+    e0, e1 = fr.field(first), fr.field(second)
+    B = Wedge(co.field(first), co.field(second))
+    gap_vec, gap_form = _pair_diff(b_field_projector(B, e0, Integer(0), registry=registry), (Integer(0), Integer(0)))
     engine = _engine(registry, concrete_frame=(fr, dim))
-    one = _norm(engine, Pairing(gap_form, e1), registry)
-    zero = _norm(engine, Pairing(gap_form, e0), registry)
-    vec = _norm(engine, gap_vec, registry)
-    if one != Integer(1) or zero != Integer(0) or vec != Integer(0):
-        raise ProofFailure(
-            "projector_differs_from_pr2: witness did not evaluate — "
-            f"⟨gap, e₁⟩ → {one._repr_inner()}, ⟨gap, e₀⟩ → {zero._repr_inner()}"
-        )
-    chain = ProofChain(
-        [
-            ProofStep(gap_vec, Integer(0), rule="vector component of P_B(e₀,0) − pr₂(e₀,0) normalizes to 0",
-                      justification="engine normal form"),
-            ProofStep(Pairing(gap_form, e1), Integer(1),
-                      rule="⟨form component of P_B(e₀,0) − pr₂(e₀,0), e₁⟩ = ⟨ι_{e₀}(e⁰∧e¹), e₁⟩ normalizes to the LITERAL 1",
-                      justification="wedge evaluation + concrete Kronecker deltas on the declared frame"),
-            ProofStep(Pairing(gap_form, e0), Integer(0),
-                      rule="⟨form component, e₀⟩ normalizes to 0 (the gap is e¹)",
-                      justification="engine normal form"),
-        ]
-    )
-    theorem = Theorem(
+    # three claims, each its own goal (J-019) and the RECORDED engine
+    # normalization: the witness ⟨gap, e₁⟩ = 1 (the theorem), then
+    # ⟨gap, e₀⟩ = 0 and the vector component = 0
+    def recorded(lhs, rhs, theorem=None):
+        run = recorded_normal_form(engine, lhs, registry, partial=True)
+        return certify_recorded(lhs, rhs, ProofChain(list(run.chain)), registry, exhausted=not run.converged,
+                                generality="instance", theorem=theorem)
+
+    witness = recorded(Pairing(gap_form, e1), Integer(1), theorem=dict(
         name="locality_projector_not_unique_off_ker_rho",
         statement="on a frame of dimension ≥ 2, P_B with B = e⁰∧e¹ is a locality projector "
         "(prove_b_field_projector_is_a_locality_projector) whose gap to pr₂ at e₀ is the "
         "1-form e¹ (value 1 on e₁): MC Prop 4.2's uniqueness holds on ker ρ only",
-        lhs=Pairing(gap_form, e1),
-        rhs=Integer(1),
-        proof=chain,
-        generality="instance",
         from_axioms=(
             "frame of declared dimension (concrete basis positions: δ^a_b = [a = b])",
             "wedge evaluation and interior product definitions",
         ),
         notes="witnessed non-identity (a literal 1), not a failed reduction",
-    ).with_structural_requires()
-    return chain, theorem
+    ))
+    return witness, recorded(Pairing(gap_form, e0), Integer(0)), recorded(gap_vec, Integer(0))

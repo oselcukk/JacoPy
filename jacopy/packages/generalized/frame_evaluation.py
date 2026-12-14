@@ -27,10 +27,9 @@ Everything is engine-normalized; honest-fail throughout.
 Citation note: "(2.6)" / "Watamura" = Asakawa, Muraki, Sasa & Watamura
 (2015), arXiv:1408.2649 (bibliography key AsakawaMurakiSasaWatamura2015)
 — that equation number is unverified. "(4.13)" /
-"(4.14)" in :func:`prove_boxtimes_components_are_413` are numbers of the
-"E6 paper", an UNIDENTIFIED source NOT in the repository (authors /
-arXiv id never recorded); they are unverified and are not
-arXiv:2409.11973 [TW] equation numbers.
+"(4.14)" in :func:`prove_boxtimes_components_are_413` are manuscript
+equation numbers of an unpublished manuscript (in preparation); they are
+unverified and are not arXiv:2409.11973 [TW] equation numbers.
 """
 
 from __future__ import annotations
@@ -42,9 +41,8 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
+from jacopy.packages.generalized._recorded import zero_result
 from jacopy.proof.theorems import Theorem
 from jacopy.central.objects.frame import Frame, KroneckerDelta
 from jacopy.central.objects.interior import Interior
@@ -97,35 +95,18 @@ def _zero_theorem(
     from_axioms,
     notes,
     label,
-) -> Tuple[ProofChain, Theorem]:
-    from jacopy.packages.poisson.tilde import normalized_by
-
-    nf = normalized_by(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            f"{name}: {label} FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    step = ProofStep(
-        diff,
-        Integer(0),
-        rule=label,
-        justification="engine normal form of the difference",
-    )
-    chain = ProofChain([step])
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="instance",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires()
-    return chain, theorem
+) -> ProofResult:
+    """THE kernel's verdict on ``diff = 0`` by the RECORDED engine
+    normalization of ``diff`` (CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET); a result that reaches its goal carries the
+    theorem ``name`` (``lhs = diff``, ``rhs = 0``). ``label`` names the
+    defect in the docs only."""
+    return zero_result(diff, engine, registry, generality="instance", theorem=dict(
+        name=name, statement=statement, from_axioms=from_axioms, notes=notes,
+    ))
 
 
+@prover()
 def prove_basis_pairing_components(
     fr: Frame,
     a,
@@ -134,7 +115,7 @@ def prove_basis_pairing_components(
     d_up,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨e_a ⊕ e^b, e_c ⊕ e^d⟩₊ = δ^b_c + δ^d_a`` — frame duality
     evaluates the canonical pairing to Kronecker components."""
     lhs, rhs = basis_pairing(fr, a, b_up, c, d_up)
@@ -150,6 +131,7 @@ def prove_basis_pairing_components(
     )
 
 
+@prover()
 def prove_dorfman_vector_components(
     fr: Frame,
     upper,
@@ -157,7 +139,7 @@ def prove_dorfman_vector_components(
     c,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨e^u, vec[e_a⊕0, e_c⊕0]_D⟩ = γ^u_ac`` — the vector side of
     the standard Dorfman bracket on pure frame sections IS the Lie
     bracket, whose frame components are the anholonomy
@@ -183,6 +165,7 @@ def prove_dorfman_vector_components(
     )
 
 
+@prover()
 def prove_dorfman_form_components(
     fr: Frame,
     a,
@@ -190,7 +173,7 @@ def prove_dorfman_form_components(
     b,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``form[e_a⊕0, 0⊕e^d]_D (e_b) = −γ^d_ab`` — the Dorfman form
     component on a mixed basis pair is ``ℒ_{e_a} e^d``, whose frame
     evaluation is the Maurer-Cartan face of the anholonomy."""
@@ -216,6 +199,7 @@ def prove_dorfman_form_components(
     )
 
 
+@prover()
 def prove_theta_koszul_components(
     P: PoissonStructure,
     fr: Frame,
@@ -224,7 +208,7 @@ def prove_theta_koszul_components(
     c,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨form[0⊕e^a, 0⊕e^b]_θ, e_c⟩ = γ̃_c^{ab}`` — the Koszul side
     of the Poisson generalized double on pure coframe sections
     reproduces the TILDE anholonomy coefficients."""
@@ -253,6 +237,7 @@ def prove_theta_koszul_components(
     )
 
 
+@prover()
 def prove_anchor_components(
     P: PoissonStructure,
     fr: Frame,
@@ -260,7 +245,7 @@ def prove_anchor_components(
     c_up,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨e^c, ρ(0 ⊕ e^b)⟩ = θ(e^b, e^c)`` — the [Watamura (2.6)] anchor
     ``ρ(U+ω) = θ♯ω`` decomposes into the BIVECTOR COMPONENTS on
     the coframe."""
@@ -297,6 +282,7 @@ def prove_anchor_components(
     )
 
 
+@prover()
 def prove_boxtimes_components_are_413(
     N3,
     fr: Frame,
@@ -304,14 +290,15 @@ def prove_boxtimes_components_are_413(
     c_up,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
-    """The [E6 paper (4.13)] ↔ ⊛ COMPONENT IDENTITY (used in the
+) -> ProofResult:
+    """The [unpublished manuscript (in preparation), manuscript Eq. (4.13)]
+    ↔ ⊛ COMPONENT IDENTITY (used in the
     ``examples/bracket_twist_research_interface`` notebook):
 
         ⟨e^c, (Π₃⊛Π₃)(e^{a₁}∧…∧e^{a₅})⟩ = 5 Π^{[a₁a₂a₃} Π^{a₄a₅]c}
 
-    — the [E6 paper (4.14)] bundle map ``⊛ω₅ = ½Π₃(ι_{Π₃}ω₅)`` evaluated
-    on a basis 5-form has exactly the E6 paper's antisymmetrised frame
+    — the [manuscript Eq. (4.14)] bundle map ``⊛ω₅ = ½Π₃(ι_{Π₃}ω₅)`` evaluated
+    on a basis 5-form has exactly the manuscript's antisymmetrised frame
     components. Left side: ``ι_{Π₃}`` on the decomposable coframe
     wedge (:class:`~jacopy.central.objects.multivector_interior.MultivectorInteriorDecomposableFormDefinition`),
     then the sharp's pairing face; right side: the antisymmetriser
@@ -322,7 +309,6 @@ def prove_boxtimes_components_are_413(
     one."""
     from jacopy.core.expr import Product
     from jacopy.core.wedge import Wedge
-    from jacopy.algorithms.simplify import simplify
     from jacopy.central.objects.multivector_interior import (
         MultivectorInteriorDecomposableFormDefinition,
         MultivectorInteriorLinearityDefinition,
@@ -363,50 +349,20 @@ def prove_boxtimes_components_are_413(
         MultivectorInteriorDecomposableFormDefinition(registry)
     )
     engine.register(NambuSharpPairingEvalDefinition(N3, registry))
-    from jacopy.packages.poisson.tilde import normalized_by
-
-    left = normalized_by(engine, lhs, registry)
-    right = simplify(rhs, registry)
-    diff = simplify(Sum(left, Neg(right)), registry)
-    if diff != Integer(0):
-        raise ProofFailure(
-            "boxtimes_components_are_413: ⟨e^c, ⊛(e^{a₁…a₅})⟩ − "
-            "5Π^{[a₁a₂a₃}Π^{a₄a₅]c} FAILS — residual "
-            + diff._repr_inner()[:160]
-        )
-    chain = ProofChain(
-        [
-            ProofStep(
-                lhs,
-                left,
-                rule="⊛ on the basis 5-form: ι_{Π₃} on the coframe "
-                "wedge + sharp pairing evaluation",
-                justification="engine normal form",
-            ),
-            ProofStep(
-                rhs,
-                right,
-                rule="5Π^{[a₁a₂a₃}Π^{a₄a₅]c}: antisymmetriser "
-                "canonicalised (120 signed terms → ½-weighted splits)",
-                justification="simplify (alternating canonical form)",
-            ),
-            ProofStep(
-                Sum(left, Neg(right)),
-                Integer(0),
-                rule="the two canonical forms coincide",
-                justification="simplify",
-            ),
-        ]
-    )
+    # THE proof entry: both sides normalized (the engine + the
+    # alternating canonical form) and compared — the recorded transcript
+    res = _kernel_prove(lhs, rhs, engine=engine, registry=registry, max_steps=10240, generality="instance")
+    if res.status not in ("CLOSED", "UNVERIFIED"):
+        return res
     theorem = Theorem(
         name="boxtimes_components_are_413",
         statement="⟨e^c, (Π₃⊛Π₃)(e^{a₁}∧…∧e^{a₅})⟩ = "
         "5Π^{[a₁a₂a₃}Π^{a₄a₅]c} — the (4.14) bundle map ⊛ = ½Π₃∘ι_{Π₃} "
-        "has the E6 paper's (4.13) frame components (unidentified "
-        "source, not in the repository)",
-        lhs=Sum(lhs, Neg(rhs)),
-        rhs=Integer(0),
-        proof=chain,
+        "has the manuscript Eq. (4.13) frame components (unpublished "
+        "manuscript, in preparation)",
+        lhs=lhs,
+        rhs=rhs,
+        proof=res.chain,
         generality="instance",
         from_axioms=(
             "⊛ definition (4.14)",
@@ -416,8 +372,8 @@ def prove_boxtimes_components_are_413(
             "sharp pairing evaluation on decomposable forms",
             "antisymmetriser definition",
         ),
-        notes="unidentified 'E6 paper' (not in the repository; numbers "
-        "unverified) (4.13)/(4.14): the ½ normalisation agrees with the "
+        notes="unpublished manuscript (in preparation; numbers "
+        "unverified), manuscript Eqs. (4.13)/(4.14): the ½ normalisation agrees with the "
         "frame components as transcribed in this module",
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(lhs, rhs), res.chain, registry=registry, generality="instance", theorem=theorem)

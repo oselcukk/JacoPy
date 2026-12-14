@@ -87,13 +87,13 @@ class TestPalaisRule:
     def test_zero_form_case(self, setup):
         """⟨df, X⟩ = X(f) closes definitionally."""
         reg, X, _, _, f, _ = setup
-        assert len(prove_df_on_vector(X, f, registry=reg).steps) == 2
+        assert len(prove_df_on_vector(X, f, registry=reg).require().steps) == 2
 
     def test_one_form_case(self, setup):
         """dω(X,Y) = X(ω(Y)) − Y(ω(X)) − ω([X,Y])."""
         reg, X, Y, *_ = setup
         (w,) = forms("ω", degree=1)
-        assert prove_one_form_intrinsic(w, X, Y, registry=reg).steps
+        assert prove_one_form_intrinsic(w, X, Y, registry=reg).require().steps
 
     def test_two_form_unroll_shape(self, setup):
         """dω(X,Y,Z) for a 2-form: 3 anchor terms + 3 bracket terms."""
@@ -140,7 +140,7 @@ class TestPalaisRule:
 class TestDSquaredZero:
     def test_closes_on_functions(self, setup):
         reg, X, Y, _, f, _ = setup
-        chain = prove_d_squared_zero_on_functions(f, X, Y, registry=reg)
+        chain = prove_d_squared_zero_on_functions(f, X, Y, registry=reg).require()
         assert chain.steps
         assert chain.steps[-1].after == Integer(0)
 

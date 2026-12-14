@@ -39,28 +39,28 @@ class TestJacobiCompatibility:
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d9(
             N, U, et, mu, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d11(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
-        chain, _ = tc.prove_jacobi_compat_d11(
+        chain = tc.prove_jacobi_compat_d11(
             N, om, V, W, f, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d12(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d12(
             N, om, V, W, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d13(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d13(
             N, mu, U, V, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
 
@@ -68,8 +68,9 @@ class TestCalculusConditionsClosed:
     """DD (D.5)-(D.7) at p ≥ 2: CLOSED 2026-08-05 — the "g_Z family"
     residual turned out to be a DERIVABLE consequence of the FI
     itself (both orientations + Lie antisymmetry force
-    Π(d g_Z) = 0, the FISharpPairingSwap rule), discovered via the
-    twisted-FI consistency residual in 6.F.3."""
+    Π(d g_Z) = 0), discovered via the twisted-FI consistency residual
+    in 6.F.3. The consequence is a record DERIVED from the declared FI
+    (tilde_calculus.fi_pairing_swap), cited where the residual shows it."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
     def test_d5_d6_d7_close_at_p2(self, cond):
@@ -79,18 +80,23 @@ class TestCalculusConditionsClosed:
             2: tc.prove_tilde_calculus_condition_two,
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
-        chain, _ = prover(N, om, et, W, f, h, registry=reg)
-        assert chain.steps
+        res = prover(N, om, et, W, f, h, registry=reg)
+        # the declared FI instance records are DERIVED by the engine and
+        # replay: CLOSED (K-SAG F26 MEK-instance; UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
+        assert res.chain.steps
 
 
 class TestCalculusConditionsP1Closed:
-    """The p = 1 face of DD (D.5)-(D.7): CLOSED 2026-09-07 by the 6.J
-    stall-time difference-test citation — the s-bridge (the 5.E.2b
-    bracket-pairing family) and the FI-on-exacts family enter as
-    ±/d/W/Π-paired instance lifts subtracted at stall points under a
-    strictly-decreasing node-size metric. No new axioms: the FI
-    declaration (as before) plus congruence lifts of proven/declared
-    instances. FI withheld still honest-fails."""
+    """The p = 1 face of DD (D.5)-(D.7): reached 2026-09-07 by citing deep
+    instances — the s-bridge (the 5.E.2b bracket-pairing family) and the
+    FI-on-exacts family enter as d/W/Π-paired instance lifts, combined by
+    THE zero combination (jacopy.proof.zero_span: exact ℚ-linear solve,
+    a chain the kernel replays; K-SAG F26-MEK item 4 replaced the greedy
+    node-size loop). No new axioms: the FI declaration (as before) plus
+    congruence lifts of proven/declared instances; the instance records
+    are derived by the engine (K-SAG F26 MEK-instance), so the verdict is
+    CLOSED. FI withheld still honest-fails."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
     def test_p1_closes(self, cond):
@@ -100,8 +106,12 @@ class TestCalculusConditionsP1Closed:
             2: tc.prove_tilde_calculus_condition_two,
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
-        chain, _ = prover(N, om, et, W, f, h, registry=reg)
-        assert chain.steps
+        res = prover(N, om, et, W, f, h, registry=reg)
+        # the deep-instance and FI records are DERIVED (the s-bridge from
+        # definitions, the FI from its declaration) and replay: CLOSED
+        # (K-SAG F26 MEK-instance; UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
+        assert res.chain.steps
 
     def test_p1_without_fi_still_fails(self):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(1)
@@ -109,7 +119,7 @@ class TestCalculusConditionsP1Closed:
             tc.prove_tilde_calculus_condition_one(
                 N, om, et, W, f, h, registry=reg,
                 declare_fi=False,
-            )
+            ).require()
 
     def test_d5_without_fi_fails(self):
         """No FI declaration → honest fail (R-twist residual)."""
@@ -117,7 +127,7 @@ class TestCalculusConditionsP1Closed:
         with pytest.raises(ProofFailure):
             tc.prove_tilde_calculus_condition_one(
                 N, om, et, W, f, h, registry=reg, declare_fi=False
-            )
+            ).require()
 
 
 class TestTildeBuildingBlocks:
@@ -153,12 +163,12 @@ class TestJacobiCompatibilityHeavy:
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d8(
             N, U, et, mu, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d10(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d10(
             N, om, et, W, registry=reg
-        )
+        ).require()
         assert chain.steps

@@ -19,7 +19,8 @@ Product has two meanings in the library (``algebra/derivation.py``:
 
 * in ``Act`` operator position a Product is a composition;
 * in value position, children that are all values multiply (scalars
-  commute; one non-scalar factor is scaled);
+  commute; one non-scalar factor is scaled; several TM forms are their
+  wedge, in factor order);
 * a value-position Product containing an operator-capable child (an
   operator or a vector field) with a NON-CONSTANT scalar factor after it
   has two readings — scalar multiplication vs composition. ``env.mode``
@@ -28,6 +29,8 @@ Product has two meanings in the library (``algebra/derivation.py``:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import time
 from typing import Callable, Dict, Optional, Tuple
@@ -39,16 +42,18 @@ from jacopy.brackets.base import BracketApply
 from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
 from jacopy.central.objects.bundle import TM
 from jacopy.central.objects.form import Form
+from jacopy.central.objects.probe import ProbeFunction
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.multivector_interior import MultivectorInterior
 from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.central.objects.vector_field import VectorField
+from jacopy.central.tangent.schouten import SchoutenBracket
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.properties import Graded, NonCommuting, Scalar
 from jacopy.core.wedge import Wedge
 from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
@@ -82,6 +87,33 @@ def realizer_for(cls: type) -> Optional[Callable]:
 
 def realizable_types() -> Tuple[type, ...]:
     return tuple(_REALIZERS)
+
+
+def atom_key(e) -> tuple:
+    """THE model key of a leaf atom (K-SAG F25-I): its exact class and every
+    identity field the oracle reads off it — name, degree, bundle (class,
+    name, dimension). Two atoms that share a NAME but differ in class, degree
+    or bundle get independent model values; the same atom always gets one.
+    Every atom cache and every random seed of the models is keyed by it,
+    never by the display name alone."""
+    cls = type(e)
+    deg = getattr(e, "degree", None)
+    b = getattr(e, "bundle", None)
+    bkey = None if b is None else (f"{type(b).__module__}.{type(b).__qualname__}", getattr(b, "name", None),
+                                   getattr(b, "dim", None))
+    return (f"{cls.__module__}.{cls.__qualname__}", e.name, None if deg is None else repr(deg), bkey)
+
+
+def structure_bivector_of(e, path):
+    """The structure bivector a tilde / Lichnerowicz calculus operator is
+    the calculus OF, read from the operator's own ``structure`` field (never
+    from its calculus name, K-SAG F25-I); UNSUPPORTED for a calculus that
+    names no structure."""
+    st = getattr(e, "structure", None)
+    pi = getattr(st, "pi", None)
+    if not isinstance(pi, PVector):
+        raise Unsupported(f"{type(e).__name__}[calculus without a structure]", path)
+    return pi
 
 
 #: Calculus names with model semantics (bracket_calculus.py instances):
@@ -138,12 +170,17 @@ class Env:
     def value(self, expr, path=()):
         # index bindings are part of the key — but only those of the labels
         # occurring free in ``expr``: a dummy-independent subexpression of
-        # a Σ body is evaluated once, not once per index value
+        # a Σ body is evaluated once, not once per index value. The expression
+        # is filed under THE identity key (K-SAG F26 C, KC S-1): a caller's
+        # __eq__ / __hash__ never hands it another expression's value
+        from jacopy.core.trust import identity_key
+
+        ek = identity_key(expr)
         if self.indices:
             labs = free_index_labels(expr, self._labels)
-            key = ("v", expr, tuple(sorted((k, v) for k, v in self.indices.items() if k in labs)))
+            key = ("v", ek, tuple(sorted((k, v) for k, v in self.indices.items() if k in labs)))
         else:
-            key = ("v", expr)
+            key = ("v", ek)
         hit = self._memo.get(key)
         if hit is not None:
             return hit
@@ -186,10 +223,6 @@ class Env:
                 term *= assign[name] ** e
             total += term
         return total
-
-    def structure_pi(self, name: str, path) -> MultiV:
-        pi = self.model.structure_bivector(name)
-        return pi
 
 
 # --------------------------------------------------------------------- #
@@ -424,8 +457,8 @@ def _declared_constant(e, env) -> bool:
       without ``Scalar``, not a DERIVED property in strict mode;
     * SHADOWED — not a constant — by a strictly more specific (rank:
       exact < class by MRO depth < predicate) raw ``Graded`` (any
-      degree) / ``NonCommuting`` / ``AntiCommuting``;
-    * not a constant when a raw ``NonCommuting`` / ``AntiCommuting``
+      degree) / ``NonCommuting``;
+    * not a constant when a raw ``NonCommuting``
       exists, or the raw ``Graded`` degree is not the constant ``0`` (a
       symbolic degree certifies nothing). Raw: a filter never hides a
       clash.
@@ -439,21 +472,53 @@ def _declared_constant(e, env) -> bool:
     own = getattr(e, "degree", None)
     if own is not None and own.as_int() != 0:
         return False  # a form / multivector symbol of non-zero or symbolic degree
-    scalar, _, rank = reg.lookup(e, Scalar)
-    if scalar is None:
-        return False
     graded, _, g_rank = reg.lookup(e, Graded)
     nc, _, nc_rank = reg.lookup(e, NonCommuting)
-    ac, _, ac_rank = reg.lookup(e, AntiCommuting)
-    for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank)):
-        if other is not None and other_rank < rank:
-            return False  # shadowed: a graded element, not a constant
-    if reg.strict_axioms_only and scalar.provenance.name == "DERIVED":
-        return False
     wl = reg.axiom_whitelist
-    if wl is not None and type(scalar) not in wl:
-        return False  # the registry filters by the EXACT property type (a Scalar subclass)
-    if nc is not None or ac is not None:
+
+    def hidden(prop) -> bool:
+        # the visibility rule restated from the public mode data
+        return prop is not None and ((reg.strict_axioms_only and prop.is_derived)
+                                     or (wl is not None and type(prop) not in wl))
+
+    def same(a, b) -> bool:
+        # the same fact: one property type, the same parameters (provenance and proof aside)
+        import dataclasses
+
+        if type(a) is not type(b):
+            return False
+        return (dataclasses.replace(a, provenance=type(a.provenance).AXIOM, proof=None)
+                == dataclasses.replace(b, provenance=type(b.provenance).AXIOM, proof=None))
+
+    def hidden_for(cls) -> bool:
+        # the most specific declaration hidden, and no visible one below it states the SAME
+        # fact: DECLARED BUT HIDDEN (K-SAG F25-4 T5, revising K1-11)
+        decls = [d.prop for d in reg.lookup_all(e, cls)]
+        if not decls or not hidden(decls[0]):
+            return False
+        i = next((j for j, p in enumerate(decls) if not hidden(p)), None)
+        return i is None or not all(same(h, decls[i]) for h in decls[:i])
+
+    if any(hidden_for(cls) for cls in (Graded, NonCommuting)):
+        return False
+    scalar = None
+    hidden_above = []
+    # the MOST SPECIFIC Scalar declaration answers: shadowed (raw data), it answers "no
+    # constant"; hidden, only a visible one below stating the same fact may answer
+    for cand, _, rank in reg.lookup_all(e, Scalar):
+        if any(other is not None and other_rank < rank
+               for other, other_rank in ((graded, g_rank), (nc, nc_rank))):
+            return False  # shadowed: a graded element, not a constant
+        if hidden(cand):
+            hidden_above.append(cand)
+            continue
+        if not all(same(h, cand) for h in hidden_above):
+            return False
+        scalar = cand
+        break
+    if scalar is None:
+        return False
+    if nc is not None:
         return False
     return graded is None or graded.degree.as_int() == 0
 
@@ -461,31 +526,50 @@ def _declared_constant(e, env) -> bool:
 def _compound_declared(e, env, path) -> None:
     """A Neg / Sum / Product that ITSELF carries a raw declaration the
     engine treats as a constancy clash (``Graded(k ≠ 0)``,
-    ``NonCommuting``, ``AntiCommuting``) is modelled by neither side:
+    ``NonCommuting``) is modelled by neither side:
     the oracle does not guess — UNSUPPORTED."""
     reg = env.registry
     if reg is None:
         return
-    for cls in (Graded, NonCommuting, AntiCommuting):
+    for cls in (Graded, NonCommuting):
         own = reg.lookup(e, cls).prop
         if own is not None and (cls is not Graded or own.degree.as_int() != 0):
             raise Unsupported(f"{type(e).__name__}[declared {cls.__name__}]", path)
+
+
+def _order_unsupported(e, env, path):
+    """An atom (a form, a multivector, a vector field) the caller declared
+    ``NonCommuting`` (raw, any level) has no model: the
+    model's products follow the degree law alone, so it would AGREE (or
+    DISAGREE) where THE order judgment reads the declaration (K-SAG F26-KO
+    K-1; F25G5 K3c K-4) — UNSUPPORTED, never a verdict."""
+    reg = env.registry
+    if reg is None:
+        return
+    if reg.lookup(e, NonCommuting).prop is not None:
+        raise Unsupported(f"{type(e).__name__}[declared NonCommuting]", path)
 
 
 @register(Symbol)
 def _symbol(e, env, path):
     """Scalar contract: a ``Scalar`` symbol (any declaration level) is a
     CONSTANT; a ``Graded(0)`` symbol is a function (``functions(...)``);
-    anything else (undeclared, graded ≠ 0) has no model."""
+    anything else (undeclared, graded ≠ 0) has no model. A symbol the caller
+    declared ``NonCommuting`` (raw, any level) has no
+    model either: the model's functions commute, so it would read the symbol
+    by its ``Graded(0)`` declaration alone and AGREE where THE order judgment
+    refuses (K-SAG F25-6 lane O, F25G5 K3c K-4) — UNSUPPORTED, never AGREE."""
     reg = env.registry
     if reg is None:
         raise Unsupported("Symbol[no-registry]", path)
+    if reg.lookup(e, NonCommuting).prop is not None:
+        raise Unsupported("Symbol[declared NonCommuting]", path)
     if _declared_constant(e, env):
-        return env.model.constant(("Symbol", e.name))
+        return env.model.constant(atom_key(e))
     g = reg.peek(e, Graded)
     if g is not None:
         if g.degree.as_int() == 0:
-            return env.model.function(("Symbol", e.name))
+            return env.model.function(atom_key(e))
         raise Unsupported("Symbol[graded]", path)
     raise Unsupported("Symbol[undeclared]", path)
 
@@ -507,12 +591,14 @@ def _sum(e, env, path):
 
 @register(Power)
 def _power(e, env, path):
-    if not isinstance(e.exp, Integer) or e.exp.value < 0:
+    v = e.exponent_value()  # THE numeral reading of the exponent (jacopy.core.numeral)
+    if v is None or v.denominator != 1 or v < 0:
+        # a non-natural power is no polynomial: the pointwise model (jacopy.oracle.pointwise) is its place
         raise Unsupported("Power[non-natural exponent]", path)
     b = env.value(e.base, path + (0,))
     if not is_scalar(b):
         raise Unsupported(f"Power[{kind(b)}]", path)
-    return b ** e.exp.value
+    return b ** int(v)
 
 
 @register(Product)
@@ -531,6 +617,15 @@ def _product(e, env, path):
             return c
         if len(rest) == 1:
             return norm(scale(c, rest[0], R), R)
+        if all(isinstance(v, FormV) for v in rest):
+            # a value-position product of TM forms IS their wedge, in factor
+            # order (central/objects/kind.py, the Product typing: "a product of
+            # forms is their wedge (degrees add)"; the sorter's Koszul swap of
+            # two graded values is that wedge's graded commutativity)
+            out = {(): R.one()}
+            for v in rest:
+                out = V.dwedge(out, as_form(v, R, path))
+            return norm(scale(c, FormV(out), R), R)
         raise Unsupported("Product[non-scalar·non-scalar]", path)
     if any(not is_scalar(v) and not o for v, o in zip(vals, opish)):
         raise Unsupported("Product[operator·form/multivector]", path)
@@ -602,8 +697,8 @@ def _wedge(e, env, path):
 @register(Pairing)
 def _pairing(e, env, path):
     """``⟨α, X⟩`` — stored symmetrically by the library (``core/pairing.py``;
-    ``TildeInteriorActDefinition`` builds ``Pairing(X, α)``): the form
-    side is recognised by kind."""
+    a vector-first node the registry-free construction keeps, ``⟨f·X, α⟩``):
+    the form side is recognised by kind."""
     R = env.R
     a = env.value(e.alpha, path + (0,))
     b = env.value(e.X, path + (1,))
@@ -613,7 +708,7 @@ def _pairing(e, env, path):
         a, b = b, a
     if isinstance(a, EFormV) or isinstance(b, SecV):
         # ⟨α, u⟩ = α(u) for an E-1-form and a section of the same bundle
-        if not (isinstance(a, EFormV) and isinstance(b, SecV) and a.b == b.b and a.deg == 1):
+        if not (isinstance(a, EFormV) and isinstance(b, SecV) and _same_bundle_id(a.b, b.b) and a.deg == 1):
             raise Unsupported(f"Pairing[{kind(a)}, {kind(b)}]", path)
         return a([b.c])
     if isinstance(a, (VecV, MultiV)) and isinstance(b, FormV):
@@ -697,46 +792,60 @@ def _partial_eval(e, env, path):
 
 
 def _check_tm(e, path):
-    if getattr(e, "bundle", TM) != TM:
+    if not _is_tm(e):
         raise Unsupported(f"{type(e).__name__}[bundle≠TM]", path)
 
 
 def _is_tm(e) -> bool:
-    """The symbolic TM (a TM with a fixed dimension is not modeled)."""
-    return getattr(e, "bundle", TM) == TM
+    """The tangent bundle in every dimension flavour (one bundle, as the
+    library types it; a declared dimension fixes the model's ``n``:
+    check._fixed_tm_dims)."""
+    return is_tangent_bundle(getattr(e, "bundle", TM))
 
 
 @register(VectorField)
 def _vector_field(e, env, path):
+    _order_unsupported(e, env, path)
     if e.degree.as_int() != 0:
         raise Unsupported("VectorField[graded]", path)
     if not _is_tm(e):
         # a section of an algebroid / vector bundle E (context.py)
         return _section_atom(e, env, path)
-    return env.model.vector(("VectorField", e.name))
+    return env.model.vector(atom_key(e))
 
 
 @register(Form)
 def _form(e, env, path):
+    _order_unsupported(e, env, path)
     p = env.degree(e.degree, path)
     if p < 0:
         raise Unsupported("Form[negative degree]", path)
     if p == 0 and _declared_constant(e, env):
-        return env.model.constant(("Form", e.name))
+        return env.model.constant(atom_key(e))
     if not _is_tm(e):
         return _eform_atom(e, env, p, path)
-    return norm(env.model.form(e.name, p), env.R)
+    return norm(env.model.form(atom_key(e), p), env.R)
+
+
+@register(ProbeFunction)
+def _probe_function(e, env, path):
+    # a kernel-minted generic function: a function of its own, never a
+    # declared constant, never identified with a user form — its model key
+    # is STRUCTURAL (a tagged tuple), so no form name can collide with it
+    # (round 9: a 0-form named "probe:f" used to share the probe's value)
+    return norm(env.model.form(atom_key(e), 0), env.R)
 
 
 @register(PVector)
 def _pvector(e, env, path):
+    _order_unsupported(e, env, path)
     _check_tm(e, path)
     p = env.degree(e.degree, path)
     if p < 0:
         raise Unsupported("PVector[negative degree]", path)
     if p == 0 and _declared_constant(e, env):
-        return env.model.constant(("PVector", e.name))
-    return norm(env.model.multivector(e.name, p), env.R)
+        return env.model.constant(atom_key(e))
+    return norm(env.model.multivector(atom_key(e), p), env.R)
 
 
 @register(LieBracketVF)
@@ -801,12 +910,34 @@ def _koszul(e, env, path):
     return norm(FormV({(i,): c for i, c in enumerate(V.koszul(R, pi, a, b)) if not c.is_zero}), R)
 
 
+def _carries_form(e, env, path) -> bool:
+    """Is ``e`` a differential FORM by the oracle's OWN reading (never a
+    library predicate: oracle independence)? Its realized value is a form,
+    or its value is the scalar 0 while a factor / summand of it is a form:
+    a zero multiple of a form (``0·a``, ``a − a``) is the zero FORM, not the
+    function 0, whose realized value has merely lost its type."""
+    v = env.value(e, path)
+    if isinstance(v, (FormV, EFormV)):
+        return True
+    if is_scalar(v) and v.is_zero:
+        if isinstance(e, (Product, Sum)):
+            return any(_carries_form(c, env, path + (i,)) for i, c in enumerate(e.children))
+        if isinstance(e, Neg):
+            return _carries_form(e.arg, env, path + (0,))
+    return False
+
+
 @register(BracketApply)
 def _bracket_apply(e, env, path):
     b = e.bracket
-    if not (type(b).__name__ == "SchoutenBracket" and type(b).__module__ == "jacopy.central.tangent.schouten"):
+    if type(b) is not SchoutenBracket:  # the library class itself, never a same-named one
         raise Unsupported(f"BracketApply[{type(b).__name__}]", path)
     R = env.R
+    # the Schouten-Nijenhuis bracket is defined on MULTIVECTORS: a form
+    # operand (its zero multiple ``0·a`` included) lies outside its domain
+    for i, operand in enumerate((e.a, e.b)):
+        if _carries_form(operand, env, path + (i,)):
+            raise DomainError("SN[on form]", path + (i,))
     P = as_multi(env.value(e.a, path + (0,)), R, path)
     Q = as_multi(env.value(e.b, path + (1,)), R, path)
     return norm(MultiV(V.schouten(R, P, Q)), R)
@@ -817,10 +948,11 @@ def _bracket_apply(e, env, path):
 # --------------------------------------------------------------------- #
 
 
-def _structure_pi(env, calc, path) -> dict:
-    name = calculus_structure(calc)
-    pi = env.structure_pi(name, path)
-    if pi.degrees() - {2}:
+def _structure_pi(env, e, path) -> dict:
+    """The model value of the bivector the operator's calculus is OF (its
+    structure field; the atom realizer keys it by identity)."""
+    pi = env.value(structure_bivector_of(e, path), path + ("structure",))
+    if not isinstance(pi, MultiV) or pi.degrees() - {2}:
         raise Unsupported("structure[not a bivector]", path)
     return pi.d
 
@@ -837,7 +969,7 @@ def _exterior_derivative(e, env, path):
 
         return OpV(d, 1, "d")
     if calculus_structure(calc) is not None:
-        pi = _structure_pi(env, calc, path)
+        pi = _structure_pi(env, e, path)
 
         def dt(a):
             if isinstance(a, (FormV, OpV)):
@@ -847,7 +979,7 @@ def _exterior_derivative(e, env, path):
         return OpV(dt, 1, "d̃")
     alg = algebroid_of_calculus(calc)
     if alg is not None:
-        return _e_exterior_derivative(alg, env, path)
+        return _e_exterior_derivative(alg, e, env, path)
     raise Unsupported(f"ExteriorDerivative[{_calculus_kind(calc)}]", path)
 
 
@@ -871,7 +1003,7 @@ def _lie_derivative(e, env, path):
 
         return OpV(L, 0, "L_X")
     if calculus_structure(calc) is not None:
-        pi = _structure_pi(env, calc, path)
+        pi = _structure_pi(env, e, path)
         alpha = as_oneform(env.value(e.vector, path + ("alpha",)), R, path)
 
         def Lt(a):

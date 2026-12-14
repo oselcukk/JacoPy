@@ -675,8 +675,13 @@ def _load_core_handlers() -> None:
     @_register(IndexedSum)
     def _isum(expr, ctx):
         dummy = to_latex(expr.dummy, 0)
+        from jacopy.core.indexed_sum import explicit_range_text
+
         rng = getattr(expr.range_, "name", None)
+        shown = explicit_range_text(expr.range_)
         sub = f"{dummy} \\in {latex_name(rng)}" if rng else dummy
+        if shown is not None:
+            sub = f"{dummy} \\in " + shown.replace("{", "\\{").replace("}", "\\}")
         body = to_latex(expr.body, _P_SUM + 1)
         return _wrap(f"\\sum_{{{sub}}} {body}", _P_SUM, ctx)
 
@@ -981,7 +986,9 @@ def _load_metric_affine_handlers() -> None:
     @_register(InverseMetricComponent)
     def _invcomp(expr, _ctx):
         a, b = expr.upper
-        return f"{latex_name(expr.metric_name)}^{{{latex_name(str(a))}{latex_name(str(b))}}}"
+        # the frame when it is not the default one (as the text form): two frames' components print apart
+        frame = "" if expr.frame_name == "e" else f"_{{({latex_name(expr.frame_name)})}}"
+        return f"{latex_name(expr.metric_name)}{frame}^{{{latex_name(str(a))}{latex_name(str(b))}}}"
 
     @_register(NonMetricity)
     def _nonmet(expr, _ctx):
@@ -1302,16 +1309,29 @@ def _parencites(cits) -> str:
     """ONE ``\\parencites`` group for all works of a source: works in APA
     order, one entry per cited place (a locator may contain a comma, so
     two places of one work are never merged into one postnote — the
-    same rule as :func:`jacopy.bibliography.in_text`)."""
-    from jacopy.bibliography import BIBLIOGRAPHY, _ref_sort_key, apa_locator, work_locators
+    same rule as :func:`jacopy.bibliography.in_text`).
+
+    A work whose user reference is no longer registered (a closed
+    ``reference_scope()``) has no ``.bib`` entry to cite: it follows as
+    plain text, by its key and ``[no longer registered]``, like the APA
+    form."""
+    from jacopy.bibliography import _GONE_MARK, _lookup, _ref_sort_key, apa_locator, reference, work_locators
 
     by_work = work_locators(cits)
+    gone = sorted(k for k in by_work if _lookup(k) is None)
     parts = []
-    for k in sorted(by_work, key=lambda k: _ref_sort_key(BIBLIOGRAPHY[k])):
+    for k in sorted((k for k in by_work if k not in gone), key=lambda k: _ref_sort_key(reference(k))):
         for note in by_work[k] or [""]:
             note = apa_locator(note)
             parts.append((f"[{_bib_postnote(note)}]" if note else "") + f"{{{k}}}")
-    return "\\parencites" + "".join(parts)
+    out = "\\parencites" + "".join(parts) if parts else ""
+    shown = []
+    for k in gone:
+        head = f"{_bib_postnote(k)} {_bib_postnote(_GONE_MARK)}"
+        shown.extend([f"{head}, {_bib_postnote(apa_locator(loc))}" for loc in by_work[k]] or [head])
+    if shown:
+        out += (" " if out else "") + "(" + "; ".join(shown) + ")"
+    return out
 
 
 #: line budget of TEXT rows (rule names, citations, justifications),

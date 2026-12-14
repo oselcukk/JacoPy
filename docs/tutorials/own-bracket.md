@@ -105,22 +105,25 @@ $[X,Y]_\varphi = -[Y,X]_\varphi$:
 
 ```python
 br = PhiBracket
-result = prove(make_engine(), Act(br(X, Y), h), -Act(br(Y, X), h), registry=reg)
+result = prove(Act(br(X, Y), h), -Act(br(Y, X), h), engine=make_engine(), registry=reg)
 print(result.summary())
 ```
 
 ```text
 CLOSED: [X,Y]_phi(h) = (-[Y,X]_phi(h))  — under the assumptions below
   generality: generic-function
-  requires declared: definition: [A,B]_φ = [A,B] + φ(A)·B − φ(B)·A ×2
-  requires registry: registry declaration: Graded(degree=0) on h
-  requires registry: registry: relies on undeclared properties (⟨phi, X⟩ has no Graded declared; Y(h) has no Graded declared; ⟨phi, X⟩ has no NonCommuting declared; … (12 in all))
-  via definition: Act linearity: (A + B)(x) = A(x) + B(x) ×2
+  requires caller: definition: [A,B]_φ = [A,B] + φ(A)·B − φ(B)·A ×2
+  requires registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)
+  requires registry: registry: relies on undeclared properties (phi has no NonCommuting declared (raw declaration); X has no NonCommuting declared (raw declaration); Y has no NonCommuting declared (raw declaration); … (13 in all))
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×5
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×5
-  via canonicalization: simplify ×2
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
+  via canonicalization: simplify ×16
+  via definition: pairing argument additivity: ⟨α, X+Y⟩ = ⟨α,X⟩ + ⟨α,Y⟩ ×14
+  via definition: slot linearity: Neg pulls out of evaluation slots ×14
+  via definition: pairing slot linearity: ⟨α, f·Y⟩ = f·⟨α, Y⟩ ×28
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  budget: 14/1024 steps; jacopy 0.1.0
+  budget: 86/1024 steps; jacopy 0.1.0
 ```
 
 Note the first `requires` line. JacoPy cannot check a rule written outside the
@@ -135,12 +138,12 @@ $$\sum_{\text{cyc}} [[X,Y]_\varphi, Z]_\varphi = 0 \quad ?$$
 ```python
 jacobi = Act(br(br(X, Y), Z), h) + Act(br(br(Y, Z), X), h) + Act(br(br(Z, X), Y), h)
 
-result_jacobi = prove(make_engine(), jacobi, jacopy.Zero, registry=reg)
+result_jacobi = prove(jacobi, jacopy.Zero, engine=make_engine(), registry=reg)
 print(result_jacobi.status, len(result_jacobi.chain.steps), "steps")
 ```
 
 ```text
-RESIDUAL 65 steps
+RESIDUAL 164 steps
 ```
 
 The residual is long. By hand, the cyclic sum reduces to two kinds of terms,
@@ -175,7 +178,7 @@ class DPhiZero(jacopy.Definition):
         return Act(a, jacopy.pairing(phi, b)) - Act(b, jacopy.pairing(phi, a))
 
 
-result_closed = prove(make_engine(DPhiZero()), jacobi, jacopy.Zero, registry=reg)
+result_closed = prove(jacobi, jacopy.Zero, engine=make_engine(DPhiZero()), registry=reg)
 print(result_closed.status)
 print(result_closed.residual)
 ```
@@ -195,7 +198,7 @@ expected = (P(phi, X) * Act(lb(Y, Z), h)
             + P(phi, Y) * Act(lb(Z, X), h)
             + P(phi, Z) * Act(lb(X, Y), h))
 
-check = prove(make_engine(), result_closed.residual, expected, registry=reg)
+check = prove(result_closed.residual, expected, engine=make_engine(), registry=reg)
 print(check.status)
 ```
 

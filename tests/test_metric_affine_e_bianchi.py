@@ -36,7 +36,7 @@ class TestEBianchiFirst:
         reg, E, u, v, w, nabla, fr, P = setup
         assert prove_e_bianchi_first_identity(
             E, nabla, fr, P, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_admissible_specialization(self, setup):
         """[ADM Prop 3.7 proper]: under the admissibility
@@ -44,7 +44,7 @@ class TestEBianchiFirst:
         reg, E, u, v, w, nabla, fr, P = setup
         assert prove_e_bianchi_first_identity(
             E, nabla, fr, P, u, v, w, registry=reg, admissible=True
-        ).steps
+        ).require().steps
 
     def test_admissible_form_honest_without_declaration(self, setup):
         """The shortened (admissible) right-hand side must NOT close
@@ -111,7 +111,7 @@ class TestEBianchiSecond:
         (x,) = E.sections("x")
         assert prove_e_bianchi_second_identity(
             E, nabla, fr, P, u, v, w, x, registry=reg
-        ).steps
+        ).require().steps
 
     def test_anomaly_blocks_needed(self, setup):
         """Dropping the (1−𝒫)Λ composition blocks must break the

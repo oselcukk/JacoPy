@@ -102,8 +102,33 @@ def test_apa_in_text_order_folds_accents_and_joins_years():
 
 
 def test_apa_no_author_work_is_cited_by_italic_title():
-    assert in_text(cite("Midterm", "Problem 2"), "markdown") == "(*Math 595 Midterm, Spring 2026*, 2026, Problem 2)"
-    assert in_text(cite("Guideline", "item 1"), "latex") == r"(\textit{Math 595 -- JacoPy}, n.d., item 1)"
+    # the library has no work without an author: two registered ones
+    from jacopy.bibliography import reference_scope, register_reference
+
+    with reference_scope():
+        register_reference("NoAuthorNotes2026", authors=(), year="2026", kind="unpublished",
+                           title="Notes on brackets, spring 2026", in_text_title="Notes on Brackets, Spring 2026",
+                           alias="NoAuthorNotes")
+        register_reference("NoAuthorSpec", authors=(), year="n.d.", kind="unpublished",
+                           title="Bracket – specification", in_text_title="Bracket – Specification")
+        assert in_text(cite("NoAuthorNotes", "Problem 2"), "markdown") == (
+            "(*Notes on Brackets, Spring 2026*, 2026, Problem 2)")
+        assert in_text(cite("NoAuthorSpec", "item 1"), "latex") == r"(\textit{Bracket -- Specification}, n.d., item 1)"
+
+
+def test_apa_book_in_a_series():
+    """A lecture-note volume of a series (kind "book"): series and number
+    as seen, the description in brackets, a field no source gives marked."""
+    assert apa_reference("CannasDaSilva2006") == (
+        "Cannas da Silva, A. (2006). Lectures on symplectic geometry (Lecture Notes in Mathematics, "
+        "Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]"
+    )
+    from jacopy.bibliography import bibtex_entry
+
+    bib = bibtex_entry("CannasDaSilva2006")
+    assert bib.startswith("@book{CannasDaSilva2006,")
+    assert "publisher = {Springer-Verlag}" in bib and "series = {Lecture Notes in Mathematics}" in bib
+    assert "number = {1764}" in bib and "isbn" not in bib and "doi" not in bib
 
 
 def test_apa_et_al_disambiguation_and_initials(monkeypatch):
@@ -178,9 +203,6 @@ def test_every_reference_records_its_provenance():
         as_citations(("not a citation",))
 
 
-DOC_EXCLUDED_KEYS = frozenset({"Math595Guideline", "Math595Midterm2026"})
-
-
 def test_citations_doc_reference_list_is_generated():
     """docs/development/citations.md carries the APA list generated from
     the table (single source of truth)."""
@@ -189,9 +211,7 @@ def test_citations_doc_reference_list_is_generated():
         pytest.skip("docs/development/citations.md is not next to the tests (wheel run)")
     doc = path.read_text(encoding="utf-8")
     block = doc.split("<!-- references:begin -->")[1].split("<!-- references:end -->")[0]
-    # Course materials are cited in the code but are not listed in the
-    # public documentation.
-    keys = [k for k in BIBLIOGRAPHY if k not in DOC_EXCLUDED_KEYS]
+    keys = list(BIBLIOGRAPHY)
     expected = "\n\n".join(apa_reference(r, "markdown") for r in cited_references([cite(k) for k in keys]))
     assert block.strip() == expected.strip()
 
@@ -242,7 +262,9 @@ def c3():
     (f,) = functions("f", registry=reg)
     E = courant_context()
     x, y = E.sections("x y")
-    return prove_left_leibniz_c3(E, x, y, f, registry=reg)
+    res = prove_left_leibniz_c3(E, x, y, f, registry=reg)
+    assert res.status == "UNVERIFIED"  # the Uchino two-leg narrative (K-SAG F25 round 2)
+    return res.chain, res.theorem
 
 
 def _walk(steps):
@@ -442,15 +464,20 @@ def test_general_twist_axiom_steps_are_sourced():
 
     reg = PropertyRegistry()
     functions("f", registry=reg)
-    E = algebroid("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    # a Bourbaki algebroid: the transports build its R-valued g, 𝔻, ℒ^R (K-SAG F25-4R bq)
+    E = bourbaki_structure_context("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
     u, v, w = E.sections("u v w")
     runs = (
         prove_general_twist_jacobi(E, u, v, w, registry=reg),
         prove_general_twist_symmetric_part(E, u, v, registry=reg, declare_r_axioms=True),
         prove_general_twist_invariance(E, u, v, w, registry=reg, declare_r_axioms=True),
     )
-    for chain, _ in runs:
-        steps = _axiom_steps(chain)
+    for res in runs:
+        # the declared laws the transport cites (assumption steps); the recorded chains also hold the
+        # engine's definitional steps, which cite nothing (K-SAG F25 round 2)
+        steps = [s for s in _axiom_steps(res.chain) if s.role == "assumption"]
         assert steps
         for s in steps:
             assert s.source and any(re.search(r"\d", c.locator) for c in s.source), s.rule
@@ -498,7 +525,7 @@ def test_adm_3_35_opposite_overall_sign_does_not_close(adm):
     from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 
     reg, E, u, v, w, nabla, fr, P = adm
-    assert prove_e_bianchi_first_identity(E, nabla, fr, P, u, v, w, registry=reg, admissible=True).steps
+    assert prove_e_bianchi_first_identity(E, nabla, fr, P, u, v, w, registry=reg, admissible=True).require().steps
     lhs = _cyc(lambda a, b, c: projected_curvature(E, nabla, fr, P, a, b, c), u, v, w)
     flipped = Sum(
         _cyc(lambda a, b, c: covariant_modified_torsion_derivative(E, nabla, fr, a, b, c), u, v, w),
@@ -532,8 +559,8 @@ def test_adm_3_44_opposite_overall_sign_does_not_close(adm):
 
     reg, E, u, v, w, nabla, fr, P = adm
     (alpha,) = forms("α", degree=1, bundle=E.bundle)
-    assert prove_projected_d_squared_associator(E, nabla, fr, P, alpha, u, v, w, registry=reg).steps
-    D = derived_algebroid(E, projected=True)
+    assert prove_projected_d_squared_associator(E, nabla, fr, P, alpha, u, v, w, registry=reg).require().steps
+    D = derived_algebroid(E, nabla, projector=P)
 
     def bhat(p, q):
         return projected_modified_bracket(E, nabla, fr, P, p, q)

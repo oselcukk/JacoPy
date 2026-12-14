@@ -20,6 +20,17 @@ from jacopy.algorithms.rewrite import (
 )
 from jacopy.algorithms.simplify import simplify
 from jacopy.algorithms.sort_product import apply_sign, sort_product
+from jacopy.algorithms.perm_canon import (
+    CanonicalForm,
+    DummySet,
+    SlotGroup,
+    SlotSymmetry as SignedSlotPermutation,
+    antisymmetric_slots,
+    block_exchange,
+    canonicalize_indices,
+    symmetric_slots,
+)
+from jacopy.algorithms.symmetry_canon import canonical_slots, canonicalize_by_symmetry
 
 __all__ = [
     # base
@@ -52,4 +63,16 @@ __all__ = [
     "ProductRule",
     # simplify
     "simplify",
+    # slot symmetries (J-512): the declared-symmetry canonical order and the
+    # Butler-Portugal index canonicalization kernel
+    "canonical_slots",
+    "canonicalize_by_symmetry",
+    "CanonicalForm",
+    "DummySet",
+    "SlotGroup",
+    "SignedSlotPermutation",
+    "antisymmetric_slots",
+    "block_exchange",
+    "canonicalize_indices",
+    "symmetric_slots",
 ]

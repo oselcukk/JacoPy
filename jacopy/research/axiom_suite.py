@@ -32,13 +32,20 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.oracle.hook import on_closed
 from jacopy.research.block_matrix import BlockMatrix
 from jacopy.research.sections import (
     GeneralizedSection,
     SectionType,
+    Slot,
     sum_components,
 )
+
+
+def _slot_degree(slot: Slot) -> int:
+    """The form degree a section type's SLOT states (a record of the type, no expression)."""
+    if not isinstance(slot, Slot):
+        raise TypeError(f"not a section-type slot: {type(slot).__name__}")
+    return slot.degree
 
 
 # ------------------------------------------------------------------ #
@@ -175,19 +182,58 @@ class AlgebroidData:
 # ------------------------------------------------------------------ #
 
 
+#: the statuses only THE proof kernel seals (jacopy.proof.result.certify)
+_SEALED = ("CLOSED", "UNVERIFIED")
+
+
 @dataclass
 class CheckResult:
+    """One component check. ``status`` is THE proof kernel's verdict on
+    the component (``result``, a :class:`~jacopy.proof.result.ProofResult`
+    built by :func:`~jacopy.proof.result.certify`): ``CLOSED``,
+    ``UNVERIFIED``, ``RESIDUAL``, ``BUDGET`` or ``INVALID``; ``FAILED`` is a
+    check that raised before a verdict. A sealed status (``CLOSED`` /
+    ``UNVERIFIED``) is only ever the kernel's: it needs the ``result`` that
+    carries it, and ``result.requires`` are the assumptions the component
+    rests on. ``goal`` is the component's own goal (``node = 0``): a
+    verdict is carried only when it is the kernel's verdict on THAT goal
+    (K-SAG F25-4, T2b K-N3) — a source speaks only for what it is the
+    source of."""
+
     axiom: str
     component: str
-    status: str  # CLOSED | RESIDUAL | FAILED
+    status: str
     seconds: float
     steps: Optional[int] = None
     residual: Optional[Expr] = None
     note: str = ""
+    result: object = None
+    goal: object = None
+
+    def __post_init__(self) -> None:
+        from jacopy.proof.result import Goal, ProofResult
+
+        if self.result is not None and not isinstance(self.result, ProofResult):
+            raise TypeError("CheckResult.result is the kernel's ProofResult")
+        if self.result is not None:
+            if not isinstance(self.goal, Goal):
+                raise ValueError("a check carrying the kernel's verdict names the component's goal (goal=)")
+            if self.result.goal != self.goal:
+                raise ValueError(f"CheckResult.result is the kernel's verdict on {self.result.goal}, "
+                                 f"not on this component's goal {self.goal}")
+        if self.result is not None and self.status != self.result.status:
+            raise ValueError(f"CheckResult.status {self.status!r} is not the kernel's verdict {self.result.status!r}")
+        if self.result is None and self.status in _SEALED:
+            raise ValueError(f"a {self.status} check needs the kernel's ProofResult (result=)")
 
     @property
     def closed(self) -> bool:
-        return self.status == "CLOSED"
+        return self.result is not None and self.result.closed
+
+    @property
+    def requires(self):
+        """The assumptions of the kernel's verdict (``()`` without one)."""
+        return self.result.requires if self.result is not None else ()
 
 
 @dataclass
@@ -259,26 +305,43 @@ class AxiomSuite:
         self.structures = tuple(structures)
         self.declare_fi = declare_fi
         self.extra_rules = tuple(extra_rules)
+        slots: "Tuple[Slot, ...]" = tuple(data.type)  # the section type's slots (no expression)
         self._top = max(
-            (s.degree for s in data.type if s.kind == "form"), default=0
+            (_slot_degree(s) for s in slots if s.kind == "form"), default=0
         )
         self.last_engine = None
 
-    def _normalize(self, engine, node: Expr) -> Expr:
-        """Engine normal form with this suite's expansion budget (the
-        library default of 1024 rewrites is too small for the
-        rotated exceptional 4-form checks; a true cycle still trips
-        the bound, just later). Adapter over
-        :func:`jacopy.proof.normalize.normalize` (12 rounds)."""
+    def _normalize(self, engine, node: Expr):
+        """THE proof kernel's verdict (:func:`~jacopy.proof.result.certify`)
+        on ``node = 0`` from the engine normal form with this suite's
+        expansion budget (the library default of 1024 rewrites is too
+        small for the rotated exceptional 4-form checks; a true cycle
+        still trips the bound, just later): the recorded normalization
+        (:func:`jacopy.proof.normalize.normalize`, 12 rounds) is the
+        proposed chain; the kernel types the goal, replays the chain and
+        derives its requirements (the model oracle runs on a sealed
+        verdict, default off). A normalization that is not a fixpoint
+        raises :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
+        from jacopy.proof.chain import ProofChain
         from jacopy.proof.normalize import normalize
+        from jacopy.proof.result import Goal, certify
 
-        nf = normalize(engine, node, self.registry, rounds=12, max_steps=self.expand_max_steps)
-        if nf.stopped_by == "steps":
-            raise RuntimeError(f"ExpansionEngine did not converge within {self.expand_max_steps} steps; {nf.detail}")
-        if nf.expr == Integer(0):
-            # a CLOSED component: model-oracle falsifier (default off)
-            on_closed(node, Integer(0), registry=self.registry, source="axiom_suite", engine=engine)
-        return nf.expr
+        nf = normalize(engine, node, self.registry, rounds=12, max_steps=self.expand_max_steps,
+                       record=True, whole_steps=True)
+        nf.require("axiom suite normal form")
+        return certify(Goal(node, Integer(0)), ProofChain(list(nf.chain)), registry=self.registry,
+                       max_steps=self.expand_max_steps, engine=engine, oracle_kw={"source": "axiom_suite"},
+                       residual=None if nf.expr == Integer(0) else nf.expr)
+
+    @staticmethod
+    def _check(axiom: str, component: str, node: Expr, res, seconds: float) -> CheckResult:
+        """A :class:`CheckResult` carrying the kernel's verdict ``res`` on the
+        component's goal ``node = 0``."""
+        from jacopy.proof.result import Goal
+
+        return CheckResult(axiom, component, res.status, seconds, steps=len(res.chain),
+                           residual=res.residual, note="" if res.closed else res.reason[:160], result=res,
+                           goal=Goal(node, Integer(0)))
 
     # ---- fresh evaluation symbols ---------------------------------- #
 
@@ -288,30 +351,43 @@ class AxiomSuite:
         slots included) — the set the evaluation symbols must avoid
         (a user vector named ``X₁`` colliding with the evaluation slot
         ``X₁`` could make a non-zero symmetric defect evaluate to 0 by
-        repeated contraction)."""
-        from jacopy.research.engine_assembly import _walk
+        repeated contraction). Every name reachable through the IDENTITY
+        of the expressions (THE fresh-name service's view,
+        :func:`jacopy.core.fresh.names_in`), not their printed form."""
+        from jacopy.core.fresh import names_in
 
-        nodes: List[Expr] = []
-        seen: set = set()
-        for e in exprs:
-            _walk(e, seen, nodes)
-        return {n._repr_inner() for n in nodes if n.is_atom}
+        return set(names_in(*exprs))
 
     def _fresh_vectors(self, k: int, avoid: set):
+        """``k`` fresh evaluation vector fields: names outside ``avoid`` and
+        nobody's in the registry (no declaration involves them, no class or
+        predicate declaration answers for them; K-SAG F25G4 T1 K-2)."""
         from jacopy.central.objects import vector_fields
+        from jacopy.central.objects.vector_field import VectorField
+        from jacopy.core.fresh import fresh_unclaimed_name
 
-        base, suffix = "ξ", ""
-        while True:
-            names = [f"{base}{_sub(i)}{suffix}" for i in range(1, k + 1)]
-            if not any(n in avoid for n in names):
-                return vector_fields(" ".join(names)) if k else ()
-            suffix += "′"
+        if not k:
+            return ()
+        taken = set(avoid)
+        names = []
+        for i in range(1, k + 1):
+            n = fresh_unclaimed_name(f"ξ{_sub(i)}", avoid_names=taken, registry=self.registry, make=VectorField)
+            taken.add(n)
+            names.append(n)
+        return vector_fields(" ".join(names))
 
-    def _fresh_probe(self, avoid: set) -> Expr:
-        from jacopy.central.objects import functions
-
+    def _fresh_probe(self, avoid: set, exprs=()) -> Expr:
+        """THE probe of a vector-valued component: a generic function
+        certified by THE judge (:func:`jacopy.proof.kernel.extensionality.
+        require_generic_function` for a given probe,
+        :func:`~jacopy.proof.kernel.extensionality.fresh_generic_function`
+        for the default). A probe carrying any property besides being a
+        function (a constant, a declared ``Scalar``) is not a faithful test
+        of a vector identity: a vector field acting on it may vanish
+        (K-SAG F25-5 T5-C1). ``exprs`` are the expressions checked (the
+        certificate's claim); ``avoid`` the names they hold."""
         from jacopy.core.expr import Symbol
-        from jacopy.core.properties import Graded
+        from jacopy.proof.kernel.extensionality import fresh_generic_function, require_generic_function
 
         if self._probe_given:
             if not isinstance(self.probe, Symbol):
@@ -325,7 +401,9 @@ class AxiomSuite:
                     "symbol (a composite such as f·g can be killed by "
                     "a non-zero vector field); pass an atomic probe"
                 )
-            if self.probe._repr_inner() in avoid:
+            from jacopy.core.fresh import atom_name
+
+            if atom_name(self.probe) in avoid:
                 raise ValueError(
                     f"the probe function {self.probe._repr_inner()!r} "
                     "occurs in the expression being checked — a "
@@ -342,44 +420,24 @@ class AxiomSuite:
                     f"the probe {self.probe._repr_inner()!r} is not a "
                     "declared degree-0 scalar function on this registry"
                 )
+            # THE judge: a generic function (no other property, its name
+            # nobody else's); its refusal says why
+            require_generic_function(self.probe, avoid=tuple(exprs), registry=self.registry)
             return self.probe
-        name, suffix = "ħ", ""
-        # skip names in the expression AND names the registry already
-        # grades as something other than a scalar function (a user's
-        # 2-form generator called ħ must be neither reused nor
-        # re-declared)
-        while (
-            f"{name}{suffix}" in avoid
-            or self._scalar_degree(Symbol(f"{name}{suffix}")) not in (0, None)
-        ):
-            suffix += "′"
-        full = f"{name}{suffix}"
-        # one declaration per name and REGISTRY: a symbol already
-        # declared on this registry (by an earlier suite sharing it)
-        # is reused rather than re-declared
-        cache = getattr(self, "_probe_cache", None)
-        if cache is None:
-            cache = self._probe_cache = {}
-        if full not in cache:
-            sym = Symbol(full)
-            if self._scalar_degree(sym) == 0:
-                cache[full] = sym
-            else:
-                (cache[full],) = functions(full, registry=self.registry)
-        return cache[full]
+        return fresh_generic_function(avoid=tuple(exprs), hint="ħ", registry=self.registry).atom
 
     def _scalar_degree(self, sym) -> Optional[int]:
         """The registry's declared degree of ``sym`` as an int, or
         ``None`` when undeclared / symbolic."""
-        from jacopy.core.properties import Graded
+        from jacopy.central.objects.kind import declared_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
 
         if self.registry is None:
             return None
-        prop = self.registry.get(sym, Graded)
-        if prop is None:
+        degree = declared_degree(sym, self.registry)
+        if degree is None:
             return None
         try:
-            return prop.degree.as_int()
+            return degree.as_int()
         except ValueError:
             return None
 
@@ -407,16 +465,16 @@ class AxiomSuite:
         self.last_engine = eng
         return eng
 
-    def _evaluate(self, comp: Expr, slot, *, avoid: Optional[set] = None) -> Expr:
+    def _evaluate(self, comp: Expr, slot: Slot, *, avoid: Optional[set] = None) -> Expr:
         """The scalar/evaluated face of one component, on evaluation
         symbols FRESH with respect to ``comp`` (names not occurring in
         it)."""
         avoid = self._names_in(comp) if avoid is None else avoid
         if slot.kind == "vector":
-            return Act(comp, self._fresh_probe(avoid))
+            return Act(comp, self._fresh_probe(avoid, (comp,)))
         if slot.kind == "function":
             return comp
-        k = slot.degree
+        k = _slot_degree(slot)
         if k == 0:
             return comp
         slots = self._fresh_vectors(k, avoid)
@@ -429,24 +487,15 @@ class AxiomSuite:
     def _zero_by_components(
         self, axiom: str, diff: GeneralizedSection
     ) -> SuiteReport:
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
 
         rep = SuiteReport(axiom)
         for comp, slot in zip(diff, diff.type):
             node = self._evaluate(comp, slot)
             eng = self.engine_for(node)
             t = time.time()
-            residual = self._normalize(eng, node)
-            ok = residual == Integer(0)
-            rep.results.append(
-                CheckResult(
-                    axiom,
-                    slot.label,
-                    "CLOSED" if ok else "RESIDUAL",
-                    time.time() - t,
-                    residual=None if ok else residual,
-                )
-            )
+            res = self._normalize(eng, node)
+            rep.results.append(self._check(axiom, slot.label, node, res, time.time() - t))
         return rep
 
     # ---- the axioms ----------------------------------------------- #
@@ -486,7 +535,7 @@ class AxiomSuite:
         ``lie_R`` of the data, checked per pairing component (a
         scalar component directly, a ``k``-form component on ``k``
         fresh vector slots)."""
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
         from jacopy.research.sections import Slot
 
         if self.data.pairing is None or self.data.lie_R is None:
@@ -515,17 +564,10 @@ class AxiomSuite:
             node = self._evaluate(comp, slot)
             eng = self.engine_for(node)
             t = time.time()
-            residual = self._normalize(eng, node)
-            ok = residual == Integer(0)
-            rep.results.append(
-                CheckResult(
-                    "metric invariance",
-                    slot.label if k else f"pairing component {i + 1} (scalar)",
-                    "CLOSED" if ok else "RESIDUAL",
-                    time.time() - t,
-                    residual=None if ok else residual,
-                )
-            )
+            res = self._normalize(eng, node)
+            rep.results.append(self._check("metric invariance",
+                                           slot.label if k else f"pairing component {i + 1} (scalar)",
+                                           node, res, time.time() - t))
         return rep
 
     def anchor_morphism(
@@ -534,25 +576,16 @@ class AxiomSuite:
         """``ρ([e₁,e₂]) = [ρe₁, ρe₂]_Lie`` (probed); a residual here
         is the *obstruction* (the Poisson condition's analogue)."""
         from jacopy.central.tangent.lie_bracket import lie_bracket
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
 
         br, rho = self.data.bracket, self.data.anchor
         body = Sum(rho(br(e1, e2)), Neg(lie_bracket(rho(e1), rho(e2))))
-        node = Act(body, self._fresh_probe(self._names_in(body)))
+        node = Act(body, self._fresh_probe(self._names_in(body), (body,)))
         eng = self.engine_for(node)
         t = time.time()
-        residual = self._normalize(eng, node)
-        ok = residual == Integer(0)
+        res = self._normalize(eng, node)
         rep = SuiteReport("anchor morphism")
-        rep.results.append(
-            CheckResult(
-                "anchor morphism",
-                "ρ on probe",
-                "CLOSED" if ok else "RESIDUAL",
-                time.time() - t,
-                residual=None if ok else residual,
-            )
-        )
+        rep.results.append(self._check("anchor morphism", "ρ on probe", node, res, time.time() - t))
         return rep
 
     def jacobi(
@@ -583,20 +616,15 @@ class AxiomSuite:
             eng = self.engine_for(node)
             t = time.time()
             try:
-                chain, _ = prove_with_bracket_identities(
+                res = prove_with_bracket_identities(
                     node,
                     Integer(0),
-                    self._fresh_probe(avoid),
+                    self._fresh_probe(avoid, (comp,)),
                     registry=self.registry,
                     engine=eng,
                     max_steps=max_steps,
                 )
-                rep.results.append(
-                    CheckResult(
-                        "Leibniz-Jacobi", slot.label, "CLOSED",
-                        time.time() - t, steps=len(chain.steps),
-                    )
-                )
+                rep.results.append(self._check("Leibniz-Jacobi", slot.label, node, res, time.time() - t))
             except ProofFailure as exc:
                 rep.results.append(
                     CheckResult(

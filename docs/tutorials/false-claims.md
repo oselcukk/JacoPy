@@ -48,7 +48,7 @@ not proved; residual: Y(⟨omega, X⟩)
 $Y(\omega(X))$. The `ProofResult` driver reports the same thing as a status:
 
 ```python
-result = prove(tangent_engine(registry=reg), lhs, claim, registry=reg)
+result = prove(lhs, claim, engine=tangent_engine(registry=reg), registry=reg)
 print(result.status)
 print(result.residual)
 ```
@@ -68,7 +68,7 @@ is exactly the term we left out. JacoPy confirms this:
 
 ```python
 missing = P(d(i_X(omega)), Y)
-print(prove(tangent_engine(registry=reg), result.residual, missing, registry=reg).status)
+print(prove(result.residual, missing, engine=tangent_engine(registry=reg), registry=reg).status)
 ```
 
 ```text
@@ -79,7 +79,7 @@ The same happens with a sign error, where the residual is twice the missing term
 
 ```python
 sign_error = P(i_X(d(omega)), Y) - P(d(i_X(omega)), Y)
-print(prove(tangent_engine(registry=reg), lhs, sign_error, registry=reg).residual)
+print(prove(lhs, sign_error, engine=tangent_engine(registry=reg), registry=reg).residual)
 ```
 
 ```text
@@ -128,8 +128,8 @@ print("rhs at (1, 2, -1):", rhs_value.subs(point))
 
 ```text
 model: R^3 seed=909666996476491335
-lhs at (1, 2, -1): 1972
-rhs at (1, 2, -1): 946
+lhs at (1, 2, -1): -837
+rhs at (1, 2, -1): -864
 ```
 
 Two different numbers: the claim is false in this model, hence false in general.
@@ -158,7 +158,7 @@ closed identity is also checked numerically: if the oracle refutes a closure,
 guards against a faulty rewrite rule, including one you wrote yourself.
 
 ```python
-result = prove(tangent_engine(registry=reg), lhs, correct, registry=reg, oracle="strict")
+result = prove(lhs, correct, engine=tangent_engine(registry=reg), registry=reg, oracle="strict")
 print(result.status)
 ```
 

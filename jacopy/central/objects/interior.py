@@ -41,10 +41,15 @@ class Interior(Derivation):
         The vector field to contract with (usually a
         :class:`~jacopy.central.objects.vector_field.VectorField`).
     name
-        Optional display name; defaults to ``"ι_X"``.
+        Optional display name; defaults to ``"ι_X"``. Presentation
+        only: ``interior(X, name="i") == interior(X)``, and every
+        rebuild keeps the custom name.
     """
 
     __slots__ = ("_vector",)
+
+    #: Parametric operator: ``X`` is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
 
     #: Evaluation protocol (:func:`~jacopy.core.multi_eval.
     #: admits_alternation`): ``ι_X ω`` is alternating iff ``ω`` is.
@@ -53,13 +58,16 @@ class Interior(Derivation):
     def __init__(self, X: Expr, *, name: Optional[str] = None) -> None:
         if not isinstance(X, Expr):
             raise TypeError("Interior requires an Expr vector field")
-        display = name if name is not None else f"ι_{X._repr_inner()}"
-        super().__init__(display, degree=-1)
+        super().__init__("ι", degree=-1)
+        self._init_display(name, f"ι_{X._repr_inner()}")
         self._vector = X
 
     @property
     def vector(self) -> Expr:
         return self._vector
+
+    #: ``ι_X α`` IS ``⟨α, X⟩``: the vector is written AFTER the form operand
+    written_before_operand = ()
 
     # Slot protocol: the vector is a rewritable slot, so
     # engine rules can normalize INSIDE it (e.g. a sharp whose form
@@ -70,10 +78,14 @@ class Interior(Derivation):
         return (self._vector,)
 
     def with_slots(self, X: Expr) -> "Interior":
-        return Interior(X)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, Interior(X, name=rebuilt_display_name(self, (X,))))
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._vector)
+        return (self._degree, self._vector)
 
 
 def interior(X: Expr, *, name: Optional[str] = None) -> Interior:

@@ -129,42 +129,43 @@ class TestInteriorRules:
 class TestCartanRelations:
     def test_magic_on_functions(self, setup):
         reg, X, _, _, f, _ = setup
-        assert prove_cartan_magic_on_functions(X, f, registry=reg).steps
+        assert prove_cartan_magic_on_functions(X, f, registry=reg).require().steps
 
     def test_magic_on_one_forms(self, setup):
         """The centerpiece: v2's axiom, proved here from definitions."""
         reg, X, Y, *_ = setup
         (w,) = forms("ω", degree=1)
-        assert prove_cartan_magic_on_one_forms(w, X, Y, registry=reg).steps
+        assert prove_cartan_magic_on_one_forms(w, X, Y, registry=reg).require().steps
 
     def test_L_commutes_with_d(self, setup):
         reg, X, Y, _, f, _ = setup
         assert prove_L_commutes_with_d_on_functions(
             X, f, Y, registry=reg
-        ).steps
+        ).require().steps
 
     def test_L_iota_commutator(self, setup):
         reg, X, Y, *_ = setup
         (w,) = forms("ω", degree=1)
-        assert prove_L_iota_commutator(w, X, Y, registry=reg).steps
+        assert prove_L_iota_commutator(w, X, Y, registry=reg).require().steps
 
     def test_L_L_commutator_on_functions(self, setup):
         reg, X, Y, _, f, _ = setup
-        assert prove_L_L_commutator_on_functions(X, Y, f, registry=reg).steps
+        assert prove_L_L_commutator_on_functions(X, Y, f, registry=reg).require().steps
 
     def test_L_L_commutator_on_one_forms(self, setup):
         reg, X, Y, Z, f, _ = setup
         (w,) = forms("ω", degree=1)
-        chain, used = prove_L_L_commutator_on_one_forms(
+        _res = prove_L_L_commutator_on_one_forms(
             w, X, Y, Z, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) >= 1  # needed a vector-level bracket identity
 
     def test_iota_anticommute(self, setup):
         reg, X, Y, *_ = setup
         (w2,) = forms("η", degree=2)
-        assert prove_iota_anticommute(w2, X, Y, registry=reg).steps
+        assert prove_iota_anticommute(w2, X, Y, registry=reg).require().steps
 
     def test_wrong_magic_fails(self, setup):
         """Sanity: magic with a dropped term must not close."""
@@ -187,9 +188,10 @@ class TestDSquaredZeroHigher:
     def test_one_forms_close_with_one_identity(self, setup):
         reg, X, Y, Z, f, _ = setup
         (w,) = forms("ω", degree=1)
-        chain, used = prove_d_squared_zero_on_one_forms(
+        _res = prove_d_squared_zero_on_one_forms(
             w, X, Y, Z, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == 1  # one rearranged-Jacobi instance
         assert used[0].rhs == Integer(0)
@@ -202,9 +204,10 @@ class TestDSquaredZeroHigher:
         ddw2 = MultiEval(
             d(d(w2)), X, Y, Z, W, alternating=True, slot_kind="vector"
         )
-        chain, used = prove_with_bracket_identities(
+        _res = prove_with_bracket_identities(
             ddw2, Integer(0), f, registry=reg, max_repairs=8
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == 4  # one Jacobi instance per fixed slot
 
@@ -226,10 +229,10 @@ class TestDSquaredZeroHigher:
         reg, X, Y, _, f, _ = setup
         (w,) = forms("ω", degree=1)
         lhs = Pairing(w, lie_bracket(X, Y))
+        res = prove_with_bracket_identities(lhs, Integer(0), f, registry=reg)
+        assert res.status == "RESIDUAL"
         with pytest.raises(ProofFailure):
-            prove_with_bracket_identities(
-                lhs, Integer(0), f, registry=reg
-            )
+            res.require()
 
 
 # --------------------------------------------------------------------- #
@@ -250,3 +253,60 @@ class TestRegistration:
             "iota_anticommute",
         }
         assert all(t.name in book for t in thms)
+
+
+# --------------------------------------------------------------------- #
+# K-SAG F25 round 2 (lane P): the repair lemmas are replayed records    #
+# --------------------------------------------------------------------- #
+
+
+def test_d_squared_on_one_forms_lemmas_are_replayed_and_true():
+    """The repair loop's bracket identities are proved as OBJECT equalities
+    by agreement on a certified generic function (THE kernel's chain,
+    cited without allow_legacy): the result is CLOSED with no unverified
+    record, and every lemma and the theorem agree with the model oracle.
+    The false twin (a dropped Jacobi term) stays RESIDUAL and the oracle
+    refutes it."""
+    pytest.importorskip("sympy")
+    from jacopy.central.tangent.cartan import prove_d_squared_zero_on_one_forms, prove_with_bracket_identities
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.oracle.check import check_equal
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    (w,) = forms("ω", degree=1)
+    res = prove_d_squared_zero_on_one_forms(w, X, Y, Z, f, registry=reg)
+    assert res.closed and res.lemmas
+    assert all(t.chain_replayed for t in res.lemmas)
+    assert not any(a.kind in ("legacy", "unreplayed") for a in res.requires)
+    for t in res.lemmas:
+        assert check_equal(t.lhs, t.rhs, registry=reg).verdict == "AGREE", t.name
+    assert check_equal(res.goal.lhs, res.goal.rhs, registry=reg).verdict == "AGREE"
+    ddw = MultiEval(d(d(w)), X, Y, Z, alternating=True, slot_kind="vector")
+    wrong = Pairing(w, lie_bracket(X, lie_bracket(Y, Z)))
+    twin = prove_with_bracket_identities(ddw, wrong, f, registry=reg)
+    assert twin.status == "RESIDUAL"
+    assert check_equal(ddw, wrong, registry=reg).verdict == "DISAGREE"
+
+
+def test_wrong_fix_a_narrative_lemma_would_not_close():
+    """Wrong-fix control: the record the repair loop USED to build (V = 0
+    claimed with the function-level chain V(f) = 0) does not replay, so a
+    citation of it needs allow_legacy and the verdict is UNVERIFIED."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.result import prove
+    from jacopy.proof.theorems import Theorem, TheoremDefinition
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    V = Sum(lie_bracket(X, lie_bracket(Y, Z)), lie_bracket(Y, lie_bracket(Z, X)),
+            lie_bracket(Z, lie_bracket(X, Y)))
+    sub = prove(Act(V, f), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
+    assert sub.closed
+    old = Theorem("old", "V = 0", V, Integer(0), sub.chain).with_structural_requires(reg)
+    assert not old.chain_replayed
+    eng = ExpansionEngine([TheoremDefinition(old, allow_legacy=True)])
+    assert prove(V, Integer(0), engine=eng, registry=reg).status == "UNVERIFIED"

@@ -85,6 +85,19 @@ class PVector(Atom):
     def bundle(self) -> Bundle:
         return self._bundle
 
+    def with_name(self, name: str) -> "PVector":
+        """The same multivector under another name (binding contract,
+        :func:`jacopy.core.binding.renamed_atom`). Defined for exactly
+        this class: a subclass whose name carries structure must give
+        its own."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        if type(self) is not PVector:
+            from jacopy.errors import JacoPyTypeError
+
+            raise JacoPyTypeError(f"{type(self).__name__} does not define with_name")
+        return rebuilt_as(self, PVector(name, degree=self._degree, bundle=self._bundle))
+
     def _key(self) -> Any:
         return (self._name, self._degree, self._bundle)
 

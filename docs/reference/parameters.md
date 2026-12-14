@@ -19,7 +19,7 @@ are read from the source of the current version.
 | `reg.scope()` | context manager on `PropertyRegistry` | | every declaration made inside the block is rolled back at the end | [Objects](../howto/objects.md) |
 | `reg.axioms([...])` | context manager on `PropertyRegistry` | | inside the block only the listed property types are visible | [Objects](../howto/objects.md) |
 | `declare=` | `jacopy.central.algebroid.algebroid`; `poisson_structure`, `nambu_structure` | `()` | the axioms the structure satisfies, as atomic names (`DECLARATIONS`) or level names (`LEVELS`, for example `"leibniz"` = right Leibniz + Jacobi) | [Algebroids](../howto/algebroids.md), [Poisson](../howto/poisson.md) |
-| `anchor_name=` | `algebroid` | `"ρ"` | the printed name of the anchor | [Algebroids](../howto/algebroids.md) |
+| `anchor_name=` | `algebroid` | `"ρ"` | the anchor map (identity: `ρ(u)` and `σ(u)` of two anchors are different vector fields); on a tangent bundle (`TangentBundle`) `algebroid()` writes only the identity anchor, by the default name: another `anchor_name` (`"id"` included) is refused (such a structure exists mathematically, e.g. $(TM, 0, 0)$); write its calculus, `BracketCalculus(name, anchor=…, bracket=…, bundle=TM)`, or build the abstract structure on a `Bundle` (not a `TangentBundle`) | [Algebroids](../howto/algebroids.md) |
 
 ## Engines
 
@@ -37,20 +37,21 @@ are read from the source of the current version.
 | Parameter | Accepted by | Default | Meaning | See |
 |---|---|---|---|---|
 | `engine=` | `jacopy.show_equal`, `jacopy.prove`, every `Strategy.prove`, `prove_equivalence`, `prove_jacobi`, `prove_operator_equation`, `diagnose` | `None` (`default_engine()`, the structural rule only) | the rules a proof may use | [Running proofs](../howto/running-proofs.md) |
+| `method=` | `jacopy.prove` | `"expand"` | `"expand"` (normalize both sides and compare), `"search"` (`SearchStrategy(prefer=prefer)`) or a `Strategy` instance; whichever proposes the chain, the proof kernel decides | [Running proofs](../howto/running-proofs.md) |
 | `strategy=` | `jacopy.show_equal`, `prove_equivalence`, `prove_jacobi` | `None` (`ExpandAndSimplify()`) | the strategy object that orders the rules | [Choosing a proof strategy](../howto/proof-strategies.md) |
-| `prefer=` | `jacopy.prove`; `SearchStrategy` | `None` (no search); `"shortest"` on `SearchStrategy` | `"shortest"`, `"readable"` or `"elementary"` (`jacopy.proof.SCORERS`); any other value raises `ValueError` | [Choosing a proof strategy](../howto/proof-strategies.md) |
-| `max_depth=` | `SearchStrategy`; `jacopy.prove` with `prefer` | `12` | the largest number of moves in a proof | [Choosing a proof strategy](../howto/proof-strategies.md#bounding-the-search) |
+| `prefer=` | `jacopy.prove` (with `method="search"` only); `SearchStrategy` | `None`; `"shortest"` on `SearchStrategy` and for `method="search"` | `"shortest"`, `"readable"` or `"elementary"` (`jacopy.proof.SCORERS`); any other value, or `prefer` with another method, raises `ValueError` | [Choosing a proof strategy](../howto/proof-strategies.md) |
+| `max_depth=` | `SearchStrategy` (pass it as `jacopy.prove(..., method=SearchStrategy(...))`) | `12` | the largest number of moves in a proof | [Choosing a proof strategy](../howto/proof-strategies.md#bounding-the-search) |
 | `max_states=` | as above | `5000` | distinct expressions explored before the beam fallback takes over | as above |
 | `beam_width=` | as above | `32` | candidates kept per level by the beam fallback | as above |
 | `max_solutions=` | as above | `16` | proofs collected before the best is returned | as above |
 | `sub_strategy=` | `AgreementOnGenerators`, `prove_operator_equation` | `None` (`ExpandAndSimplify()`) | the strategy used on each generator | [Choosing a proof strategy](../howto/proof-strategies.md) |
 | `max_steps=` | `ExpandAndSimplify().prove` | `1024` | rule applications per expansion pass; exhaustion raises `RuntimeError` | [Choosing a proof strategy](../howto/proof-strategies.md#the-strategy-classes) |
-| `max_steps=` | `jacopy.proof.result.prove` | `1024` | rule applications for both sides together; exhaustion gives the status `BUDGET` | [Running proofs](../howto/running-proofs.md#reading-the-result) |
-| `max_steps=` | `ExpansionEngine.expand`, `jacopy.normalize` | `1024` | rule applications per expansion; `expand` raises `RuntimeError` when it runs out, `normalize` never raises and reports `stopped_by` | [Running proofs](../howto/running-proofs.md) |
+| `max_steps=` | `jacopy.prove` | `1024` | rule applications for both sides together; exhaustion gives the status `BUDGET` | [Running proofs](../howto/running-proofs.md#reading-the-result) |
+| `max_steps=` | `ExpansionEngine.expand`, `jacopy.normalize` | `1024` | rule applications per expansion; `expand` raises `RuntimeError` when it runs out, `normalize` never raises and reports `stopped_by` (a `StopReason`); `NormalForm.require` and the package normal-form helpers raise `NormalizationBudgetExceeded` | [Running proofs](../howto/running-proofs.md) |
 | `max_steps=`, `max_rounds=` | theorem builders of `jacopy.packages` and `jacopy.research.AxiomSuite` | builder-specific, for example `20000`, `30000`, `60000` | the budget of the expansion inside the builder; raise it only if a builder stops on its budget | [Poisson](../howto/poisson.md), [Generalized geometry](../howto/generalized-geometry.md) |
-| `rounds=`, `passes=`, `inner_rounds=`, `record=`, `stop_when=` | `jacopy.normalize` | `10`, `("product_rule", "simplify")`, `None`, `False`, `None` | outer rounds, the passes run after each expansion, an optional inner fixed point, whether to keep the steps, an early-stop predicate | [Running proofs](../howto/running-proofs.md) |
-| `generality=` | `jacopy.proof.result.prove`, `jacopy.Theorem` | `"generic-function"` | one of `jacopy.proof.GENERALITY_TAGS`: `"operator-level"`, `"generic-function"`, `"symbolic-p"`, `"instance"` | [Running proofs](../howto/running-proofs.md) |
-| `simplify_normal_forms=` | `jacopy.proof.result.prove` | `True` | run the simplifier on each side's normal form before comparing | [Running proofs](../howto/running-proofs.md) |
+| `rounds=`, `passes=`, `inner_rounds=`, `record=`, `stop_when=` | `jacopy.normalize` | `10`, `("product_rule", "simplify")`, `None`, `False`, `None` | outer rounds, the passes run after each expansion, an optional inner fixed point (an inner loop that does not settle stops with `stopped_by == "inner-rounds"`), whether to keep the steps, an early-stop predicate; the result's `converged` (there is no `exhausted`) says whether it is a fixpoint | [Running proofs](../howto/running-proofs.md) |
+| `generality=` | `jacopy.prove`, `jacopy.Theorem` | `"generic-function"` | one of `jacopy.proof.GENERALITY_TAGS`: `"operator-level"`, `"generic-function"`, `"symbolic-p"`, `"instance"` | [Running proofs](../howto/running-proofs.md) |
+| `simplify_normal_forms=` | `jacopy.prove` (`method="expand"`) | `True` | run the simplifier in each side's normalization (the product rule always runs: every prove entry point shares one pipeline) | [Running proofs](../howto/running-proofs.md) |
 
 Two cases are easy to miss. `jacopy.prove` without `prefer` runs `ExpandAndSimplify` and
 ignores every other keyword, including the search options and `oracle=`. With `prefer` it
@@ -89,7 +90,7 @@ passes the extra keywords to `SearchStrategy`, which rejects `oracle=` with `Typ
 
 | Setting | Where | Default | Meaning | See |
 |---|---|---|---|---|
-| `oracle=` | `jacopy.show_equal`, `jacopy.proof.result.prove` | `None` (current mode) | `"off"`, `"warn"` or `"strict"` for this call | [Oracle](../howto/oracle.md#settings) |
+| `oracle=` | `jacopy.show_equal`, `jacopy.prove` | `None` (current mode) | `"off"`, `"warn"` or `"strict"` for this call | [Oracle](../howto/oracle.md#settings) |
 | `oracle_mode(mode)` | `jacopy.oracle.hook` | | the mode for a block of code | as above |
 | `samples=`, `seed=`, `timeout=` | `jacopy.oracle.check_equal` (and `check_chain`) | `2`, `0`, `20.0` | models per check, base seed, seconds allowed | as above |
 | `--oracle=off\|warn\|strict` | pytest, in the JacoPy test suite | `off` (or `JACOPY_ORACLE`) | run the oracle on every closed equation | [Testing](../development/testing.md) |

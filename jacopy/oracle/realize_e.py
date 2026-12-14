@@ -18,9 +18,14 @@ Conventions (each matched to the library, cited at the realizer):
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
+from jacopy.core.trust import is_tangent_bundle
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import library_declarations
 
 from jacopy.central.algebroid.context import (
     AlgebroidBracket,
+    AlgebroidCarrier,
     AnchoredVF,
     CoboundaryForm,
     EMetric,
@@ -42,13 +47,14 @@ from jacopy.oracle.realize import (
     add,
     as_form,
     as_vec,
+    atom_key,
     is_scalar,
     is_zero,
     kind,
     norm,
     register,
 )
-from jacopy.oracle.values import EFormV, FormV, SecV, VecV
+from jacopy.oracle.values import EFormV, FormV, SecV, VecV, position_of
 
 # --------------------------------------------------------------------- #
 # Helpers                                                                #
@@ -58,7 +64,7 @@ from jacopy.oracle.values import EFormV, FormV, SecV, VecV
 def as_sec(v, bundle, path=()):
     """The components of a section of ``bundle`` (0 → zero section)."""
     if isinstance(v, SecV):
-        if v.b != bundle:
+        if not _same_bundle_id(v.b, bundle):
             raise Unsupported("section[bundle mismatch]", path, f"{v.b!r} ≠ {bundle!r}")
         return v.c
     if is_scalar(v) and v.is_zero:
@@ -79,6 +85,68 @@ def _structure(env, name, path):
     return st, env.model.bundle_of(name)
 
 
+# The oracle's OWN reading of a node's identity (K-SAG phase 2.5, lane K):
+# the node's recorded fields — name, carrier bundle, anchor, metric name,
+# referenced structure, map — are compared here with what THIS model built
+# for that name, by bundle identity and plain field equality. The library's
+# identity predicates (owned_by, Frame.owns, …) are never asked
+# (tests/test_contract_identity_by_name.py forbids it): an engine bug in
+# them must be falsifiable, not mirrored.
+
+
+def _node_structure(e, env, path, *, any_anchor=False):
+    """``(structure, bundle)`` the node is OF, or UNSUPPORTED when its own
+    identity is not the modeled structure's (another bundle or anchor under
+    the same name: a structure this model does not contain)."""
+    name = e.algebroid_name
+    st, b = _structure(env, name, path)
+    c = getattr(e, "carrier", None)
+    if c is not None:
+        if not _same_bundle_id(c.bundle, b):
+            raise Unsupported("algebroid[foreign carrier: bundle]", path, name)
+        if not any_anchor and c.anchor_name != env.model.anchors.get(name, "ρ"):
+            raise Unsupported("algebroid[foreign carrier: anchor]", path, name)
+    return st, b
+
+
+def _calculus_structure(e, alg, env, path):
+    """``(structure, bundle)`` of the algebroid whose calculus an operator
+    (``d_E``, ``L^E``) belongs to, or UNSUPPORTED when the operator's own
+    structure fields (its calculus' algebroid: bundle, anchor) are not the
+    modeled structure's — a same-named algebroid this model does not
+    contain (K-SAG F25-I, M-1). Read from the operator's fields, never by a
+    library identity predicate."""
+    st, b = _structure(env, alg, path)
+    owner = getattr(e, "structure", None)
+    if owner is None:
+        raise Unsupported("algebroid[calculus without a structure]", path, alg)
+    if getattr(owner, "name", None) != alg or not _same_bundle_id(getattr(owner, "bundle", None), b):
+        raise Unsupported("algebroid[foreign calculus: bundle]", path, alg)
+    if getattr(owner, "anchor_name", None) != env.model.anchors.get(alg, "ρ"):
+        raise Unsupported("algebroid[foreign calculus: anchor]", path, alg)
+    return st, b
+
+
+def _own_anchor(e, env) -> bool:
+    """The node's anchor is the modeled structure's anchor (by the node's
+    own anchor field, never by a library predicate)."""
+    return getattr(e, "anchor_name", None) == env.model.anchors.get(e.algebroid_name, "ρ")
+
+
+def _own_metric(e, env) -> bool:
+    """The node is the modeled structure's fibre metric ``g``: metric name
+    ``g`` and — when it references a structure — that structure's
+    declarations are the modeled ones (J-512: a rank-0 and a rank ≥ 1
+    algebroid have different metrics)."""
+    if e.metric_name != "g":
+        return False
+    struct = getattr(e, "algebroid", None)
+    if struct is None:
+        return True
+    want = env.model.declared.get(e.algebroid_name)
+    return want is not None and frozenset(library_declarations(struct) or ()) == want
+
+
 def _basis(R, r, a):
     return tuple(R.one() if i == a else R.zero() for i in range(r))
 
@@ -90,9 +158,28 @@ def _oneform_comps(om: EFormV, R, r):
 
 
 def _index(env, label, path):
+    """The value of an index label in this run, as a LABEL value (a frame
+    holds ``index_base … index_base+rank−1``): a position label is the
+    integer it names (a constant, never assigned); a name is the run's
+    assignment, or the value its enclosing sum gives it."""
+    position = position_of(label)
+    if position is not None:
+        return position
     if label not in env.indices:
         raise Unsupported("FrameIndex[unassigned]", path, label)
     return env.indices[label]
+
+
+def _slot(env, base, label, n, path):
+    """The model's 0-based slot of ``label`` on a frame whose declared first
+    position is ``base`` (the node's own ``index_base``): its value minus
+    the base; a value the frame does not hold is not modelled."""
+    if type(base) is not int:
+        raise Unsupported("FrameIndex[no index base]", path, label)
+    k = _index(env, label, path) - base
+    if not 0 <= k < n:
+        raise Unsupported("FrameIndex[out of range]", path)
+    return k
 
 
 # --------------------------------------------------------------------- #
@@ -101,15 +188,15 @@ def _index(env, label, path):
 
 
 def _section_atom(e, env, path):
-    return env.model.section(e.bundle, ("VectorField", e.name))
+    return env.model.section(e.bundle, atom_key(e))
 
 
 def _eform_atom(e, env, p, path):
     if p == 0:
-        return env.model.eform(e.bundle, ("Form", e.name), 0)
+        return env.model.eform(e.bundle, atom_key(e), 0)
     if p > env.model.rank(e.bundle, path):
         return env.R.zero()
-    return env.model.eform(e.bundle, ("Form", e.name), p)
+    return env.model.eform(e.bundle, atom_key(e), p)
 
 
 # --------------------------------------------------------------------- #
@@ -120,15 +207,21 @@ def _eform_atom(e, env, p, path):
 @register(AnchoredVF)
 def _anchored(e, env, path):
     """``ρ(u) = u^a ρ_a`` — a vector field on M."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path, any_anchor=True)  # the anchor is decided below
     u = _sec(env.value(e.section, path + ("section",)), env, b, path)
+    if not _own_anchor(e, env):
+        # another anchor σ of the same bundle: an INDEPENDENT random bundle
+        # map E → TM (so σ(u) = ρ(u) is refuted, never mirrored)
+        # keyed by the anchor's whole identity (its carrier: algebroid name,
+        # bundle, anchor name), never by the anchor name alone (K-SAG F25-I)
+        return VecV(_phi(env, ("anchor", e.algebroid_name, e.anchor_name), b, True, u))
     return VecV(st.anchor(u))
 
 
 @register(AlgebroidBracket)
 def _algebroid_bracket(e, env, path):
     """``[u, v]_E`` — the model's ℝ-bilinear bracket (a section)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u = _sec(env.value(e.u, path + ("u",)), env, b, path)
     v = _sec(env.value(e.v, path + ("v",)), env, b, path)
     return SecV(b, st.bracket(u, v))
@@ -145,7 +238,7 @@ def _jacobiator(e, env, path):
         br = lambda a, b: V.vf_bracket(R, a, b)  # noqa: E731
         out = [x - y - z for x, y, z in zip(br(u, br(v, w)), br(br(u, v), w), br(v, br(u, w)))]
         return VecV(out)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v, w = (_sec(x, env, b, path) for x in vals)
     br = st.bracket
     out = [x - y - z for x, y, z in zip(br(u, br(v, w)), br(br(u, v), w), br(v, br(u, w)))]
@@ -172,11 +265,21 @@ def _mapped_section(e, env, path):
         return R.zero()
     else:
         raise Unsupported(f"MappedSection[{kind(s)}]", path)
-    M = env.model.section_map(e.map_name, b, e.tangent)
+    M = env.model.section_map(_map_key(e), b, e.tangent)
     out = _matvec(M, u, R)
     if e.tangent:
         return VecV(out)
     return VecV(out) if b is None else SecV(b, out)
+
+
+def _map_key(e):
+    """The oracle's key of a node's map: the map's own identity fields
+    (name, source, target bundles) when it records a map, else its name."""
+    m = getattr(e, "map", None)
+    if m is None or type(m) is AlgebroidCarrier:
+        return ("name", e.map_name)
+    # bundles are keys by their library identity (Bundle hashes by its library key)
+    return ("map", m.name, m.source, m.target, type(m))
 
 
 def _phi(env, map_name, b, tangent, u):
@@ -192,12 +295,12 @@ def _derivator(e, env, path):
     if e.tangent:
         u, v = (as_vec(x, R, path) for x in vals)
         br = lambda a, b: V.vf_bracket(R, a, b)  # noqa: E731
-        ph = lambda a: _phi(env, e.map_name, None, True, a)  # noqa: E731
+        ph = lambda a: _phi(env, _map_key(e), None, True, a)  # noqa: E731
         out = [x - y - z for x, y, z in zip(ph(br(u, v)), br(ph(u), v), br(u, ph(v)))]
         return VecV(out)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v = (_sec(x, env, b, path) for x in vals)
-    ph = lambda a: _phi(env, e.map_name, b, False, a)  # noqa: E731
+    ph = lambda a: _phi(env, _map_key(e), b, False, a)  # noqa: E731
     br = st.bracket
     out = [x - y - z for x, y, z in zip(ph(br(u, v)), br(ph(u), v), br(u, ph(v)))]
     return SecV(b, out)
@@ -205,19 +308,23 @@ def _derivator(e, env, path):
 
 @register(Predator)
 def _predator(e, env, path):
-    """``P_Φ(u,v) = Φ[u,v]_E − [Φu, Φv]_Lie`` for ``Φ: E → TM``; the
-    anchor's own name means ``Φ = ρ`` (operators.py
-    PredatorExpansionDefinition). An uncertified ``Φ`` (``tangent``
-    False) has no vector-field images: UNSUPPORTED."""
+    """``P_Φ(u,v) = Φ[u,v]_E − [Φu, Φv]_Lie`` for ``Φ: E → TM``; ``Φ = ρ``
+    only when the node records the ANCHOR ITSELF as its map (the
+    algebroid's carrier, built by ``anchor_predator``) and that anchor is
+    the modeled one — a section map is an independent random map whatever
+    its name (T2a-S4). An uncertified ``Φ`` (``tangent`` False) has no
+    vector-field images: UNSUPPORTED."""
     R = env.R
     if not e.tangent:
         raise Unsupported("Predator[uncertified target]", path)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v = (_sec(env.value(s, path + (i,)), env, b, path) for i, s in enumerate(e.sections))
-    if e.map_name == env.model.anchors.get(e.algebroid_name):
+    m = getattr(e, "map", None)
+    if (type(m) is AlgebroidCarrier and m.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")
+            and _same_bundle_id(m.bundle, b)):
         ph = st.anchor
     else:
-        ph = lambda a: _phi(env, e.map_name, b, True, a)  # noqa: E731
+        ph = lambda a: _phi(env, _map_key(e), b, True, a)  # noqa: E731
     out = [x - y for x, y in zip(ph(st.bracket(u, v)), V.vf_bracket(R, ph(u), ph(v)))]
     return VecV(out)
 
@@ -225,7 +332,7 @@ def _predator(e, env, path):
 @register(CoboundaryForm)
 def _coboundary(e, env, path):
     """``Df`` with ``⟨Df, u⟩ = ρ(u)(f)`` [MC Def 3.5]."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     f = env.value(e.function, path + ("f",))
     if not is_scalar(f):
         raise Unsupported("CoboundaryForm[non-function]", path)
@@ -239,34 +346,50 @@ def _locality(e, env, path):
     """``L(ω, u, v)``: the model's C∞-trilinear locality tensor (present
     only in families where left Leibniz holds; its defining identity
     ``[fu,v] = −ρ(v)(f)u + f[u,v] + L(Df,u,v)`` is self-checked)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     om = env.value(e.form, path + ("form",))
     u = _sec(env.value(e.rewritable_slots[1], path + ("u",)), env, b, path)
     v = _sec(env.value(e.rewritable_slots[2], path + ("v",)), env, b, path)
     if is_scalar(om) and om.is_zero:
         return env.R.zero()
-    if not (isinstance(om, EFormV) and om.b == b and om.deg == 1):
+    if not (isinstance(om, EFormV) and _same_bundle_id(om.b, b) and om.deg == 1):
         raise Unsupported(f"LocalityOperator[form slot {kind(om)}]", path)
     return SecV(b, st.locality(_oneform_comps(om, env.R, st.r), u, v))
 
 
 @register(EMetric)
 def _emetric(e, env, path):
-    """``g(u, v)`` — the model's fibre metric (symmetric, non-degenerate)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    """``g(u, v)`` — the model's fibre metric (symmetric, non-degenerate);
+    another metric of the same bundle (another name, another structure) is
+    an INDEPENDENT random symmetric form."""
+    st, b = _node_structure(e, env, path)
     u = _sec(env.value(e.u, path + ("u",)), env, b, path)
     v = _sec(env.value(e.v, path + ("v",)), env, b, path)
+    if not _own_metric(e, env):
+        struct = getattr(e, "algebroid", None)
+        # the metric's whole identity: its algebroid's name (the bundle is the
+        # model key's), its metric name and its structure (K-SAG F25-I)
+        key = ("metric", e.algebroid_name, e.metric_name,
+               None if struct is None else tuple(sorted(library_declarations(struct) or ())))
+        M = env.model.section_map(key, b, False)
+        R = env.R
+        Gu = _matvec(M, u, R)
+        Gv = _matvec(M, v, R)
+        # u^T (M + M^T) v: symmetric by construction
+        return sum((Gu[i] * v[i] + Gv[i] * u[i] for i in range(len(u))), R.zero())
     return st.metric(u, v)
 
 
 @register(MetricSharp)
 def _metric_sharp(e, env, path):
     """``g⁻¹(ω)``: ``g(g⁻¹(ω), w) = ⟨ω, w⟩``."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
+    if not _own_metric(e, env):
+        raise Unsupported("MetricSharp[another metric]", path, e.metric_name)
     om = env.value(e.form, path + ("form",))
     if is_scalar(om) and om.is_zero:
         return env.R.zero()
-    if not (isinstance(om, EFormV) and om.b == b and om.deg == 1):
+    if not (isinstance(om, EFormV) and _same_bundle_id(om.b, b) and om.deg == 1):
         raise Unsupported(f"MetricSharp[{kind(om)}]", path)
     return SecV(b, st.sharp(_oneform_comps(om, env.R, st.r)))
 
@@ -291,7 +414,7 @@ def e_d(st, b, val, ctx, path=(), deadline=None):
         if f.is_zero:
             return f
         return EFormV(b, 1, lambda args: st.act(args[0], f), alt=True, ctx=ctx, label="d_E f")
-    if not (isinstance(val, EFormV) and val.b == b):
+    if not (isinstance(val, EFormV) and _same_bundle_id(val.b, b)):
         raise DomainError(f"d_E[on {kind(val)}]", path)
     p = val.deg
     om = val.fn
@@ -315,12 +438,12 @@ def e_d(st, b, val, ctx, path=(), deadline=None):
     return EFormV(b, p + 1, fn, alt=val.alt and "antisymmetric" in st.satisfied, ctx=ctx, label=f"d_E({val.label})")
 
 
-def _e_exterior_derivative(alg, env, path):
-    st, b = _structure(env, alg, path)
+def _e_exterior_derivative(alg, e, env, path):
+    st, b = _calculus_structure(e, alg, env, path)
     model = env.model
 
     def d(a):
-        if isinstance(a, (SecV, VecV, FormV, OpV)) or (isinstance(a, EFormV) and a.b != b) or not (
+        if isinstance(a, (SecV, VecV, FormV, OpV)) or (isinstance(a, EFormV) and not _same_bundle_id(a.b, b)) or not (
                 is_scalar(a) or isinstance(a, EFormV)):
             raise DomainError(f"d_E[on {kind(a)}]", path)
         return e_d(st, b, a, model, path, env.deadline)
@@ -332,9 +455,9 @@ def e_lie(st, b, X, val, ctx, path=(), deadline=None):
     R = st.R
     if is_scalar(val):
         return st.act(X, val)
-    if isinstance(val, SecV) and val.b == b:
+    if isinstance(val, SecV) and _same_bundle_id(val.b, b):
         return SecV(b, st.bracket(X, val.c))
-    if isinstance(val, EFormV) and val.b == b:
+    if isinstance(val, EFormV) and _same_bundle_id(val.b, b):
         om, p = val.fn, val.deg
 
         def fn(args):
@@ -351,7 +474,7 @@ def e_lie(st, b, X, val, ctx, path=(), deadline=None):
 
 
 def _e_lie_derivative(alg, e, env, path):
-    st, b = _structure(env, alg, path)
+    st, b = _calculus_structure(e, alg, env, path)
     X = _sec(env.value(e.vector, path + ("X",)), env, b, path)
     model = env.model
     return OpV(lambda a: norm(e_lie(st, b, X, a, model, path, env.deadline), env.R), 0, f"L^{alg}")
@@ -365,7 +488,7 @@ def _e_interior(Xv: SecV, env, path):
     def i(a):
         if is_scalar(a):
             return R.zero()
-        if isinstance(a, EFormV) and a.b == Xv.b:
+        if isinstance(a, EFormV) and _same_bundle_id(a.b, Xv.b):
             if a.deg == 1:
                 return a([u])
             om = a.fn
@@ -409,7 +532,7 @@ def _e_wedge(vals, env, path):
 
 def _frame_bundle(e):
     b = e.bundle
-    return None if getattr(b, "is_tangent", False) and b.dim is None else b
+    return None if is_tangent_bundle(b) else b  # TM in every dimension flavour: the model's TM frame
 
 
 @register(FrameField)
@@ -417,12 +540,8 @@ def _frame_field(e, env, path):
     """``e_a``: column ``a`` of a random unit upper-triangular frame of
     the bundle (det = 1); ``a`` is the run's value of the index label."""
     b = _frame_bundle(e)
-    if b is not None and getattr(b, "is_tangent", False):
-        raise Unsupported("FrameField[TM with fixed dim]", path)
     cols, _ = env.model.frame(e.base_name, b)
-    k = _index(env, e.index, path)
-    if k >= len(cols):
-        raise Unsupported("FrameIndex[out of range]", path)
+    k = _slot(env, e.index_base, e.index, len(cols), path)
     return VecV(cols[k]) if b is None else SecV(b, cols[k])
 
 
@@ -430,12 +549,8 @@ def _frame_field(e, env, path):
 def _coframe_field(e, env, path):
     """``e^a``: the dual coframe, ``⟨e^a, e_b⟩ = δ^a_b``."""
     b = _frame_bundle(e)
-    if b is not None and getattr(b, "is_tangent", False):
-        raise Unsupported("CoframeField[TM with fixed dim]", path)
     _, rows = env.model.frame(e.base_name, b)
-    k = _index(env, e.index, path)
-    if k >= len(rows):
-        raise Unsupported("FrameIndex[out of range]", path)
+    k = _slot(env, e.index_base, e.index, len(rows), path)
     if b is None:
         return norm(FormV({(i,): c for i, c in enumerate(rows[k]) if not c.is_zero}), env.R)
     from jacopy.oracle.models.algebroid import alt_form
@@ -453,9 +568,12 @@ def _kronecker(e, env, path):
 def _anholonomy(e, env, path):
     """``γ^c_ab := ⟨e^c, [e_a, e_b]⟩`` (anholonomy.py) for a TM frame."""
     R = env.R
+    if not is_tangent_bundle(e.bundle):
+        raise Unsupported("AnholonomyCoefficient[non-TM frame]", path)
     cols, rows = env.model.frame(e.frame_name, None)
-    c = _index(env, e.upper, path)
-    a, b = (_index(env, x, path) for x in e.lower)
+    base = e.frame_identity[2]  # the frame's declared first position
+    c = _slot(env, base, e.upper, len(rows), path)
+    a, b = (_slot(env, base, x, len(cols), path) for x in e.lower)
     br = V.vf_bracket(R, cols[a], cols[b])
     return sum((rows[c][i] * br[i] for i in range(R.n)), R.zero())
 
@@ -473,19 +591,23 @@ def _indexed_sum(e, env, path):
     bundle = getattr(rng, "bundle", None)
     if bundle is None:
         raise Unsupported("IndexedSum[range without bundle]", path)
-    if getattr(bundle, "is_tangent", False):
-        if bundle.dim is not None:
-            raise Unsupported("IndexedSum[TM with fixed dim]", path)
-        dim = env.R.n
+    if is_tangent_bundle(bundle):
+        dim = env.R.n  # a declared dim is the model's n (check._fixed_tm_dims)
     else:
         dim = env.model.rank(bundle, path)
-    name = getattr(e.dummy, "name", None)
-    if not isinstance(name, str):
+    if type(e.dummy) is not FrameIndex:
+        # only a frame index binds index labels; a Symbol dummy binds
+        # itself (an atom), not the labels of e_s (the binding contract,
+        # restated independently): not modelled
         raise Unsupported("IndexedSum[dummy]", path)
+    name = e.dummy.name
+    base = getattr(rng, "index_base", None)  # the frame's declared first position (the same declaration the
+    if type(base) is not int:                # library's membership judgment reads)
+        raise Unsupported("IndexedSum[range without an index base]", path)
     saved = env.indices.get(name)
     vals = []
     try:
-        for k in range(dim):
+        for k in range(base, base + dim):
             env.indices[name] = k
             vals.append(env.value(e.body, path + ("Σ", k)))
     finally:
@@ -506,7 +628,8 @@ def free_index_labels(expr, cache) -> frozenset:
     if hit is not None:
         return hit[1]
     if isinstance(expr, IndexedSum):
-        out = free_index_labels(expr.body, cache) - {getattr(expr.dummy, "name", None)}
+        bound = {expr.dummy.name} if type(expr.dummy) is FrameIndex else set()
+        out = free_index_labels(expr.body, cache) - bound
     else:
         out = set(getattr(expr, "index_names", ()) or ()) if isinstance(
             expr, (FrameField, CoframeField, KroneckerDelta, AnholonomyCoefficient)) else set()
@@ -517,7 +640,9 @@ def free_index_labels(expr, cache) -> frozenset:
         for attr in ("pi", "form", "vector", "multivector", "section", "function"):
             try:
                 v = getattr(expr, attr, None)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                if caller_interrupt(exc):
+                    raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
                 v = None
             if isinstance(v, Expr):
                 kids.append(v)

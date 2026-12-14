@@ -18,6 +18,11 @@ can reach them from the central layer:
 * :class:`DWedgeLeibnizDefinition` — graded Leibniz of ``d`` over the
   wedge (previously ``jacopy.packages.poisson.nambu``).
 
+:class:`ClosedFormDefinition` (``d(ω) = 0`` for ``ω`` declared
+``Closed``, role ``definition``) is written here: the caller's
+declaration it reads is recorded in the result's ``requires``. The three
+root engines register it.
+
 Role vs. tag: all four have the logical ROLE ``definition`` (they
 assume nothing beyond ``CARTAN_TM``; the recorded role in
 ``tests/rule_roles_inventory.json``), so no result lists them among
@@ -45,10 +50,9 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act, degree_of
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
-from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
-from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -80,26 +84,45 @@ class MagicFormulaDefinition(Definition):
             "theorem Cartan magic: L_X ω = ι_X(dω) + d(ι_X ω)"
         )
 
-    def matches(self, expr: Expr) -> bool:
-        from jacopy.algebra.derivation import degree_of
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.bracket_calculus import (
             LieDerivative,
+            belongs_to,
         )
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.core.trust import is_tangent_bundle
+        from jacopy.proof.registry_facts import current_context
 
         if not (
             isinstance(expr, Act)
             and isinstance(expr.op, LieDerivative)
-            and __import__("jacopy.central.calculus.bracket_calculus", fromlist=["belongs_to"]).belongs_to(expr.op, CARTAN_TM)
+            and belongs_to(expr.op, CARTAN_TM)
         ):
             return False
-        arg = expr.arg
-        if hasattr(arg, "wedge_degree"):
+        reg = self._registry
+        if reg is None:
+            ctx = current_context()
+            reg = ctx[0] if ctx is not None else None
+        # THE typing, not a degree: a p-VECTOR (a wedge of vector fields, a
+        # PVector) has a positive degree too, and the magic formula is a
+        # statement about FORMS (T2a M1: L_X(Y∧Z) is a Schouten bracket).
+        # The node itself is typed by kind_of, which checks the DIRECTION
+        # (a vector, a section of TM — never an E-section) as it does ι_X's:
+        # one judgment, no second one here
+        if kind_of(expr, reg).kind != "form":
             return False
-        try:
-            k = degree_of(arg, self._registry).as_int()
-        except ValueError:
+        k = kind_of(expr.arg, reg)
+        if k.kind != "form" or (k.bundle is not None and not is_tangent_bundle(k.bundle)):
             return False
-        return k is not None and k >= 1
+        p = k.concrete_degree
+        return p is not None and p >= 1
 
     def rewrite(self, expr: Expr) -> Expr:
         X = expr.op.vector
@@ -109,26 +132,20 @@ class MagicFormulaDefinition(Definition):
             d(Act(Interior(X), arg)),
         )
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.chain import ProofChain
-        from jacopy.proof.step import ProofStep
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves special cases only (functions and 1-forms at evaluation level,
+    #: prove_cartan_magic_*); the general p-form derivation is open work
+    cited_theorem = True
 
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        self.rewrite(matched),
-                        rule="Cartan magic (proven, Phase 2 + audit p ≤ 5)",
-                        justification=(
-                            "prove_cartan_magic_* close the eval-level "
-                            "statement mechanically"
-                        ),
-                    )
-                ]
-            )
+    @classmethod
+    def accepted_case(cls, site):
+        """The rule fires on forms of degree ≥ 1: the library proves the 1-form case separately (the
+        accepted theorem's record names it; K-SAG F26 labelling round)."""
+        from jacopy.central.objects.kind import kind_of
 
-        return _builder
+        if kind_of(site.arg, None).concrete_degree == 1:
+            return "jacopy.central.tangent.cartan.prove_cartan_magic_on_one_forms"
+        return None
 
 
 class LieIotaCommutatorDefinition(Definition):
@@ -145,7 +162,14 @@ class LieIotaCommutatorDefinition(Definition):
             "theorem lie-iota: ι_{[X,Y]} x = ℒ_X(ι_Y x) − ι_Y(ℒ_X x)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, Interior)
@@ -170,25 +194,20 @@ class LieIotaCommutatorDefinition(Definition):
             ),
         )
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.step import ProofStep
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves the 1-form case only (prove_L_iota_commutator); the general
+    #: derivation is open work
+    cited_theorem = True
 
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        self.rewrite(matched),
-                        rule="lie-iota Cartan relation (proven, Phase 2)",
-                        justification=(
-                            "the eval-level statement closes "
-                            "mechanically in the Cartan suite"
-                        ),
-                    )
-                ]
-            )
+    @classmethod
+    def accepted_case(cls, site):
+        """The library proves the 1-form case separately (named in the accepted theorem's record; K-SAG F26
+        labelling round)."""
+        from jacopy.central.objects.kind import kind_of
 
-        return _builder
+        if kind_of(site.arg, None).concrete_degree == 1:
+            return "jacopy.central.tangent.cartan.prove_L_iota_commutator"
+        return None
 
 
 class DSquaredZeroDefinition(Definition):
@@ -196,51 +215,123 @@ class DSquaredZeroDefinition(Definition):
     engines; ``d² = 0`` is proven on TM up to p = 5 via cited Jacobi
     instances). Registered opt-in by the
     Nambu engine, where ``d(dF∧…)`` shapes must die inside interior
-    slots."""
+    slots.
 
-    anchor = Act
+    ONE fact, every spelling (K-SAG F26-T fix round 4, no two verdicts for
+    one statement): the operator spelling of the same theorem — two
+    ADJACENT de Rham ``d`` factors of a composition (``d·d``, ``ι_X·d·d``,
+    ``2·d·d``) and a power ``d**k`` (``k ≥ 2``) — is this rule too, so
+    ``d·d = 0`` closes exactly where ``d(d(ω)) = 0`` closes: with the cited
+    theorem registered, its step tagged ``theorem`` and cited
+    (``theorems_cited``). Without it the always-on engines prove ``d² = 0``
+    on functions only (:class:`DSquaredZeroTypedDefinition`, reached by
+    ``(d·d)(f)`` through the composition's unfolding ``d(d(f))``), and the
+    operator identity, a statement for every degree, stays open."""
+
+    anchor = (Act, Product, Power)
 
     def __init__(self) -> None:
         self.name = "theorem d² = 0: d(d(x)) → 0 (proven, Phase 2/audit)"
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    @staticmethod
+    def _tm_d(x) -> bool:
         from jacopy.central.calculus.bracket_calculus import (
             ExteriorDerivative,
             belongs_to,
         )
 
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, ExteriorDerivative)
-            and belongs_to(expr.op, CARTAN_TM)
-            and isinstance(expr.arg, Act)
-            and isinstance(expr.arg.op, ExteriorDerivative)
-            and belongs_to(expr.arg.op, CARTAN_TM)
-        )
+        return isinstance(x, ExteriorDerivative) and belongs_to(x, CARTAN_TM)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        if isinstance(expr, Act):
+            return self._tm_d(expr.op) and isinstance(expr.arg, Act) and self._tm_d(expr.arg.op)
+        if isinstance(expr, Product):
+            kids = expr.children
+            return any(self._tm_d(x) and self._tm_d(y) for x, y in zip(kids, kids[1:]))
+        if isinstance(expr, Power):
+            k = expr.exponent_value()  # THE numeral reading of the exponent
+            return self._tm_d(expr.base) and k is not None and k.denominator == 1 and k >= 2
+        return False
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.chain import ProofChain
-        from jacopy.proof.step import ProofStep
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves functions and 1-forms (prove_d_squared_zero_on_*); the general
+    #: (symbolic degree) derivation is open work
+    cited_theorem = True
 
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        Integer(0),
-                        rule="d² = 0 (proven to p = 5, cited Jacobi)",
-                        justification=(
-                            "prove_with_bracket_identities closes "
-                            "(ddω)(Y…) = 0 mechanically"
-                        ),
-                    )
-                ]
-            )
+    @classmethod
+    def accepted_case(cls, site):
+        """The library proves ``d(d(x)) = 0`` for a function and a 1-form ``x`` separately (named in the
+        accepted theorem's record; K-SAG F26 labelling round). The operator spelling (``d·d``, ``d**k``) is a
+        statement for every degree: no case named."""
+        from jacopy.central.objects.kind import kind_of
 
-        return _builder
+        if not (isinstance(site, Act) and isinstance(site.arg, Act)):
+            return None
+        return {0: "jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions",
+                1: "jacopy.central.tangent.cartan.prove_d_squared_zero_on_one_forms"}.get(
+                    kind_of(site.arg.arg, None).concrete_degree)
+
+
+class DSquaredZeroTypedDefinition(Definition):
+    """``d(d(f)) → 0`` for ``f`` TYPED a function of TM, the de Rham ``d``
+    of ``CARTAN_TM`` both times — role ``definition``, a definitional
+    unfolding: its derivation is
+    :func:`~jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions`
+    (``(d(df))(X, Y) = 0`` from the intrinsic ``d`` (Palais) and the Lie
+    bracket definition alone). Registered in the tangent engine (K-SAG
+    F26-O r3 M-3: ``d(d(f)) = 0`` with ``f`` declared ``NonCommuting`` holds
+    componentwise and moves no factor, so it needs no second reading of the
+    order declarations; no order is read here). The derivation is
+    non-circular: the prover (and the repair loop
+    :func:`~jacopy.central.tangent.cartan.prove_with_bracket_identities` by
+    default) build their engine WITHOUT this rule
+    (``tangent_engine(d_squared=False)``). Forms are not covered: ``d² = 0``
+    of a form stays the cited, opt-in :class:`DSquaredZeroDefinition`."""
+
+    anchor = Act
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+        self.name = "d² = 0 on functions: d(d(f)) → 0 (prove_d_squared_zero_on_functions)"
+
+    def matches(self, expr) -> bool:
+        # positive typing (ratchet R-7): only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.proof.kernel.extensionality import is_defined  # noqa: WPS433
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, ExteriorDerivative) and belongs_to(expr.op, CARTAN_TM)
+                and isinstance(expr.arg, Act) and isinstance(expr.arg.op, ExteriorDerivative)
+                and belongs_to(expr.arg.op, CARTAN_TM)):
+            return False
+        x = expr.arg.arg
+        k = kind_of(x, self._registry)
+        if k.kind != "function":
+            return False
+        # the zero drops x: only a defined x (the operand drop of x − x = 0)
+        return is_defined(x, self._registry)
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the typed, defined operand the shape test reads (no order)."""
+        return ()
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
 
 
 class DWedgeLeibnizDefinition(Definition):
@@ -249,6 +340,9 @@ class DWedgeLeibnizDefinition(Definition):
     (the algorithm-level twin in ``product_rule`` cannot reach
     operator-atom SLOTS; the engine's slot protocol can — e.g.
     the ``ι_Π(d(dF∧dG))`` shapes)."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     anchor = Act
 
@@ -260,7 +354,14 @@ class DWedgeLeibnizDefinition(Definition):
             "d wedge Leibniz: d(α∧β) = dα∧β + (−1)^{|α|} α∧dβ"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.bracket_calculus import (
             ExteriorDerivative,
             belongs_to,
@@ -273,12 +374,35 @@ class DWedgeLeibnizDefinition(Definition):
             and isinstance(expr.arg, Wedge)
         ):
             return False
-        for c in expr.arg.children:
+        from jacopy.central.objects.kind import not_a_form_factor
+
+        kids = expr.arg.children
+        for i, c in enumerate(kids):
+            if not_a_form_factor(c, self._registry):
+                return False  # d of a multivector wedge is no form Leibniz
             try:
-                degree_of(c, self._registry)
+                deg = degree_of(c, self._registry)
             except ValueError:
                 return False
-        return True
+            # the sign of every later term needs the PARITY of this degree:
+            # a symbolic one leaves the rule inert (T2a K6: d(σ_p∧α) raised a
+            # TypeError out of prove)
+            if i < len(kids) - 1 and deg.parity() is None:
+                return False
+        # every factor but the last is PASSED by d: THE order judgment reads it first (a conflicting factor
+        # has no one degree, so no sign), and what d writes before its operand (the product rule's Leibniz
+        # split, one question; MERGE-F26-OC fix round 1, item 9)
+        from jacopy.central.calculus.scalars import order_passable, passes_written_content
+
+        if not all(order_passable(c, self._registry).admits for c in kids[:-1]):
+            return False
+        return passes_written_content(expr.op, kids[:-1], self._registry)
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the site's own question: the factors ``d`` passes are
+        THE order judgment's (:func:`~jacopy.central.calculus.scalars.order_passable`,
+        asked where the split is decided), which records what it rests on."""
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         factors = tuple(expr.arg.children)
@@ -295,14 +419,78 @@ class DWedgeLeibnizDefinition(Definition):
             if running % 2 == 1:
                 term = Neg(term)
             terms.append(term)
-            deg = degree_of(fac, self._registry)
-            running += deg.as_int()
+            if i < len(factors) - 1:
+                running += degree_of(fac, self._registry).parity()
         return Sum(*terms)
 
 
+class ClosedFormDefinition(Definition):
+    """``d(ω) → 0`` for ``ω`` declared :class:`~jacopy.core.properties.Closed`,
+    ``d`` the de Rham ``d`` of ``CARTAN_TM`` — role ``definition``: the
+    rewrite is the definition of a closed form, and the declaration it rests
+    on is the CALLER's. The rule reads it through the registry
+    (``registry.get(ω, Closed)``), so every step it produces records
+    ``Closed`` on ``ω`` and every result whose chain fires it lists that
+    declaration in its ``requires``; a citation of such a result needs the
+    same declaration in the citing registry.
+
+    The declaration is read on the declared object itself (the registry's
+    identity key: a same-named object of another type, degree or bundle is
+    another object), on a form of ``TM`` (or a node typed a form with no
+    bundle named) and on a function (a closed 0-form: ``df = 0``). A form
+    of another bundle ``E`` is closed with respect to the differential of
+    an algebroid structure on ``E``, which the bundle alone does not fix:
+    such a declaration is accepted but not yet read, and never zeroes the
+    de Rham ``d``. Nothing else is derived from ``Closed`` (no Lie-derivative
+    shortcut: ``ℒ_X ω = d ι_X ω`` follows from Cartan's formula and this
+    rule). Registered by the three root engines."""
+
+    anchor = Act
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+        self.name = "closed form: d(ω) → 0 (ω declared Closed)"
+
+    def matches(self, expr) -> bool:
+        # positive typing (ratchet R-7): only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.core.properties import Closed
+        from jacopy.core.trust import is_tangent_bundle
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, ExteriorDerivative)
+                and belongs_to(expr.op, CARTAN_TM)):
+            return False
+        reg = self._registry
+        if not isinstance(reg, PropertyRegistry):
+            return False
+        x = expr.arg
+        k = kind_of(x, reg)
+        if k.kind == "form":
+            if k.bundle is not None and not is_tangent_bundle(k.bundle):
+                return False  # closed for an algebroid differential of its own bundle, not for the de Rham d
+        elif k.kind != "function":
+            return False
+        return reg.get(x, Closed) is not None
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the declaration the shape test reads (recorded by the registry)."""
+        return ()
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
+
+
 __all__ = [
+    "ClosedFormDefinition",
     "MagicFormulaDefinition",
     "LieIotaCommutatorDefinition",
     "DSquaredZeroDefinition",
+    "DSquaredZeroTypedDefinition",
     "DWedgeLeibnizDefinition",
 ]

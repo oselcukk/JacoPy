@@ -51,7 +51,7 @@ def lie_jacobi():
     reg = jacopy.PropertyRegistry()
     X, Y, Z = vector_fields("X Y Z")
     (f,) = functions("f", registry=reg)
-    return prove_lie_jacobi(X, Y, Z, f, registry=reg)
+    return prove_lie_jacobi(X, Y, Z, f, registry=reg).require()
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +65,7 @@ def cartan_result():
     d, L_X, i_X = jacopy.exterior_d(), jacopy.lie_derivative(X), jacopy.interior(X)
     lhs = jacopy.pairing(L_X(omega), Y)
     rhs = jacopy.pairing(i_X(d(omega)), Y) + jacopy.pairing(d(i_X(omega)), Y)
-    return prove_result(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    return prove_result(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 
 
 @pytest.fixture(scope="module")
@@ -76,7 +76,9 @@ def anchor():
     (f,) = functions("f", registry=reg)
     E = algebroid("E", Bundle("E"), declare=("leibniz",))
     u, v = E.sections("u v")
-    return prove_anchor_morphism(E, u, v, f, registry=reg)
+    res = prove_anchor_morphism(E, u, v, f, registry=reg)
+    assert res.status == "UNVERIFIED"  # a narrative chain (K-SAG F25 round 2)
+    return res.chain, res.theorem
 
 
 def test_print_chain_labels_definitions(lie_jacobi):

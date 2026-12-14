@@ -17,8 +17,10 @@ from jacopy.core.expr import Expr
 
 _NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
-#: Internal helper nodes that are never user-visible.
-_INTERNAL = {"_BoundSumToken", "_PropertyMarker", "_SlotAtom", "Atom", "Derivation"}
+#: Internal helper nodes that are never user-visible (``_SlotAtom`` / ``_DirectedAtom``: the abstract
+#: bases of the Bourbaki quintet atoms, never instantiated themselves).
+#: ``OpaqueOperand``: the engine's placeholder, never in a result (R1, tests/test_contract_opaque_operand.py).
+_INTERNAL = {"_PropertyMarker", "_SlotAtom", "_DirectedAtom", "Atom", "Derivation", "OpaqueOperand"}
 
 
 def _all_expr_subclasses():
@@ -110,7 +112,7 @@ def _recipes():
         BSymbolL,
     )
     from jacopy.packages.generalized.courant_axioms import CourantD
-    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec
+    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec, twist_morphism
     from jacopy.packages.metric_affine.frame_components import (
         ConnectionCoefficient,
         ConnectionForm,
@@ -132,6 +134,7 @@ def _recipes():
     from jacopy.packages.poisson.nambu import nambu_structure
     from jacopy.packages.poisson.symplectic import SymplecticHamiltonianVF
     from jacopy.packages.poisson.tilde import TildeAnholonomyCoefficient
+    from jacopy.central.objects.probe import ProbeFunction
 
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
@@ -142,7 +145,9 @@ def _recipes():
     co = fr.dual()
     P = poisson_structure("π")
     N = nambu_structure("Π₃", p=2)
-    E = algebroid("E", Bundle("E"), declare=("lie",))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context("E", declare=("lie", "exact"))  # an algebroid WITH its quintet; exact: χ, φ exist (F25G4 L2-5)
     u, v, w = E.sections("u v w")
 
     return {
@@ -187,7 +192,7 @@ def _recipes():
         "SymplecticHamiltonianVF": SymplecticHamiltonianVF(a2, f),
         "TildeAnholonomyCoefficient": TildeAnholonomyCoefficient(P.pi, "e", "a", "b", "c"),
         "MetricValue": MetricValue("g", X, Y),
-        "InverseMetricComponent": InverseMetricComponent("g", "a", "b"),
+        "InverseMetricComponent": InverseMetricComponent("g", "e", "a", "b"),
         "NonMetricity": NonMetricity("∇", "g", X, Y, Z),
         "Torsion": Torsion("∇", X, Y), "Curvature": Curvature("∇", X, Y, Z),
         "ConnectionCoefficient": ConnectionCoefficient("∇", "e", "a", "b", "c"),
@@ -195,9 +200,11 @@ def _recipes():
         "NonMetricityForm": NonMetricityForm("∇", "g", "e", "a", "b"),
         "CourantD": CourantD("E", f),
         "BD": BD(om), "BIota": BIota(X, om), "BLieR": BLieR(X, om), "BLieZ": BLieZ(Y, om),
-        "BSymbol": BSymbol(f, om), "BDop": BDop(om), "BLieRE": BLieRE(u, om),
-        "BMetric": BMetric(u, v), "BSymbolL": BSymbolL(f, om),
-        "ChiSec": ChiSec(om), "PhiSec": PhiSec(X), "PsiSec": PsiSec(u), "PsiInvSec": PsiInvSec(u),
+        "BSymbol": BSymbol(f, om), "BDop": BDop(E, om), "BLieRE": BLieRE(E, u, om),
+        "BMetric": BMetric(E, u, v), "BSymbolL": BSymbolL(E, f, om),
+        "ChiSec": ChiSec(E, om), "PhiSec": PhiSec(E, X),
+        "PsiSec": PsiSec(twist_morphism(E), u), "PsiInvSec": PsiInvSec(twist_morphism(E), u),
+        "ProbeFunction": ProbeFunction("h"),
     }
 
 

@@ -36,7 +36,7 @@ def test_theta_anchor_morphism_c2(setup):
     reg, f, h, om, et, ze, U, V, W, X, N = setup
     chain = prove_theta_anchor_morphism(
         N, U, om, V, et, h, registry=reg
-    )
+    ).require()
     assert len(chain.steps) > 20
 
 
@@ -47,22 +47,24 @@ def test_theta_anchor_morphism_needs_poisson(setup):
             N, U, om, V, et, h,
             registry=reg,
             declare_poisson=False,
-        )
+        ).require()
 
 
 def test_theta_courant_skew(setup):
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_courant_skew(
+    results = prove_theta_courant_skew(
         N, U, om, V, et, registry=reg
     )
-    assert len(chain.steps) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert len(results) == 2  # one goal per component (J-019)
 
 
 def test_theta_d_pairing_is_half_anchor(setup):
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_d_pairing_value(
+    _res = prove_theta_d_pairing_value(
         N, U, om, h, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "½ρ(x)(h)" in thm.statement
 
 
@@ -74,11 +76,12 @@ def test_theta_right_leibniz_c3_at_p1(setup):
     )
 
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_right_leibniz(
+    results = prove_theta_right_leibniz(
         N, U, om, V, et, f, registry=reg
     )
-    assert "[C'3]" in thm.statement
-    assert len(chain.steps) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("[C'3]" in r.theorem.statement for r in results)
+    assert len(results) == 2  # one goal per component (J-019)
 
 
 def test_theta_symmetric_part_c4_at_p1(setup):
@@ -89,11 +92,12 @@ def test_theta_symmetric_part_c4_at_p1(setup):
     )
 
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_symmetric_part(
+    results = prove_theta_symmetric_part(
         N, U, om, V, et, registry=reg
     )
-    assert "[C'4]" in thm.statement
-    assert len(chain.steps) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("[C'4]" in r.theorem.statement for r in results)
+    assert len(results) == 2  # one goal per component (J-019)
 
 
 def test_theta_structure_is_watamura_not_triangular(setup):
@@ -124,9 +128,10 @@ def test_theta_invariance_c5_closes(setup):
     # −⟨a,θ♯b⟩, exact-oriented). The earlier 'stuck fixpoint' was a
     # wrongly-oriented side rule, not a confluence obstacle.
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_invariance(
+    _res = prove_theta_invariance(
         N, U, om, V, et, W, ze, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "[C'5]" in thm.statement
     assert any(
         "canonicalization" in a for a in thm.from_axioms
@@ -168,9 +173,13 @@ def test_theta_jacobi_c1_closes(setup):
     )
 
     reg, f, h, om, et, ze, U, V, W, X, N = setup
-    chain, thm = prove_theta_jacobi(
+    results = prove_theta_jacobi(
         N, U, om, V, et, W, ze, h, X, registry=reg
     )
-    assert len(chain.steps) == 2
-    assert all(s.children for s in chain.steps)
-    assert "[C'1]" in thm.statement
+    # vector + form components: one goal each (J-019); the cited instance
+    # records are derived by the engine and replay: CLOSED (K-SAG F26
+    # MEK-instance; UNVERIFIED while they were hand-built)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results), [r.summary() for r in results]
+    assert all(r.chain.steps for r in results)
+    assert all("[C'1]" in r.theorem.statement for r in results)

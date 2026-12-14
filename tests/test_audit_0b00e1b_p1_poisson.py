@@ -44,6 +44,12 @@ def _declared(requires):
     return [a.name for a in requires if a.kind == "declared"]
 
 
+def _hypotheses(requires):
+    # a library premise its structure does not declare (symplectic
+    # closedness is the caller's engine option, not a declaration of S)
+    return [a.name for a in requires if a.kind == "hypothesis"]
+
+
 # --------------------------------------------------------------------- #
 # M3-1: SymplecticClosedDeclaration is a statement about d_TM          #
 # --------------------------------------------------------------------- #
@@ -137,10 +143,10 @@ class TestM31ClosedFormScope:
         assert normalize(eng, node, reg).expr == Integer(-1)
         with pytest.raises(ProofFailure):
             ExpandAndSimplify().prove(node, Integer(0), registry=reg, engine=eng)
-        r = prove(eng, node, Integer(-1), registry=reg)
+        r = prove(node, Integer(-1), engine=eng, registry=reg)
         assert r.closed
 
-    def test_tm_closedness_still_closes_and_is_declared(self):
+    def test_tm_closedness_still_closes_as_a_recorded_hypothesis(self):
         from jacopy.packages.poisson.symplectic import symplectic_engine
 
         S, _, _, _ = _so3_plus_r()
@@ -148,9 +154,10 @@ class TestM31ClosedFormScope:
         X, Y, Z = vector_fields("X Y Z")
         eng = symplectic_engine(S, registry=reg, declare_closed=True)
         for lhs in (d(S.omega), MultiEval(d(S.omega), X, Y, Z)):
-            r = prove(eng, lhs, Integer(0), registry=reg)
+            r = prove(lhs, Integer(0), engine=eng, registry=reg)
             assert r.closed
-            assert any("dω = 0" in n for n in _declared(r.requires))
+            assert any("dω = 0" in n for n in _hypotheses(r.requires))
+            assert not any("dω = 0" in n for n in _declared(r.requires))
 
     def test_every_tm_scoped_rule_refuses_foreign_d(self):
         # root of G10: d∘d = 0, the d-wedge Leibniz and the exactness
@@ -167,7 +174,12 @@ class TestM31ClosedFormScope:
         S, A, _, _ = _so3_plus_r()
         dd = DSquaredZeroDefinition()
         wl = DWedgeLeibnizDefinition(reg)
-        assert dd.matches(Act(CARTAN_TM.d, Act(CARTAN_TM.d, g)))
+        from jacopy.proof.registry_facts import registry_context
+
+        # the rules type their sites in the proof's registry (K-SAG F25-3, R-7): d∘d of g is typed
+        # once g's declaration is the context's
+        with registry_context(reg):
+            assert dd.matches(Act(CARTAN_TM.d, Act(CARTAN_TM.d, g)))
         assert not dd.matches(Act(A.d, Act(A.d, g)))
         assert not dd.matches(Act(CARTAN_TM.d, Act(A.d, g)))
         assert wl.matches(Act(CARTAN_TM.d, Wedge(a, b)))
@@ -213,19 +225,21 @@ class TestM31ClosedFormScope:
                 e2 = how(e)
                 assert e2 == e and belongs_to(e2.op, CARTAN_TM)
                 if k in rules:
-                    assert rules[k].matches(e2), k
+                    from jacopy.proof.registry_facts import registry_context
+
+                    with registry_context(reg):  # the site is typed in the proof's registry (K-SAG F25-3)
+                        assert rules[k].matches(e2), k
             assert _is_exact(how(exprs["ex"]))
             assert how(CARTAN_TM) is CARTAN_TM
             # the proofs close on the copies
-            r = prove(symplectic_engine(S, registry=reg), how(exprs["dom"]),
-                      Integer(0), registry=reg)
-            assert r.closed and any("dω = 0" in n for n in _declared(r.requires))
+            r = prove(how(exprs["dom"]), Integer(0), engine=symplectic_engine(S, registry=reg), registry=reg)
+            assert r.closed and any("dω = 0" in n for n in _hypotheses(r.requires))
             lhs, rhs = how(exprs["Ld"]), d(Act(X, g))
-            r2 = prove(ExpansionEngine([LieDCommutationDefinition(reg)]), lhs, rhs, registry=reg)
+            r2 = prove(lhs, rhs, engine=ExpansionEngine([LieDCommutationDefinition(reg)]), registry=reg)
             assert r2.closed
             # a theorem carrying TM operators round-trips (Integer
             # nodes themselves do not pickle on main either)
-            t = Theorem("Ld", "L_X dg = d(Xg)", lhs, rhs, r2.chain).with_structural_requires()
+            t = Theorem("Ld", "L_X dg = d(Xg)", lhs, rhs, r2.chain).with_structural_requires(reg)
             t2 = how(t)
             assert t2.lhs == t.lhs and belongs_to(t2.lhs.op, CARTAN_TM)
         # an owner that only LOOKS like the TM calculus is refused
@@ -404,23 +418,26 @@ class TestM33SeedRecords:
         # gate probe: agreement on a CONSTANT "generator" made [X,Y] = 0
         from jacopy.central.tangent.lie_bracket import lie_bracket
         from jacopy.packages.poisson.koszul_jacobi import (
-            _GenericFunction,
             _SeedProvers,
             _rich_engine,
         )
-        from jacopy.core.expr import Symbol
         from jacopy.core.properties import Scalar
+        from jacopy.proof.validity import GenericFunctions
 
         reg, f, a, b, c, X, P = poisson_setup
         (Y,) = vector_fields("Y")
         pv = _SeedProvers(P, _rich_engine(P, reg, declare=True), reg)
         with pytest.raises(ProofFailure):
             pv.zero_vf_jacobi(lie_bracket(X, Y))
-        # the generic function is fresh: it avoids the names in the
-        # claim and anything the registry already constrains
-        reg.declare(Symbol("𝔣0"), Scalar())
-        g = _GenericFunction(lie_bracket(X, Y), reg).f
-        assert g != Symbol("𝔣0") and not reg.has(g, Scalar)
+        # the generic function is fresh (K-SAG A, J-002: the certified
+        # GenericFunctions probe): it avoids the names in the claim, the
+        # registry says nothing about it, and nothing is written there
+        before = reg.fingerprint() if hasattr(reg, "fingerprint") else None
+        (g,) = GenericFunctions(avoid=(lie_bracket(X, Y),), registry=reg).generators
+        assert g._repr_inner() not in lie_bracket(X, Y)._repr_inner() and not reg.has(g, Scalar)
+        assert not any(reg.all_for(g))
+        if before is not None:
+            assert reg.fingerprint() == before
 
     def test_instance_of_keeps_the_wrapped_rule_role(self, poisson_setup):
         # the inventory lists _InstanceOf's CLASS default; each instance
@@ -484,11 +501,11 @@ class TestM33SeedRecords:
             prove_koszul_zero_by_certificate(
                 P, Sum(S, S), KoszulJacobiCertificate(((Fraction(1), forged),)),
                 registry=reg,
-            )
+            ).require()
         # one seed, coefficient 1, expr == target: no self-citation loop
         chain = prove_koszul_zero_by_certificate(
             P, S, KoszulJacobiCertificate(((Fraction(1), seed),)), registry=reg
-        )
+        ).require()
         assert chain.initial == S and chain.final == Integer(0)
         r = ProofResult.from_chain(chain, Goal(S, Integer(0)))
         assert r.closed and not r.legacy
@@ -497,7 +514,7 @@ class TestM33SeedRecords:
         with pytest.raises(ProofFailure):
             prove_koszul_zero_by_certificate(
                 P, S, KoszulJacobiCertificate(((Fraction(2), seed),)), registry=reg
-            )
+            ).require()
 
     def test_generic_function_leaves_the_registry_unchanged(self, poisson_setup):
         from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -593,7 +610,7 @@ class TestM33KoszulChain:
         )
 
         reg, P, _, jac, cert = koszul_run
-        chain = prove_koszul_zero_by_certificate(P, jac, cert, registry=reg)
+        chain = prove_koszul_zero_by_certificate(P, jac, cert, registry=reg).require()
         assert chain_shape(jac, Integer(0), chain).ok
         r = ProofResult.from_chain(chain, Goal(jac, Integer(0)))
         assert r.closed and not r.legacy
@@ -617,7 +634,7 @@ class TestM33KoszulChain:
         )
 
         reg, P, (a, b, c, X, f), jac, _ = koszul_run
-        chain = prove_general_koszul_jacobi(P, a, b, c, X, f, registry=reg)
+        chain = prove_general_koszul_jacobi(P, a, b, c, X, f, registry=reg).require()
         assert chain.initial == jac and chain.final == Integer(0)
 
     def test_wrong_target_or_tampered_certificate_fails(self, koszul_run):
@@ -630,7 +647,7 @@ class TestM33KoszulChain:
         reg, P, (a, b, c, X, f), jac, cert = koszul_run
         wrong = Sum(jac, Pairing(KoszulBracket(P.pi, a, b), X))
         with pytest.raises(ProofFailure):
-            prove_koszul_zero_by_certificate(P, wrong, cert, registry=reg)
+            prove_koszul_zero_by_certificate(P, wrong, cert, registry=reg).require()
         tampered = KoszulJacobiCertificate(cert.terms[1:])
         with pytest.raises(ProofFailure):
-            prove_koszul_zero_by_certificate(P, jac, tampered, registry=reg)
+            prove_koszul_zero_by_certificate(P, jac, tampered, registry=reg).require()

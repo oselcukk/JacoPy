@@ -27,6 +27,10 @@ extension once the first genuinely schematic theorem needs it.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of
 
 import contextvars
 from dataclasses import dataclass, field
@@ -77,10 +81,78 @@ def _requirement_signature(reqs):
             return repr(x)
 
     return Counter(
-        (a.kind, a.name, norm(a.key), id(a.owner) if a.owner is not None else None,
+        (a.kind, a.name, norm(_t_key_of(a)), id(_t_owner_of(a)) if _t_owner_of(a) is not None else None,
          norm(a.example), a.instances)
         for a in reqs
     )
+
+
+def _applied_terms(e: Expr):
+    """The top-level terms of ``e`` (through Sum, Neg and products with
+    numeric factors): each an ``Act(op, h)`` gives ``h``; ``0`` gives
+    nothing; anything else gives ``None`` (not a probe application)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.expr import Integer, Neg, Product, Rational, Sum
+
+    if isinstance(e, Integer) and e == Integer(0):
+        return []
+    if isinstance(e, Sum):
+        out = []
+        for c in e.children:
+            sub = _applied_terms(c)
+            if sub is None:
+                return None
+            out.extend(sub)
+        return out
+    if isinstance(e, Neg):
+        return _applied_terms(e.arg)
+    if isinstance(e, Product):
+        rest = [c for c in e.children if not isinstance(c, (Integer, Rational))]
+        return _applied_terms(rest[0]) if len(rest) == 1 else None
+    if isinstance(e, Act) and not isinstance(e.arg, Act) and e.arg.is_atom and not isinstance(e.arg, (Integer, Rational)):
+        return [e.arg]
+    return None
+
+
+def probe_function_of(lhs: Expr, rhs: Expr):
+    """The ONE function ``h`` a goal ``lhs = rhs`` is an operator identity
+    applied to (every top-level term on both sides ``Act(op, h)`` with the
+    same atom ``h``, or ``0``), else ``None``."""
+    hs = []
+    for side in (lhs, rhs):
+        terms = _applied_terms(side)
+        if terms is None:
+            return None
+        hs.extend(terms)
+    if not hs or any(h != hs[0] for h in hs):
+        return None
+    return hs[0]
+
+
+def probe_qualifier(lhs: Expr, rhs: Expr) -> str:
+    """The statement qualifier of a probe-application goal (``""`` for any
+    other goal): the operator identity is CLAIMED only for a certified
+    generic probe (THE probe judge: a fresh :class:`ProbeFunction` that
+    :func:`~jacopy.proof.kernel.extensionality.function_probe_conditions`
+    accepts); for any other function the record is about that function."""
+    h = probe_function_of(lhs, rhs)
+    if h is None:
+        return ""
+    from jacopy.central.objects.probe import ProbeFunction
+    from jacopy.proof.kernel.extensionality import function_probe_conditions
+
+    name = h._repr_inner()
+    if isinstance(h, ProbeFunction) and not function_probe_conditions(h, avoid=(), registry=None):
+        return f" [applied to the certified generic probe {name}: the operator identity]"
+    return f" [proved applied to the given function {name}]"
+
+
+def qualified_statement(statement: str, lhs: Expr, rhs: Expr) -> str:
+    """``statement`` with the goal's probe qualifier appended (once)."""
+    q = probe_qualifier(lhs, rhs)
+    if q and q not in statement:
+        statement = statement + q
+    return statement
 
 
 @dataclass(frozen=True)
@@ -146,6 +218,15 @@ class Theorem:
             raise TypeError("Theorem.statement must be a string")
         if not isinstance(self.lhs, Expr) or not isinstance(self.rhs, Expr):
             raise TypeError("Theorem.lhs / Theorem.rhs must be Exprs")
+        from jacopy.bibliography import check_source  # validation only: a plain-text source is refused here
+
+        check_source(self.source)
+        # the statement says no more than the goal: a goal that is an
+        # operator identity APPLIED to one function says so (appended, from
+        # the goal, idempotent; K-SAG F25-5 lane R, lane C sweep)
+        qualified = qualified_statement(self.statement, self.lhs, self.rhs)
+        if qualified != self.statement:
+            object.__setattr__(self, "statement", qualified)
         if not isinstance(self.proof, ProofChain):
             raise TypeError("Theorem.proof must be a ProofChain")
         if self.generality not in GENERALITY_TAGS:
@@ -187,8 +268,10 @@ class Theorem:
 
     def __reduce__(self):
         """Copies and pickles are REBUILT: a
-        deep copy's chain holds new step objects, which are not minted,
-        so a copied verdict (``chain_replayed`` …) would be stale. A
+        verdict copied as data (``chain_replayed`` …) could be stale. A deep
+        copy's or a pickle's chain holds new step objects, which are not
+        minted (a copy is no producer's record; the gate's licence label is
+        copied with the step), so the copy re-derives conservatively. A
         record with derived requirements is re-derived from its copied
         chain — consistently requirements-derived / unreplayed / legacy
         as the copy's provenance allows; an underived one keeps its
@@ -208,23 +291,33 @@ class Theorem:
         unmatched ``from_axioms`` text, an unverified citation)."""
         return (not self.requires_verified) or any(getattr(a, "legacy", False) for a in self.requires)
 
-    def with_structural_requires(self) -> "Theorem":
+    def with_structural_requires(self, registry=None) -> "Theorem":
         """The record with ``requires`` derived from its own chain:
         declared axiom instances (owner + count), the structures behind
         them, the scope, the transitive requirements of cited theorems,
-        and legacy entries for what the chain does not account for.
-        Marks ``requires_verified``; the record is still ``legacy`` if
-        a legacy entry survives — that is the honest state."""
+        and legacy entries for what the chain does not account for —
+        and THE kernel's verdict on the claim: the goal gate in
+        ``registry`` (default: the current proof context's registry) and
+        the chain replay; a claim the gate refuses or a chain that does
+        not replay is an ``unreplayed`` record (:attr:`chain_replayed`
+        False). Marks ``requires_verified``; the record is still
+        ``legacy`` if a legacy entry survives — that is the honest
+        state. The record's ``proof`` is then SEALED
+        (:class:`~jacopy.proof.replay.SealedChain`, the steps it was judged
+        on; K-SAG F26 core round, mk-A1): a step appended later to the chain
+        the record was built from changes neither the record nor its
+        :attr:`chain_replayed`."""
         import dataclasses
 
-        from jacopy.proof.result import structural_requires
+        from jacopy.proof.replay import sealed
+        from jacopy.proof.result import FROM_CONTEXT, structural_requires
 
-        derived = structural_requires(self)
+        derived = structural_requires(self, FROM_CONTEXT if registry is None else registry)
         # the tuple just derived here is installed without re-deriving it
         # in __post_init__; any other tuple is checked
         token = _JUST_DERIVED.set(derived)
         try:
-            return dataclasses.replace(self, requires=derived, requires_verified=True)
+            return dataclasses.replace(self, proof=sealed(self.proof), requires=derived, requires_verified=True)
         finally:
             _JUST_DERIVED.reset(token)
 
@@ -238,16 +331,17 @@ class Theorem:
 
     @property
     def chain_replayed(self) -> bool:
-        """True when the requirements were derived AND the chain (and,
+        """True when the requirements were derived AND THE kernel accepts
+        the record: its claim passes the goal gate and the chain (and,
         transitively, every cited record's chain) replays into
         ``lhs = rhs`` with accountable steps only
         (:func:`jacopy.proof.replay.chain_verdict`)."""
         return self.requires_verified and not any(
-            getattr(a, "kind", None) in ("unreplayed", "legacy") for a in self.requires
+            _t_record_kind(a) in ("unreplayed", "legacy") for a in self.requires
         )
 
     def unreplayed_reasons(self) -> Tuple[str, ...]:
-        return tuple(a.name for a in self.requires if getattr(a, "kind", None) == "unreplayed")
+        return tuple(a.name for a in self.requires if _t_record_kind(a) == "unreplayed")
 
     @property
     def registry_facts(self) -> tuple:
@@ -256,6 +350,20 @@ class Theorem:
         from jacopy.proof.registry_facts import facts_of
 
         return facts_of(self.requires)
+
+    @property
+    def validity(self):
+        """Where the theorem may be substituted
+        (:mod:`jacopy.proof.validity`): DERIVED from the chain — the meet of
+        every restricted step (agreement on generators), never supplied
+        by the caller. ``Universal`` for an object equality, ``OnDomain``
+        for an applied one (cited only at ``Act(lhs, a)``, ``a`` in the
+        domain). Derived also for a legacy record: the restriction is a
+        bound of the claim itself, not a requirement ``allow_legacy``
+        could lift."""
+        from jacopy.proof.validity import derive_validity
+
+        return derive_validity(self.proof)
 
     def unverified_reasons(self) -> Tuple[str, ...]:
         if not self.requires_verified:
@@ -282,6 +390,7 @@ class TheoremBook:
     """
 
     __slots__ = ("_theorems", "_unverified")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self) -> None:
         self._theorems: dict = {}
@@ -360,11 +469,11 @@ class TheoremBook:
         if name not in self._theorems:
             raise KeyError(f"no theorem named {name!r}; known: {self.names()}")
         thm = self._theorems[name]
-        if owner is not None and thm.owner is not None and thm.owner is not owner and thm.owner != owner:
+        if owner is not None and _t_owner_of(thm) is not None and _t_owner_of(thm) is not owner and not _same_structure(_t_owner_of(thm), owner):
             from jacopy.proof.ownership import AmbiguousOwnerError
 
             raise AmbiguousOwnerError(
-                f"theorem {name!r} is owned by {thm.owner!r}, not by {owner!r}; "
+                f"theorem {name!r} is owned by {_t_owner_of(thm)!r}, not by {owner!r}; "
                 "the same-named structures are different — transfer it explicitly"
             )
         return thm
@@ -395,9 +504,48 @@ class TheoremBook:
         return f"TheoremBook({len(self)} theorems: {', '.join(self.names())})"
 
 
-class LegacyTheoremError(ValueError):
-    """A record with unverified requirements was used where only a
-    verified theorem is accepted (automatic citation, a TheoremBook)."""
+from jacopy.errors import JacoPyError, JacoPyValueError, LegacyTheoremError  # noqa: E402
+
+
+#: Per-call state of a citation (a modulo match's normalization between
+#: ``matches`` and ``rewrite``, the side derivation between ``rewrite`` and
+#: ``side_steps``): never on the rule — a rule is an immutable value shared
+#: by every thread and task — but in the CALLER's context, an immutable
+#: mapping replaced on write (a copied context, e.g. an asyncio task, never
+#: shares a mutation). Gate 2 S-2: threads sharing one engine overwrote
+#: instance state and lost a step's recorded children.
+_PENDING = contextvars.ContextVar("jacopy_theorem_pending", default=None)
+
+
+def _pending_put(key, value) -> None:
+    new = dict(_PENDING.get() or {})
+    new[key] = value
+    _PENDING.set(new)
+
+
+def _pending_take(key):
+    current = _PENDING.get()
+    if not current or key not in current:
+        return None
+    new = dict(current)
+    value = new.pop(key)
+    _PENDING.set(new)
+    return value
+
+
+def _context_registry():
+    """The citing registry of the current proof context (``None`` when
+    unknown or empty: membership then admits only registry-free members)."""
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    return ctx[0] if ctx is not None else None
+
+#: Re-entrancy guard for modulo-normalization matching (per thread /
+#: task): while a nested modulo normalization runs, every
+#: TheoremDefinition falls back to exact matching.
+_IN_MODULO = contextvars.ContextVar("jacopy_theorem_in_modulo", default=False)
+from jacopy.core.trust import same_structure as _same_structure  # noqa: E402  # noqa: E402 - the error hierarchy is the single source
 
 
 @dataclass(frozen=True)
@@ -408,9 +556,18 @@ class CitationCheck:
     reasons: Tuple[str, ...] = ()
     legacy: bool = False
     missing: Tuple[object, ...] = ()
+    #: where a citation may rewrite (the theorem's derived validity;
+    #: decided per site at match time, never a reason to refuse)
+    validity: object = None
 
     def __str__(self) -> str:
-        return "citable" if self.ok else "not citable: " + "; ".join(self.reasons)
+        if not self.ok:
+            return "not citable: " + "; ".join(self.reasons)
+        from jacopy.proof.validity import OnDomain
+
+        if isinstance(self.validity, OnDomain):
+            return f"citable at D(a) only, {self.validity.describe()}"
+        return "citable"
 
 
 #: ``check_citation(registry=…)`` sentinels: use the current proof
@@ -467,12 +624,24 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
     rules = tuple(getattr(engine, "definitions", ()) or ())
     from jacopy.proof.expansion import effective_role
 
-    keys = {getattr(r, "key", None) for r in rules if effective_role(r) == "assumption"}
+    keys = {_t_key_of(r) for r in rules if effective_role(r) == "assumption"}
     for a in theorem.requires:
-        kind = getattr(a, "kind", None)
-        if kind not in ("declared", "structure"):
+        kind = _t_record_kind(a)
+        if kind not in ("declared", "hypothesis", "caller", "structure"):
             continue
-        owner = getattr(a, "owner", None)
+        if kind == "caller":
+            from jacopy.proof.registry_facts import user_facts_of
+
+            user = user_facts_of((a,))
+            if user:
+                # a caller declaration (jacopy.core.trust.UserDeclaration):
+                # citable where the caller's class still states it; it is
+                # inherited by the citing proof as the same caller record
+                if not all(f.holds() for f in user):
+                    reasons.append(f"requires {a.name}, which the caller's class no longer states")
+                    missing.append(a)
+                continue
+        owner = _t_owner_of(a)
         if owner is not None:
             name = owner_name(owner)
             have = owners.get(name)
@@ -483,16 +652,16 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
             if not is_substructure(owner, have):
                 reasons.append(
                     f"requires {a.name} of {owner!r}; the engine's {name!r} is {have!r}"
-                    + (f" with declarations {sorted(have.declarations)}" if getattr(have, "declarations", None) is not None else "")
+                    + (f" with declarations {sorted(_t_claimed_declarations(have))}" if _t_claimed_declarations(have) is not None else "")
                     + " — the right name on a different or weaker structure does not satisfy it"
                 )
                 missing.append(a)
                 continue
-        if kind == "declared":
+        if kind in ("declared", "hypothesis", "caller"):
             # the owner is necessary, not sufficient: the SAME licensing
             # rule (its structural key — class, structure, parameters such
             # as a connection or a frame) must be registered here
-            rkey = getattr(a, "key", None)
+            rkey = _t_key_of(a)
             if rkey is None or rkey not in keys:
                 reasons.append(
                     f"requires the declared rule {a.name!r}"
@@ -500,13 +669,14 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
                     + ", which this engine does not register (the structure alone does not license it)"
                 )
                 missing.append(a)
-    return CitationCheck(ok=not reasons, reasons=tuple(reasons), legacy=legacy, missing=tuple(missing))
+    return CitationCheck(ok=not reasons, reasons=tuple(reasons), legacy=legacy, missing=tuple(missing),
+                         validity=theorem.validity)
 
 
 def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple[str, ...]:
     """Why the citing registry does not satisfy the theorem's registry
     requirements (``()`` when it does)."""
-    from jacopy.proof.registry_facts import answer, current_context, unmet
+    from jacopy.proof.registry_facts import current_context
 
     facts = theorem.registry_facts
     if not facts:
@@ -522,6 +692,54 @@ def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple
                 "with registry=…, or check_citation(..., registry=…)",
             )
         registry = ctx[0]
+    return unmet_registry_reasons(facts, registry)
+
+
+def _claim_of(theorem: Theorem) -> tuple:
+    """``(requirements, free variables)`` of ``theorem``'s claim as ONE
+    recorded equality (:meth:`TheoremDefinition.recorded_equality`): the
+    requirements are read off the theorem's chain by the kernel's replay (a
+    computation about the theorem's own claim: like every computation it
+    starts at no site, also when a rule builds the citation while it is
+    asked at one). THE one record a citation is judged from
+    (:func:`jacopy.core.index.claim_requirements`).
+
+    The requirements are ``None`` when the claim cannot be used as a
+    recorded equality: it is a fact about one name (some step mentions the
+    name with no requirement) under a hypothesis about that same name. A
+    chain that does not replay into the claim states nothing by a replay:
+    the record's own ``index`` requirements stand as written (those of
+    :func:`~jacopy.proof.registry_facts.stated_requirements`, which the
+    record's ``requires`` list) — about a position (the frame alone) or a
+    variable outside the claim; one about a NAME of the claim is again a
+    hypothesis about one name."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import requirements_among
+    from jacopy.proof.registry_facts import index_requirements_of
+
+    about = free_vars(theorem.lhs) | free_vars(theorem.rhs)
+    steps = tuple(getattr(theorem.proof, "steps", theorem.proof) or ())
+    if any(requirements_among(getattr(s, "registry_facts", ())) for s in steps):
+        from jacopy.proof.replay import chain_shape
+
+        shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
+        if shape.ok:
+            return shape.claim, about
+    written = index_requirements_of(theorem.requires)
+    if any(r.position is None and r.var in about for r in written):
+        return None, about
+    return tuple(written), about
+
+
+def unmet_registry_reasons(facts, registry) -> Tuple[str, ...]:
+    """THE judgment of registry hypotheses against a registry (``()`` when
+    ``registry`` answers every fact the same way): shared by a citation
+    (:func:`check_citation`, the cited record's facts against the citing
+    registry) and THE kernel (:func:`jacopy.proof.result.certify`, a
+    chain's facts against its goal's registry; K-SAG F25-4, K2 K-2) — one
+    question, one answer."""
+    from jacopy.proof.registry_facts import answer, unmet
+
     bad = unmet(facts, registry)
     if not bad:
         return ()
@@ -551,12 +769,6 @@ class TheoremDefinition(Definition):
     inlines the derivation.
     """
 
-    #: Re-entrancy guard for modulo-normalization matching: while a
-    #: nested normalization runs, every TheoremDefinition falls back
-    #: to exact matching (sound — the nested pass just sees fewer
-    #: rewrites), preventing infinite regress.
-    _IN_MODULO = False
-
     role = "theorem"
 
     def __init__(
@@ -577,7 +789,6 @@ class TheoremDefinition(Definition):
         self._reverse = bool(reverse)
         self._modulo = modulo
         self._modulo_max_steps = modulo_max_steps
-        self._modulo_cache = None
         self._allow_legacy = bool(allow_legacy)
         # the record was taken from a TheoremBook under its explicit
         # ``unverified`` flag: the citation is a legacy assumption of the
@@ -586,18 +797,31 @@ class TheoremDefinition(Definition):
         # citation check: None = not bound to an engine
         # yet — only the legacy rule applies; a bound copy carries the
         # engine's verdict
-        self._check: Optional[CitationCheck] = None
-        self._checked_against = None
+        # the engine-bound verdict memo: ONE value ``(key, CitationCheck)``
+        # replaced atomically (a reader never sees one verdict with another
+        # engine state's key)
+        self._verdict = None
         self._engine = None
+        # what the cited claim was established under (:meth:`recorded_equality`): a function of the record
+        # alone, read off its chain here, once (no state is written after construction)
+        self._claim = _claim_of(theorem)
         direction = "⇐" if self._reverse else "⇒"
         self.name = f"theorem {theorem.name} {direction}: {theorem.statement}"
         if theorem.legacy:
             self.name += "  [LEGACY: unverified requirements]"
-        elif self.unverified:
+        elif unverified:
             self.name += "  [UNVERIFIED: recorded as an assumption]"
-        self.owner = theorem.owner  # a citation is owned by the theorem's structure
+        self.owner = _t_owner_of(theorem)  # a citation is owned by the theorem's structure
+        from jacopy.proof.validity import OnDomain, anchor_of
+
         src = theorem.rhs if self._reverse else theorem.lhs
-        self.anchor = type(src)
+        # where the theorem may be substituted is derived from its chain:
+        # an applied equality (agreement on generators) rewrites only
+        # ``Act(lhs, a)`` with ``a`` in its domain (J-002)
+        self._validity = theorem.validity
+        if isinstance(self._validity, OnDomain):
+            self.name += f"  [{self._validity.describe()}]"
+        self.anchor = anchor_of(self._validity, src)
 
     @property
     def theorem(self) -> Theorem:
@@ -606,6 +830,24 @@ class TheoremDefinition(Definition):
     @property
     def allow_legacy(self) -> bool:
         return self._allow_legacy
+
+    def recorded_equality(self):
+        """The cited claim as ONE recorded equality: ``(requirements, free
+        variables)`` (:meth:`jacopy.proof.expansion.Definition.recorded_equality`).
+        The requirements are read off the theorem's own chain by the kernel's
+        replay (:attr:`jacopy.proof.replay.ChainShape.claim`): for every
+        variable all of whose steps state a requirement, those requirements —
+        the claim holds for every value in their ranges, so the citation may
+        be used under a sum ranging inside them, and where the variable is
+        free under the convention they record. A variable some step mentions
+        with no requirement has none: the claim is a fact about that one
+        name, usable only where the name is free. The requirements are
+        ``None`` for a claim that is no usable record (:func:`_claim_of`: a
+        hypothesis about a name the claim is a one-name fact about). This is
+        THE record of the citation: the firing gate asks the scope check of
+        it and records what the use rests on; nothing else is asked of the
+        theorem's label requirements."""
+        return self._claim
 
     # ---- binding to an engine ------------------------------------------- #
 
@@ -616,11 +858,14 @@ class TheoremDefinition(Definition):
         engine's ``assembly_report`` says why."""
         import copy
 
-        bound = copy.copy(self)
+        from jacopy.core.trust import _rebuild_from_recipe, _rule_recipe
+
+        # a NEW citation built by the public constructor from the same
+        # arguments (a rule is an immutable value: copying it gives itself)
+        recipe = _rule_recipe(self)
+        bound = _rebuild_from_recipe(*recipe) if recipe is not None else copy.copy(self)
         bound._engine = engine
-        bound._check = None
-        bound._checked_against = None
-        bound._modulo_cache = None
+        bound._verdict = None
         bound._recheck()
         return bound
 
@@ -632,19 +877,20 @@ class TheoremDefinition(Definition):
         engine = self._engine
         owners = getattr(engine, "owners", {}) or {}
         key = (getattr(engine, "version", None), tuple((n, id(o)) for n, o in owners.items()))
-        if self._check is not None and key == self._checked_against:
-            return self._check
-        self._check = check_citation(self._theorem, engine, allow_legacy=self._allow_legacy, registry=REGISTRY_SKIP)
-        self._checked_against = key
+        memo = self._verdict
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        check = check_citation(self._theorem, engine, allow_legacy=self._allow_legacy, registry=REGISTRY_SKIP)
+        self._verdict = (key, check)
         report = getattr(engine, "assembly_report", None)
         if report is not None:
-            if not self._check.ok:
-                report.append(f"theorem {self._theorem.name!r}: NOT citable here — " + "; ".join(self._check.reasons))
-            elif self._check.legacy:
+            if not check.ok:
+                report.append(f"theorem {self._theorem.name!r}: NOT citable here — " + "; ".join(check.reasons))
+            elif check.legacy:
                 report.append(f"theorem {self._theorem.name!r}: LEGACY citation allowed explicitly (unverified requirements)")
             else:
                 report.append(f"theorem {self._theorem.name!r}: citable (requirements met)")
-        return self._check
+        return check
 
     @property
     def check(self) -> CitationCheck:
@@ -686,15 +932,33 @@ class TheoremDefinition(Definition):
             return False
         if not self.citable:
             return False  # requirements not met here, or a legacy record without the opt-in
-        if not (expr == self._source() or self._matches_sum_subset(expr) or self._matches_modulo(expr)):
+        if not self._matches_site(expr):
             return False
         # the registry requirements are checked per PROOF against the
         # citing registry context: a theorem
         # proved with ``x`` Scalar does not fire where ``x`` is not
         if _registry_reasons(self._theorem):
-            self._modulo_cache = None
+            _pending_take(("modulo", id(self), expr))
             return False
+        # the LABEL requirements are checked per SITE, by the firing gate, from the one record of the claim
+        # (recorded_equality): a record proved for an index c of a frame is cited where c is free (the
+        # requirement becomes the citing step's) or under a binder of c that ranges inside that frame — THE
+        # scope check at the citing site (jacopy.core.index.usable), asked once
         return True
+
+    def _matches_site(self, expr: Expr) -> bool:
+        """THE substitution decision (:func:`jacopy.proof.validity.admits`)
+        for an object equality's site (the theorem's side itself, or the
+        sum-subset / modulo recognitions of it — congruence, so only for
+        a ``Universal`` theorem) or an applied equality's site
+        ``Act(side, a)`` with ``a`` in the domain (membership reads are
+        the citing step's hypotheses)."""
+        from jacopy.proof.validity import Universal, admits
+
+        if isinstance(self._validity, Universal):
+            return (admits(self._validity, self._source(), expr) is not None
+                    or self._matches_sum_subset(expr) or self._matches_modulo(expr))
+        return admits(self._validity, self._source(), expr, _context_registry()) is not None
 
     @staticmethod
     def _term_count(expr: Expr) -> int:
@@ -735,7 +999,7 @@ class TheoremDefinition(Definition):
         theorem. Termination: strict term-count decrease. No new
         mathematical content: this only lets an already-proven
         instance be RECOGNIZED where normal-form timing hid it."""
-        if self._modulo is None or TheoremDefinition._IN_MODULO:
+        if self._modulo is None or _IN_MODULO.get():
             return False
         src = self._source()
         if not (isinstance(expr, Sum) and isinstance(src, Sum)):
@@ -752,58 +1016,70 @@ class TheoremDefinition(Definition):
             *expr.children,
             *(Neg(t) for t in src.children),
         )
-        TheoremDefinition._IN_MODULO = True
-        # every step of the modulo normalization is RECORDED: the modulo
-        # engine's rules may be explicit
-        # assumptions — they become children of the citation step, so
-        # the citing result's requirements include them
-        recorded = []
-        try:
-            from jacopy.algorithms.product_rule import product_rule
-            from jacopy.algorithms.simplify import simplify
-            from jacopy.proof.step import ProofStep, _mint
+        # the ONE normalization loop, in the citing registry context, every
+        # step RECORDED with its registry facts: the modulo engine's rules
+        # may be explicit assumptions and the passes registry-aware — the
+        # recorded steps become children of the citation step, so the
+        # citing result's requirements include exactly what the equality
+        # ``expr = NF(expr − lhs) + rhs`` depends on. The normalization
+        # runs in an EVIDENCE read scope: the answers that only steered it
+        # (candidates of the modulo engine that did not fire) are not
+        # hypotheses of the citing step (J-012). While it runs every
+        # TheoremDefinition falls back to exact matching (sound — the
+        # nested pass just sees fewer rewrites; no regress).
+        # The normalized expression is BUILT FROM THE SITE this citation is
+        # asked at, and its normal form becomes this citation's rewrite: the
+        # one computation a rule starts that is about the asking site. It
+        # says so (inherit_site): a label the site's binders bind stays
+        # bound in it, and what its membership judgments assume, this
+        # firing assumes.
+        from jacopy.core.index import inherit_site
+        from jacopy.core.registry import evidence_reads
+        from jacopy.proof.normalize import normalize
+        from jacopy.proof.registry_facts import current_context
 
-            cur = diff_seed
-            for _ in range(12):
-                nxt, steps = self._modulo.expand(
-                    cur, max_steps=self._modulo_max_steps
-                )
-                recorded.extend(steps)
-                for rule, fn in (("product-rule", product_rule), ("simplify", simplify)):
-                    after = fn(nxt, None)
-                    if after != nxt:
-                        recorded.append(_mint(ProofStep(nxt, after, rule=rule, justification="modulo normalization pass",
-                                                        key=("pass", rule))))
-                    nxt = after
-                if nxt == cur:
-                    break
-                cur = nxt
-            diff = cur
-        except Exception:
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else None
+        token = _IN_MODULO.set(True)
+        try:
+            with evidence_reads(), inherit_site():
+                nf = normalize(self._modulo, diff_seed, registry, rounds=12,
+                               max_steps=self._modulo_max_steps, record=True)
+        except (JacoPyError, RuntimeError):
+            # the modulo engine cannot normalize the candidate (a refused
+            # rule, a budget): no match — sound, the citation stays exact
             return False
         finally:
-            TheoremDefinition._IN_MODULO = False
+            _IN_MODULO.reset(token)
+        if not nf.converged:
+            return False
+        diff, recorded = nf.expr, tuple(nf.chain)
         if (
             self._term_count(diff)
             + self._term_count(self._target())
             >= len(expr.children)
         ):
             return False
-        self._modulo_cache = (expr, diff, diff_seed, tuple(recorded))
+        _pending_put(("modulo", id(self), expr), (diff, diff_seed, tuple(recorded)))
         return True
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.proof.validity import Universal, apply_at
+
+        if not isinstance(self._validity, Universal):
+            out = apply_at(self._validity, self._source(), self._target(), expr, _context_registry())
+            if out is None:
+                raise JacoPyValueError(f"theorem {self._theorem.name!r}: {expr._repr_inner()[:120]} is not a site "
+                                       f"of the applied equality ({self._validity.describe()})")
+            return out
         if expr == self._source():
             return self._target()
-        if (
-            self._modulo_cache is not None
-            and self._modulo_cache[0] == expr
-        ):
-            _, diff, seed, recorded = self._modulo_cache
-            self._modulo_cache = None
+        pending = _pending_take(("modulo", id(self), expr))
+        if pending is not None:
+            diff, seed, recorded = pending
             from jacopy.proof.step import ProofStep, _mint
 
-            self._side = (expr, (_mint(ProofStep(
+            _pending_put(("side", id(self), expr), (_mint(ProofStep(
                 seed, diff, rule=f"modulo normalization for theorem {self._theorem.name}",
                 justification="NF(expr − lhs) by the modulo engine; expr = NF(expr − lhs) + rhs",
                 children=list(recorded), key=("theorem-modulo", self._theorem.name),
@@ -819,6 +1095,11 @@ class TheoremDefinition(Definition):
                     else [piece]
                 )
             return Sum.make(*parts)
+        if not self._matches_sum_subset(expr):
+            # no match decided here: never guess a branch (gate 2 S-2)
+            raise JacoPyValueError(
+                f"theorem {self._theorem.name!r}: rewrite at {expr._repr_inner()[:120]} without a matching site"
+            )
         remaining = list(expr.children)
         for t in self._source().children:
             remaining.remove(t)
@@ -832,17 +1113,11 @@ class TheoremDefinition(Definition):
         )
         return Sum.make(*remaining, *extra)
 
-    #: the side derivation of the last modulo rewrite (consumed by
-    #: :meth:`side_steps`)
-    _side = None
-
     def side_steps(self, expr: Expr):
         """The recorded modulo normalization of the rewrite just made at
         ``expr`` (attached under the citation step by the engine)."""
-        side, self._side = self._side, None
-        if side is not None and side[0] == expr:
-            return side[1]
-        return ()
+        side = _pending_take(("side", id(self), expr))
+        return side if side is not None else ()
 
     def theorem_proof_builder(self):
         chain = self._theorem.proof

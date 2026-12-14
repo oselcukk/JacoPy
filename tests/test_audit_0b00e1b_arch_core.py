@@ -105,6 +105,10 @@ class FluxVanishes(Definition):
     name = "test flux vanishes: H = 0"
     anchor = Flux
 
+    def __init__(self, owner=None, identity=None):
+        # owner and identity are set at construction (sealed afterwards)
+        self.owner, self.identity = owner, identity
+
     def matches(self, expr):
         return isinstance(expr, Flux)
 
@@ -140,10 +144,7 @@ class FluxStructure:
         return FluxStructure(self.name, self.declarations | set(keys))
 
     def engine_rules(self, registry=None, *, phase=None):
-        rule = FluxVanishes()
-        rule.owner = self
-        rule.identity = ("FluxVanishes", self.name)
-        return [rule]
+        return [FluxVanishes(self, ("FluxVanishes", self.name))]
 
 
 @pytest.fixture()
@@ -167,7 +168,7 @@ def flux_kind():
 
     kind = register_structure_kind(FluxKind())
     fam = register_family(Flux, "flux", owner_key=lambda n: n.name)
-    rule = register_family_rule("flux", lambda registry: FluxMarker(), "flux nodes present", order=90)
+    rule = register_family_rule("flux", lambda registry: FluxMarker(), "flux nodes present", order=90, key="test.flux")
     yield kind
     for entry in (rule, fam, kind):
         unregister(entry)
@@ -189,7 +190,7 @@ def test_t2_3_a_new_structure_kind_registers_without_library_edits(flux_kind):
     assert any("test flux family rule" in line and "[flux nodes present]" in line for line in rep)
     assert any(line.startswith("base: tangent (Cartan) engine") for line in rep)
     assert eng.owners == {"H": H}
-    res = prove(eng, Flux("H"), Integer(0), registry=reg)
+    res = prove(Flux("H"), Integer(0), engine=eng, registry=reg)
     assert res.closed
     # a rule class defined outside the package is the caller's ASSUMPTION
     assert any(r.owner is H for r in res.requires)
@@ -219,7 +220,9 @@ def test_t2_3_nambu_is_one_registered_kind_and_the_family_order_is_fixed():
     assert tags[-1] == "nambu_sharp" and any(f.cls is NambuSharpVF for f in families())
     assert {"lie_derivative", "interior", "nambu_sharp"} <= additive_slot_tags()
     whys = [r.why for r in family_rules()]
-    # the pre-registry assemble_engine sequence
-    assert whys.index("wedges present") < whys.index("wedges inside sharp slots") < whys.index(
+    # the pre-registry assemble_engine sequence (the "wedges inside sharp slots" rule is gone: every simplify
+    # pass descends into slots)
+    assert "wedges inside sharp slots" not in whys
+    assert whys.index("wedges present") < whys.index(
         "sharp slots present (alternation must reach inside them)"
     ) < whys.index("operator actions present")

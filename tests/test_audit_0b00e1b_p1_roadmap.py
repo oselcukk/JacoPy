@@ -1,9 +1,9 @@
 """Audit 0b00e1b-FULL, P1 roadmap lane: M7-4, M4-3 and the calculus
-scope of ``FISharpPairingSwapDefinition``.
+scope of the FI pairing swap (``tilde_calculus.pairing_swap_site``).
 
 * M7-4: the two-fold E-Cartan structure equations [ADM Prop 3.9,
   (3.48)] and the non-metricity 1-forms ``Q_ab`` [ADM (2.12)-(2.13);
-  guideline item 11l] — mechanical, replayed, wrong variants refused.
+  project specification item 11l] — mechanical, replayed, wrong variants refused.
 * M4-3: the Nambu double's Leibniz-Jacobi (form component) via the
   Π-twist (SLOW: ``JACOPY_RUN_SLOW=1``).
 * FI pairing swap: fires under the TM Cartan ``d`` only.
@@ -61,7 +61,7 @@ class TestECartanFirst:
         )
 
         reg, E, nabla, fr, _ = alg
-        chain = prove_e_cartan_first(E, nabla, fr, "a", "b", "c", registry=reg)
+        chain = prove_e_cartan_first(E, nabla, fr, "a", "b", "c", registry=reg).require()
         lhs, rhs, _ = e_cartan_first_sides(E, nabla, fr, "a", "b", "c")
         t = _replayed(lhs, rhs, chain)
         assert t.chain_replayed and not t.legacy
@@ -75,7 +75,7 @@ class TestECartanFirst:
         E = algebroid("F", Bundle("F"))
         nabla = e_connection(E)
         fr = Frame("c", bundle=E.bundle)
-        assert prove_e_cartan_first(E, nabla, fr, "a", "b", "d", registry=reg).steps
+        assert prove_e_cartan_first(E, nabla, fr, "a", "b", "d", registry=reg).require().steps
 
     def test_wrong_wedge_sign_is_refused(self, alg):
         from jacopy.packages.metric_affine.e_cartan import (
@@ -104,7 +104,7 @@ class TestECartanFirst:
 
         reg, E, nabla, fr, P = alg
         lhs, rhs, derived = e_cartan_first_sides(
-            E, nabla, fr, "a", "b", "c", projected_d=True
+            E, nabla, fr, "a", "b", "c", projected_d=True, projector=P
         )
         with pytest.raises(ProofFailure):
             ExpandAndSimplify().prove(
@@ -120,8 +120,9 @@ class TestECartanFirst:
         from jacopy.packages.metric_affine.e_cartan import prove_e_cartan_first
 
         reg, E, nabla, fr, _ = alg
+        # an EXPLICIT bound label that a free index would be captured by is refused
         with pytest.raises(ValueError):
-            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", registry=reg)
+            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", bound="s", registry=reg).require()
 
 
 class TestECartanSecond:
@@ -134,12 +135,15 @@ class TestECartanSecond:
         reg, E, nabla, fr, P = alg
         chain = prove_e_cartan_second(
             E, nabla, fr, P, "a", "b", "c", "d", registry=reg
-        )
+        ).require()
         lhs, rhs, _ = e_cartan_second_sides(E, nabla, fr, P, "a", "b", "c", "d")
         t = _replayed(lhs, rhs, chain)
         assert t.chain_replayed and not t.legacy
-        declared = [a for a in t.requires if a.kind == "declared"]
-        assert declared and all("frame decomposition" in a.name for a in declared)
+        # the frame decompositions are library premises the structure does
+        # not declare (no declaration flag exists for them): hypotheses
+        assert not [a for a in t.requires if a.kind == "declared"]
+        hyps = [a for a in t.requires if a.kind == "hypothesis"]
+        assert hyps and all("frame decomposition" in a.name for a in hyps)
         # every axiom (assumption) step carries an APA source
         assumption_steps = [s for s in chain.steps if s.role == "assumption"]
         assert assumption_steps and all(s.source for s in assumption_steps)
@@ -224,7 +228,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_symmetric(nabla, g, fr, "a", "b", X, registry=reg).steps
+        assert prove_nonmetricity_form_symmetric(nabla, g, fr, "a", "b", X, registry=reg).require().steps
 
     def test_tensorial(self, tm):
         from jacopy.packages.metric_affine.nonmetricity_forms import (
@@ -232,7 +236,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_tensorial(nabla, g, fr, "a", "b", X, f, registry=reg).steps
+        assert prove_nonmetricity_form_tensorial(nabla, g, fr, "a", "b", X, f, registry=reg).require().steps
 
     def test_components_replay(self, tm):
         from jacopy.packages.metric_affine.nonmetricity_forms import (
@@ -242,7 +246,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        chain = prove_nonmetricity_form_components(nabla, g, fr, "a", "b", "c", registry=reg)
+        chain = prove_nonmetricity_form_components(nabla, g, fr, "a", "b", "c", registry=reg).require()
         lhs = Pairing(nonmetricity_form(nabla, g, fr, "a", "b"), fr.field("c"))
         rhs = nonmetricity_form_component_formula(nabla, g, fr, "a", "b", "c")
         t = _replayed(lhs, rhs, chain)
@@ -255,7 +259,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_cartan(nabla, g, fr, "a", "b", "c", registry=reg).steps
+        assert prove_nonmetricity_form_cartan(nabla, g, fr, "a", "b", "c", registry=reg).require().steps
 
     def test_wrong_sign_component_formula_refused(self, tm):
         from jacopy.packages.metric_affine.frame_components import (
@@ -321,11 +325,10 @@ class TestNonMetricityForms:
         s = FrameIndex("s")
         node = MetricValue(g.name, IndexedSum(s, fr, fr.field("s")), fr.field("s"))
         out = rule.rewrite(node)
-        # the bound index is renamed, never captured by the free e_s
-        assert isinstance(out, MetricValue) and out.Y == fr.field("s")
-        assert out.X != IndexedSum(s, fr, fr.field("s")) or out.X.dummy != s
-        pushed = rule.rewrite(out)
-        assert isinstance(pushed, IndexedSum) and pushed.dummy != s
+        # one push (jacopy.core.binding.push_into_binder): the bound index
+        # is renamed, never captured by the free e_s
+        assert isinstance(out, IndexedSum) and out.dummy != s
+        assert out.body == MetricValue(g.name, fr.field(out.dummy.name), fr.field("s"))
 
 
 # --------------------------------------------------------------------- #
@@ -361,7 +364,8 @@ def test_dorfman_jacobi_form_unchanged_by_the_shared_jacobiator():
     )
 
     reg, f, U, V, W, om, et, mu, slots, _ = _nambu_setup()
-    chain, used = prove_dorfman_jacobi_form(U, om, V, et, W, mu, f, slots, registry=reg)
+    _res = prove_dorfman_jacobi_form(U, om, V, et, W, mu, f, slots, registry=reg)
+    chain, used = _res.require(), _res.lemmas
     assert chain.steps and used
 
 
@@ -374,18 +378,20 @@ def test_nambu_double_jacobi_form_via_twist_p1():
     )
 
     reg, f, U, V, W, om, et, mu, slots, N = _nambu_setup()
-    chain, used = prove_nambu_double_jacobi_via_twist(N, U, om, V, et, W, mu, f, slots, registry=reg)
+    res = prove_nambu_double_jacobi_via_twist(N, U, om, V, et, W, mu, f, slots, registry=reg)
+    assert res.status == "CLOSED"
+    chain, used = res.require(), res.lemmas
     bridge, dorfman = used[0], used[1]
     assert bridge.chain_replayed and not bridge.legacy
-    # the Dorfman Jacobi cites repair-loop bracket identities (V = 0 from
-    # V(f) = 0): requirements-derived, not replayed — reported, not hidden
-    assert not dorfman.legacy and not dorfman.chain_replayed
+    # K-SAG F25 round 2: the repair-loop bracket identities are object equalities by agreement on a certified
+    # generic function (replayed), so the Dorfman Jacobi record replays too and is cited strictly
+    assert not dorfman.legacy and dorfman.chain_replayed
     cited = [s for s in chain.steps if s.rule.startswith("theorem ")]
     assert [s.rule.split()[1] for s in cited] == [bridge.name, dorfman.name]
     assert all(s.source for s in cited)
     lhs = _ev(nambu_double_jacobiator(N, (U, om), (V, et), (W, mu), component=1), slots)
     t = _replayed(lhs, Integer(0), chain, owner=N)
-    assert not t.legacy and t.requirements_derived and not t.chain_replayed
+    assert not t.legacy and t.requirements_derived and t.chain_replayed
     assert any(a.kind == "declared" and "FI" in a.name for a in t.requires)
 
 
@@ -416,7 +422,7 @@ def test_nambu_double_jacobi_bridge_honestly_fails_without_fi():
 
 
 # --------------------------------------------------------------------- #
-# FISharpPairingSwapDefinition — calculus scope (M3-1/2 family)          #
+# FI pairing swap — calculus scope (M3-1/2 family)                       #
 # --------------------------------------------------------------------- #
 
 
@@ -427,19 +433,17 @@ class TestFISwapScope:
         inner = Act(Interior(N.sharp_vf(b)), a)
         return N.sharp_vf(Act(dop, inner))
 
-    def _rule(self, N):
-        from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
-        )
+    def _site(self, N, node):
+        from jacopy.packages.drinfeld.tilde_calculus import pairing_swap_site
 
-        return FISharpPairingSwapDefinition(N)
+        return pairing_swap_site(N, node) is not None
 
     def test_fires_under_the_cartan_tm_d(self):
         from jacopy.central.tangent.exterior import CARTAN_TM
         from jacopy.packages.poisson.nambu import nambu_structure
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
-        assert self._rule(N).matches(self._node(N, CARTAN_TM.d))
+        assert self._site(N, self._node(N, CARTAN_TM.d))
 
     def test_not_under_an_algebroid_d(self):
         from jacopy.central.algebroid.calculus import algebroid_calculus
@@ -447,7 +451,7 @@ class TestFISwapScope:
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         E = algebroid("E", Bundle("E"))
-        assert not self._rule(N).matches(self._node(N, algebroid_calculus(E).d))
+        assert not self._site(N, self._node(N, algebroid_calculus(E).d))
 
     def test_not_under_a_foreign_calculus_d(self):
         from jacopy.central.calculus.bracket_calculus import BracketCalculus
@@ -456,7 +460,7 @@ class TestFISwapScope:
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         foreign = BracketCalculus("Foreign-TM", anchor=lambda X: X, bracket=lie_bracket)
-        assert not self._rule(N).matches(self._node(N, foreign.d))
+        assert not self._site(N, self._node(N, foreign.d))
 
     def test_not_under_a_non_skew_namesake(self):
         from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
@@ -468,28 +472,35 @@ class TestFISwapScope:
             ExteriorDerivative("Cartan-TM", skew=False)
         # an ownerless look-alike under another name is refused too
         fake = ExteriorDerivative("Cartan-TM'", skew=True)
-        assert not self._rule(N).matches(self._node(N, fake))
+        assert not self._site(N, self._node(N, fake))
 
     def test_engine_leaves_the_foreign_d_alone(self):
-        """In the FI-declaring tilde engine, a foreign-d node is not
-        rewritten by the swap (it stays a different node from its
-        Cartan counterpart)."""
+        """In the FI-declaring tilde engine, a foreign-d node gets no
+        derived swap record (it stays a different node from its Cartan
+        counterpart, which gets one)."""
         from jacopy.central.algebroid.calculus import algebroid_calculus
+        from jacopy.central.tangent.exterior import CARTAN_TM
         from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
             _tilde_engine,
+            cite_pairing_swaps,
+            fi_pairing_swap,
         )
         from jacopy.packages.poisson.nambu import nambu_structure
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         E = algebroid("E", Bundle("E"))
         node = self._node(N, algebroid_calculus(E).d)
-        eng = _tilde_engine(N, PropertyRegistry())
+        reg = PropertyRegistry()
+        eng = _tilde_engine(N, reg)
+
+        def derive(a, b):
+            return fi_pairing_swap(eng, N, a, b, reg)
+
+        assert cite_pairing_swaps(eng, N, [node], reg, derive=derive) == []
         _, steps = eng.expand(node)
-        assert not any(
-            "FI consequence" in getattr(s, "rule", "") for s in steps
-        )
-        assert any(isinstance(r, FISharpPairingSwapDefinition) for r in eng.definitions)
+        assert not any("pairing swap" in getattr(s, "rule", "") for s in steps)
+        cartan = cite_pairing_swaps(eng, N, [self._node(N, CARTAN_TM.d)], reg, derive=derive)
+        assert len(cartan) == 1 and cartan[0].chain_replayed and not cartan[0].legacy
 
 
 # --------------------------------------------------------------------- #
@@ -523,9 +534,9 @@ class TestDerivedContextConsistency:
         from jacopy.packages.metric_affine.derived import derived_algebroid
         from jacopy.packages.metric_affine.e_cartan import e_cartan_engine
 
-        reg, E, nabla, fr, _ = alg
+        reg, E, nabla, fr, P = alg
         with pytest.raises(ValueError):
-            e_cartan_engine(E, derived_algebroid(E, projected=True), nabla, fr, registry=reg)
+            e_cartan_engine(E, derived_algebroid(E, nabla, projector=P), nabla, fr, registry=reg)
 
     def test_foreign_context_refused(self, alg):
         from jacopy.packages.metric_affine.e_cartan import e_cartan_engine
@@ -543,9 +554,9 @@ class TestDerivedContextConsistency:
 
         reg, E, nabla, fr, P = alg
         with pytest.raises(ValueError):
-            derived_engine(E, derived_algebroid(E), nabla, fr, registry=reg, projector=P)
+            derived_engine(E, derived_algebroid(E, nabla), nabla, fr, registry=reg, projector=P)
         with pytest.raises(ValueError):
-            derived_engine(E, derived_algebroid(E, projected=True), nabla, fr, registry=reg)
+            derived_engine(E, derived_algebroid(E, nabla, projector=P), nabla, fr, registry=reg)
 
 
 def test_component_formula_guards_the_bound_index(tm):
@@ -554,8 +565,26 @@ def test_component_formula_guards_the_bound_index(tm):
     )
 
     reg, f, X, nabla, g, fr = tm
-    with pytest.raises(ValueError):
-        nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c")
+    with pytest.raises(ValueError):  # an explicit capturing label is refused
+        nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c", bound="s")
+    # the default bound label is fresh: a free "s" is not captured (K-SAG F25-4 lane R)
+    out = nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c")
+    assert "s" not in {d.name for d in _bound_indices(out)}
+
+
+def _bound_indices(expr):
+    from jacopy.core.indexed_sum import IndexedSum
+
+    found = []
+
+    def walk(e):
+        if isinstance(e, IndexedSum):
+            found.append(e.dummy)
+        for c in getattr(e, "children", ()):
+            walk(c)
+
+    walk(expr)
+    return found
 
 
 def test_metric_push_registered_with_decompositions():

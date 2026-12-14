@@ -3,19 +3,22 @@
 This page collects behaviors that commonly surprise new users. Each item describes the
 current behavior of the library and how to work with it.
 
-## Two functions called `prove`
+## One `prove`, and it returns a `ProofResult`
 
-{py:func}`jacopy.prove` takes `(lhs, rhs, ...)` and returns a `ProofChain`.
-`jacopy.proof.result.prove` takes `(engine, lhs, rhs, ...)` and returns a `ProofResult`; it
-does not run the product-rule pass. As a consequence, identities such as
-$d(fh)=f\,dh+h\,df$, $\mathcal L_X(fh)=X(f)h+fX(h)$, $[X,fY]=X(f)Y+f[X,Y]$ and
-$\nabla_X(fY)=X(f)Y+f\nabla_XY$ close with {py:func}`jacopy.show_equal` but are left
-`RESIDUAL` by `jacopy.proof.result.prove`. See [Running proofs](running-proofs.md).
+There is one proof entry: {py:func}`jacopy.prove` (the same function as
+`jacopy.proof.result.prove`) takes `(lhs, rhs, *, engine=…, method=…, prefer=…, oracle=…)`
+and always returns a `ProofResult`; the transcript is `result.chain`, and `result.require()`
+returns it or raises `ProofFailure`. The old `jacopy.proof.search.prove` (a `ProofChain`) and
+the old positional `prove(engine, lhs, rhs)` are gone. `prefer=` needs `method="search"`.
+See [Running proofs](running-proofs.md).
 
-## The right-hand side zero must be an expression
+## A plain number as a side must be exact
 
-`jacopy.proof.result.prove(eng, lhs, 0)` raises `TypeError` ("Goal sides must be Exprs").
-Write `jacopy.Zero`, or omit the right-hand side, which defaults to zero.
+`jacopy.prove(lhs, 0, engine=eng)` is the same as `jacopy.prove(lhs, jacopy.Zero, engine=eng)`:
+a Python `int` or `fractions.Fraction` side is read as the library's number. A `bool`, a
+`float` (not exact) or a string raises `TypeError` ("Goal sides must be Exprs or exact
+numbers …"); write an `int`, a `Fraction` or `jacopy.Rational(p, q)`. Omitting the right-hand
+side gives zero.
 
 ## Some heads are not callable
 
@@ -25,17 +28,25 @@ Write `jacopy.Zero`, or omit the right-hand side, which defaults to zero.
 
 ## What the tangent engine does not expand by default
 
-- $(\alpha\wedge\beta)(X,Y)$ and $\iota_{X\wedge Y}\omega$ need optional rules
-  (`WedgeEvalDefinition`, `MultivectorInteriorDecomposableDefinition`); see
-  [Running proofs](running-proofs.md).
+- $\iota_{X\wedge Y}\omega$ needs the optional rule
+  `MultivectorInteriorDecomposableDefinition`; see [Running proofs](running-proofs.md) for
+  how to register it. The tangent engine evaluates $(\alpha\wedge\beta)(X,Y)$ itself (it
+  registers `WedgeEvalDefinition`); `jacopy.prove` without `engine=` does not.
 - A commutator node applied to a function, `jacopy.Act(commutator(L_X, L_Y), f)`, is left
   as it is. Write $\mathcal L_X\mathcal L_Yf-\mathcal L_Y\mathcal L_Xf$ explicitly (this is
   what `tg.prove_L_L_commutator_on_functions` does).
-- Registry declarations other than `Scalar`, `Graded`, `AntiCommuting` and
-  `GradedCommutative` are recorded but not used by the engines. Declaring `Closed` on
-  $\omega$ does not reduce $d\omega$ to zero; to use such a fact in a proof, add it as an
+- Not every registry declaration is read. `Scalar`, `Graded`, the order relations of
+  operators (`AntiCommute`, `Commute`) and the slot symmetries of an untyped evaluated head
+  (`Symmetric`, `Antisymmetric`, `SlotSymmetries`, `GradedAntisymmetric`) have readers;
+  `NonDegenerate` is read by the proof kernel's extensionality step; `Closed` is read by the
+  Cartan rules; `Poisson` is an annotation, recorded but not used by the engines. The table of
+  readers is `jacopy.core.registry.declaration_readers()`. Declaring `Closed` on
+  $\omega$ reduces the de Rham $d\omega$ to zero in every root engine, and the result lists the declaration in
+  its `requires`. It is not yet read for forms of other bundles (`forms(..., bundle=A.bundle)`): such a form is
+  closed for an algebroid differential, which the bundle alone does not fix; there, add the fact as an
   `ExplicitAssumption` or use the package structure that declares it (for example
-  `symplectic_engine(..., declare_closed=True)` on the [Poisson](poisson.md) page).
+  `symplectic_engine(..., declare_closed=True)` on the [Poisson](poisson.md) page). Nothing else is derived
+  from `Closed` (no shortcut for $\mathcal L_X\omega$: register Cartan's formula and let $d\omega=0$ do the rest).
 
 ## The general bracket Jacobi verifier
 
@@ -53,9 +64,10 @@ is given; sections of another algebroid are accepted. Always pass sections creat
 
 ## Auxiliary function names inside builders
 
-`ag.prove_locality_anchor_annihilation` declares an auxiliary function named `h`. If your
-registry already contains a function `h`, the call raises "Graded already declared on h".
-Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2, f, h=h, registry=reg)`.
+Builders that need an auxiliary generic function (`ag.prove_locality_anchor_annihilation`'s `h`,
+probe functions) pick a FRESH name: never a symbol of your claim nor one your registry declares
+anything about (`jacopy.core.fresh.fresh_unclaimed_name`). Your own `h` is never used as the
+auxiliary; pass one explicitly with `h=` to choose it.
 
 ## Argument orders and return types vary
 
@@ -70,8 +82,16 @@ Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2
 
 `derivator(alg, Phi, u, v)` and `predator(alg, psi, u, v)` need a
 `section_map("Phi", source_bundle, target_bundle)` first; source and target are **bundles**
-(`A.bundle`), not algebroids. `LocalityOperator("R", mu, u, v)` takes the algebroid's
-**name** as a string. See [Algebroids](algebroids.md).
+(`A.bundle`), not algebroids. `LocalityOperator(R, mu, u, v)` (and every algebroid node:
+`AlgebroidBracket`, `AnchoredVF`, `EMetric`, `MetricSharp`, `CoboundaryForm`,
+`Jacobiator`, `Derivator`, `Predator`) takes the algebroid itself; the node then carries its
+identity — name, bundle and anchor — and only that algebroid's rules act on it. The older
+spelling with the **name** string (`LocalityOperator("R", mu, u, v)`) still builds a node,
+but without an identity: an engine of `R` resolves the name to `R` (an engine binds one
+structure per name) and records the resolution as a step of the proof; outside an engine
+(`structurally_zero`, `derivation_signature`, a rule's `matches` called directly) nothing is
+decided about it. Two algebroids with the same name and different bundles or anchors are
+different structures. See [Algebroids](algebroids.md).
 
 ## Names
 
@@ -99,5 +119,5 @@ Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2
 - `registry=` is required by {py:func}`jacopy.functions` but not by
   {py:func}`jacopy.vector_fields`, {py:func}`jacopy.forms` or {py:func}`jacopy.tensors`.
 - `ExpansionEngine.expand` does not simplify; `0 + Y` stays as it is.
-- `reg.declare` raises `ValueError` if the same property is declared twice on the same
-  object.
+- `reg.declare` of the SAME property (equal value, provenance and proof) twice on the
+  same object is a no-op; a conflicting second declaration raises `ValueError` (retract first).

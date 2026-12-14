@@ -9,9 +9,9 @@ Usage sketch::
 
     fr = frame()
     data = ComponentInput(fr, dim=2, connection=conn, metric=g)
-    data.set_gamma("0", "0", "1", f)        # Γ^0_{01} = f
-    data.set_metric("0", "0", Integer(1))   # g_00 = 1
-    data.set_metric("1", "1", h)            # g_11 = h
+    data.set_gamma(1, 1, 2, f)        # Γ^1_{12} = f
+    data.set_metric(1, 1, Integer(1))   # g_11 = 1
+    data.set_metric(2, 2, h)            # g_22 = h
     value = data.evaluate(some_component_expr, registry=reg)
 
 Rules of the game:
@@ -29,6 +29,8 @@ Rules of the game:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_value
 
 from typing import Any, Dict, Optional, Tuple
 
@@ -69,6 +71,15 @@ class ComponentInput:
             raise ValueError(
                 f"declared dim {dim} contradicts the frame's bundle dimension {known}"
             )
+        if dim is None:
+            dim = known  # the frame's bundle dimension, when declared
+        if (total or holonomic) and dim is None:
+            # T2b L4-4: "every unset component is 0" needs the basis
+            # positions; without a dimension no label is a position (a bound
+            # index would be zeroed under its sum)
+            raise ValueError(
+                "total=True / holonomic=True need the dimension: pass dim= (or a frame on a bundle with dim)"
+            )
         self._frame = fr
         self._dim = dim
         self._connection = connection
@@ -76,11 +87,6 @@ class ComponentInput:
         self._pi = pi
         self._total = bool(total)
         self._holonomic = bool(holonomic)
-        self._indices: Tuple[str, ...] = (
-            tuple(str(i) for i in range(dim))
-            if dim is not None
-            else ()
-        )
         self._gamma: Dict[Tuple[str, str, str], Expr] = {}
         self._anholonomy: Dict[
             Tuple[str, str, str], Expr
@@ -102,11 +108,61 @@ class ComponentInput:
             )
         return v
 
+    @property
+    def positions(self) -> Tuple[int, ...]:
+        """The positions of the data set, as an explicit range: the frame's declared index base on, ``dim`` of
+        them (``dim`` is the DATA SET's declaration: a frame of undeclared rank gets its positions from it; a
+        frame built with ``index_base=0`` enumerates ``0 … dim−1``); the empty range without a dimension.
+        Whether a label is one of them is asked of THE membership judgment
+        (:func:`jacopy.core.index.member`), by :meth:`_is_position` and nowhere else."""
+        if self._dim is None:
+            return ()
+        base = self._frame.index_base
+        return tuple(range(base, base + self._dim))
+
+    def _membership(self, label) -> str:
+        from jacopy.core.index import EMPTY_SCOPE, member
+
+        return member(label, self.positions, EMPTY_SCOPE)
+
+    def _labels(self, *indices) -> Tuple[str, ...]:
+        """The stored texts of the labels a setter is given (THE label
+        constructor, :func:`jacopy.core.index.index_label`); a position that
+        is not one of the data set's declared positions is refused — it would
+        name a component the frame does not have."""
+        from jacopy.core.index import OUT, index_label
+
+        labels = tuple(index_label(i) for i in indices)
+        if self._dim is not None:
+            base = self._frame.index_base
+            for label in labels:
+                if self._membership(label) == OUT:
+                    raise ValueError(
+                        f"{label.text} is not a position of this data set: the frame {self._frame.name!r} holds "
+                        f"the positions {base} … {base + self._dim - 1} (index_base={base}, dim {self._dim}); "
+                        "declare another first position with frame(..., index_base=…)"
+                    )
+        return tuple(label.text for label in labels)
+
+    @staticmethod
+    def _key(key) -> Tuple[str, ...]:
+        """The stored key of the labels ``key`` names: one label, one key, however it is written (``2``,
+        ``"2"`` and ``Integer(2)``; THE label constructor)."""
+        from jacopy.core.index import index_label
+
+        return tuple(index_label(k).text for k in key)
+
     def set_gamma(self, upper, first, second, value) -> None:
-        """``Γ^upper_{first second} := value``."""
-        self._gamma[
-            (str(upper), str(first), str(second))
-        ] = self._value(value)
+        """``Γ^upper_{first second} := value`` — the coefficients of THE
+        connection of this data set: Γ components belong to one connection
+        (``connection=``); without one they would be handed to every
+        connection on the frame (K-SAG F25-4 lane R: two different
+        connections were proved equal)."""
+        if self._connection is None:
+            raise ValueError(
+                "Γ components belong to a connection: pass connection= to ComponentInput"
+            )
+        self._gamma[self._labels(upper, first, second)] = self._value(value)
 
     def set_anholonomy(
         self, upper, first, second, value
@@ -117,9 +173,12 @@ class ComponentInput:
         is ANTISYMMETRIC in its two lower indices because
         the bracket is, so both orders are written together
         (``γ^c_{ba} := −value``, as :meth:`set_pi` does) and either order
-        may be given. The canonical atom :func:`anholonomy_coefficient`
-        looks up the ``a < b`` key, which a non-canonical call used to
-        leave unset (``total=True`` then read it as ``0``).
+        may be given. The lookup reads the key of the atom as it stands
+        (``(upper,) + lower``): :func:`anholonomy_coefficient` puts two
+        positions into their canonical order but keeps a pair of free
+        names as written, so either key can be asked for; writing one
+        order only used to leave the other unset (``total=True`` then
+        read it as ``0``).
         Like the other setters a later call OVERWRITES — both
         orders at once, so the pair stays antisymmetric.
         ``first == second`` forces ``value == 0`` (:class:`ValueError`
@@ -127,7 +186,7 @@ class ComponentInput:
         from jacopy.algorithms.simplify import simplify
         from jacopy.core.expr import Neg
 
-        c, a, b = str(upper), str(first), str(second)
+        c, a, b = self._labels(upper, first, second)
         v = self._value(value)
         if a == b:
             if v != Integer(0) and simplify(v) != Integer(0):
@@ -149,8 +208,9 @@ class ComponentInput:
     def set_metric(self, a, b, value) -> None:
         """``g_{ab} := value`` (symmetric: both orders stored)."""
         v = self._value(value)
-        self._metric_components[(str(a), str(b))] = v
-        self._metric_components[(str(b), str(a))] = v
+        a, b = self._labels(a, b)
+        self._metric_components[(a, b)] = v
+        self._metric_components[(b, a)] = v
 
     def set_pi(self, a, b, value) -> None:
         """``θ^{ab} := value`` (antisymmetric: the swapped order
@@ -158,22 +218,31 @@ class ComponentInput:
         from jacopy.core.expr import Neg
 
         v = self._value(value)
-        self._pi_components[(str(a), str(b))] = v
-        self._pi_components[(str(b), str(a))] = (
+        a, b = self._labels(a, b)
+        self._pi_components[(a, b)] = v
+        self._pi_components[(b, a)] = (
             Integer(0) if v == Integer(0) else Neg(v)
         )
 
     # ---- lookups (None = stay symbolic) ---------------------------- #
 
     def _concrete(self, key) -> bool:
-        """True when every label denotes a declared basis position —
-        bound (dummy) labels stay symbolic so IndexedSum bodies are
+        """True when every label of the stored key denotes a declared basis
+        position (THE membership judgment, of each label in :attr:`positions`;
+        without declared positions nothing is concrete: default reject, T2b
+        L4-4) — bound (dummy) labels stay symbolic so IndexedSum bodies are
         unrolled BEFORE substitution, never zeroed under them."""
-        if not self._indices:
-            return True
-        return all(k in self._indices for k in key)
+        from jacopy.core.index import IN, label_of_text
+
+        return all(self._membership(label_of_text(k)) == IN for k in key)
+
+    # A lookup key names labels: an index pair / triple however it is written (``(2, 2)``, ``("2", "2")``,
+    # ``(Integer(2), 2)`` are one component: :meth:`_key`). ``None`` = not given (stays symbolic).
 
     def gamma(self, key) -> Optional[Expr]:
+        if self._connection is None:
+            return None  # Γ values (a total set's zeros included) belong to a connection
+        key = self._key(key)
         if key in self._gamma:
             return self._gamma[key]
         if self._total and self._concrete(key):
@@ -181,6 +250,7 @@ class ComponentInput:
         return None
 
     def anholonomy_value(self, key) -> Optional[Expr]:
+        key = self._key(key)
         if key in self._anholonomy:
             return self._anholonomy[key]
         if (
@@ -190,6 +260,7 @@ class ComponentInput:
         return None
 
     def metric_component(self, key) -> Optional[Expr]:
+        key = self._key(key)
         if key in self._metric_components:
             return self._metric_components[key]
         if self._total and self._concrete(key):
@@ -197,6 +268,7 @@ class ComponentInput:
         return None
 
     def pi_component(self, key) -> Optional[Expr]:
+        key = self._key(key)
         if key in self._pi_components:
             return self._pi_components[key]
         if self._total and self._concrete(key):
@@ -206,6 +278,29 @@ class ComponentInput:
     @property
     def frame(self) -> Frame:
         return self._frame
+
+    def __repr__(self) -> str:
+        return f"ComponentInput(frame {self._frame.name}" + (
+            f", connection {self._connection.name})" if self._connection is not None else ")")
+
+    def statement(self) -> str:
+        """The data set as the caller's assumption, in plain words: its frame,
+        its connection / metric / bivector and whether unset components are 0."""
+        parts = [f"frame {self._frame.name}"]
+        if self._connection is not None:
+            parts.append(f"connection {self._connection.name}")
+        if self._metric is not None:
+            parts.append(f"metric {getattr(self._metric, 'name', self._metric)}")
+        if self._pi is not None:
+            parts.append(f"bivector {self._pi._repr_inner()}")
+        total = "; every unset component 0" if self._total else (
+            "; holonomic frame" if self._holonomic else "")
+        return "user-supplied component data (" + ", ".join(parts) + total + ")"
+
+    def _metric_context(self):
+        from jacopy.packages.metric_affine.metric import as_metric_context
+
+        return as_metric_context(self._metric)
 
     # ---- evaluation ------------------------------------------------ #
 
@@ -222,8 +317,24 @@ class ComponentInput:
         The caller's ``engine`` is NEVER mutated: a fresh engine is
         layered per call, so data-set rules cannot accumulate in a
         shared engine and leak between evaluations (the result must depend on the expression
-        and THIS data set only, not on prior calls)."""
+        and THIS data set only, not on prior calls).
+
+        The order of the layered engine: what the delta and a contracted
+        sum ARE whatever the data set says — the base engine's value rule
+        of the delta, its Kronecker contraction and its inverse-metric
+        contraction — then the data set's three rules (unroll a sum over
+        the declared frame, substitute the components, "both labels are
+        concrete basis positions": the last two are assumptions of the
+        data set and are recorded as such), then the rest of the base
+        engine in its own order. So ``δ^1_2 = 0`` needs no assumption, and
+        a sum that contracts (``Σ_s δ^s_a·t(s)``, ``Σ_s g^{as} g(e_s,
+        e_b)``) is contracted, not unrolled."""
+        from jacopy.central.calculus.indexed_rules import (
+            KroneckerContractionDefinition,
+            KroneckerDeltaValueDefinition,
+        )
         from jacopy.proof.expansion import ExpansionEngine
+        from jacopy.packages.metric_affine.metric import MetricInverseContractionDefinition
         from jacopy.packages.metric_affine.metric_affine_expansion import (
             metric_affine_engine,
         )
@@ -236,15 +347,21 @@ class ComponentInput:
             if engine is not None
             else metric_affine_engine(registry=registry)
         )
+        definitional = (KroneckerDeltaValueDefinition, KroneckerContractionDefinition,
+                        MetricInverseContractionDefinition)
+        first = [d_ for d_ in base.definitions if type(d_) in definitional]
         eng = ExpansionEngine(
             [
+                *first,
                 IndexedSumUnrollDefinition(self),
                 SubstituteComponentsDefinition(self),
                 ConcreteDeltaDefinition(self),
-            ]
+            ],
+            registry=registry,
         )
         for d_ in base.definitions:
-            eng.register(d_)
+            if not any(d_ is f for f in first):
+                eng.register(d_)
         return normalized_by(eng, expr, registry)
 
 
@@ -270,17 +387,15 @@ class SubstituteComponentsDefinition(Definition):
         d = self._d
         fr = d.frame
         if isinstance(expr, ConnectionCoefficient):
-            if expr.frame_name != fr.name:
+            if not fr.owns(expr):  # THE frame identity test (name + bundle; T2b L4-2)
                 return None
-            if (
-                d._connection is not None
-                and expr.connection_name
-                != d._connection.name
-            ):
+            if d._connection is None or not d._connection.owns(expr):
+                # Γ data (and a total set's zeros) belong to THE data set's
+                # connection only (THE connection identity test: name + bundle)
                 return None
             return d.gamma((expr.upper,) + expr.lower)
         if isinstance(expr, AnholonomyCoefficient):
-            if expr.frame_name != fr.name:
+            if not fr.owns(expr):  # THE frame identity test (name + bundle)
                 return None
             return d.anholonomy_value(
                 (expr.upper,) + expr.lower
@@ -288,8 +403,8 @@ class SubstituteComponentsDefinition(Definition):
         if isinstance(expr, MetricValue):
             if d._metric is None:
                 return None
-            if expr.metric_name != d._metric.name:
-                return None
+            if not d._metric_context().owns(expr):
+                return None  # THE metric identity test (name + bundle)
             X, Y = expr.X, expr.Y
             from jacopy.central.objects.frame import (
                 FrameField,
@@ -301,10 +416,8 @@ class SubstituteComponentsDefinition(Definition):
             if not (
                 isinstance(X, FrameField)
                 and isinstance(Y, FrameField)
-                and X.base_name == fr.name
-                and Y.base_name == fr.name
-                and X.bundle == fr.bundle
-                and Y.bundle == fr.bundle
+                and fr.owns(X)
+                and fr.owns(Y)
             ):
                 return None
             return d.metric_component(
@@ -313,16 +426,14 @@ class SubstituteComponentsDefinition(Definition):
         if isinstance(expr, MultiEval):
             if d._pi is None or expr.arity != 2:
                 return None
-            if expr.head != d._pi:
+            if not same_value(expr.head, d._pi):  # THE value identity (S-21 family)
                 return None
             a, b = expr.args
             if not (
                 isinstance(a, CoframeField)
                 and isinstance(b, CoframeField)
-                and a.base_name == fr.name
-                and b.base_name == fr.name
-                and a.bundle == fr.bundle
-                and b.bundle == fr.bundle
+                and fr.dual().owns(a)
+                and fr.dual().owns(b)
             ):
                 return None
             return d.pi_component(
@@ -330,10 +441,22 @@ class SubstituteComponentsDefinition(Definition):
             )
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._lookup(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        # the substituted value is the CALLER's datum: a recorded user
+        # assumption (one per data set, whatever atom it fills)
+        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+        note_user_assumption(self._d, self._d.statement())
         return self._lookup(expr)
 
 
@@ -358,12 +481,10 @@ class ConcreteDeltaDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        if self._d._dim is None:
-            return False
         if not isinstance(expr, KroneckerDelta):
             return False
-        idx = self._d._indices
-        return expr.upper in idx and expr.lower in idx
+        # both labels are positions of the data set (THE membership judgment, ComponentInput._concrete)
+        return self._d._concrete((expr.upper, expr.lower))
 
     def rewrite(self, expr: Expr) -> Expr:
         return (
@@ -388,20 +509,20 @@ class IndexedSumUnrollDefinition(Definition):
         self._d = data
         self.anchor = IndexedSum
         self.name = (
-            f"unroll Σ over the {len(data._indices)}-dim frame "
+            f"unroll Σ over the {len(data.positions)}-dim frame "
             f"({data.frame.name})"
         )
 
     def matches(self, expr: Expr) -> bool:
         from jacopy.core.indexed_sum import IndexedSum
 
-        if not self._d._indices:
+        if not self._d.positions:
             return False
         if not isinstance(expr, IndexedSum):
             return False
-        # FULL frame identity (name + bundle), never name alone: a
-        # same-named frame on another bundle keeps its own rank and
-        # stays symbolic here.
+        # FULL frame identity (name, bundle, index base), never name alone: the sum runs over THE data set's
+        # frame (whose positions the data set declares); a same-named frame on another bundle, or of another
+        # base, keeps its own indices and stays symbolic here.
         return expr._range is self._d.frame or (
             expr._range == self._d.frame
         )
@@ -409,12 +530,13 @@ class IndexedSumUnrollDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.objects.frame import FrameIndex
         from jacopy.core.expr import Sum as _Sum
+        from jacopy.core.index import index_label
 
         terms = [
             expr._body.substitute_atom(
-                expr._dummy, FrameIndex(label)
+                expr._dummy, FrameIndex(index_label(k).text)
             )
-            for label in self._d._indices
+            for k in self._d.positions
         ]
         if not terms:
             return Integer(0)

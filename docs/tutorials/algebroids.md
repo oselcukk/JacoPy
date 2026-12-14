@@ -26,7 +26,7 @@ print(ag.LEVELS["leibniz"])
 ```
 
 ```text
-('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact')
+('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact', 'positive-rank')
 ('right-leibniz', 'antisymmetric', 'jacobi')
 ('right-leibniz', 'jacobi')
 ```
@@ -63,7 +63,7 @@ declares.
 ```python
 ddf = jacopy.multi_eval(ag.d_E(K, ag.d_E(K, f)), u, v)
 
-result = prove(algebroid_engine(K, registry=reg), ddf, jacopy.Zero, registry=reg)
+result = prove(ddf, jacopy.Zero, engine=algebroid_engine(K, registry=reg), registry=reg)
 print(result.summary())
 ```
 
@@ -71,7 +71,7 @@ print(result.summary())
 CLOSED: d_K(d_K(f))(u, v) = 0  — under the assumptions below
   generality: generic-function
   requires declared: anchor morphism (K): ρ([u,v]) = [ρ(u), ρ(v)] [Algebroid('K', bundle=Bundle('K'))]
-  requires registry: registry declaration: Graded(degree=0) on f
+  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
   requires structure: Algebroid('K', bundle=Bundle('K')) declaring ['anchor-morphism', 'antisymmetric', 'jacobi', 'right-leibniz'] [Algebroid('K', bundle=Bundle('K'))]
   via definition: intrinsic d (Cartan-K): Palais formula dω(X_0,…,X_p) = Σ(−1)^i ρ(X_i)(ω(…)) + Σ(−1)^{i+j} ω([X_i,X_j],…) ×4
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
@@ -106,14 +106,14 @@ K0 = algebroid("K0", declare=("lie",))
 u0, v0 = K0.sections("u v")
 ddf0 = jacopy.multi_eval(ag.d_E(K0, ag.d_E(K0, f)), u0, v0)
 
-result0 = prove(algebroid_engine(K0, registry=reg), ddf0, jacopy.Zero, registry=reg)
+result0 = prove(ddf0, jacopy.Zero, engine=algebroid_engine(K0, registry=reg), registry=reg)
 print(result0.status)
 print(result0.residual)
 ```
 
 ```text
 RESIDUAL
-((-ρ([u,v]_K0)(f)) + ρ(u)(ρ(v)(f)) + (-ρ(v)(ρ(u)(f))))
+(ρ(u)(ρ(v)(f)) + (-ρ(v)(ρ(u)(f))) + (-ρ([u,v]_K0)(f)))
 ```
 
 The proof does not close, and the residual is exactly the failure of the anchor to
@@ -124,35 +124,36 @@ silently assume an axiom you did not declare.
 
 In a Leibniz algebroid (right Leibniz rule and Jacobi identity declared) the anchor
 morphism property is not an axiom but a theorem. The builder
-`prove_anchor_morphism` proves it and returns the chain together with a citable
-`Theorem`:
+`prove_anchor_morphism` derives it and returns a `ProofResult` that carries the chain
+and a citable `Theorem`:
 
 ```python
 L = algebroid("L", declare=("leibniz",))
 a, b = L.sections("u v")
 
-chain, theorem = ag.prove_anchor_morphism(L, a, b, f, registry=reg)
-print(theorem.statement)
+res = ag.prove_anchor_morphism(L, a, b, f, registry=reg)
+chain, theorem = res.chain, res.theorem
+print(res.status, "|", theorem.statement)
 print(len(chain.steps), "steps")
 for req in theorem.requires:
     print(req.kind, "|", textwrap.shorten(req.name, width=70, placeholder=" ..."))
 ```
 
 ```text
-ρ([u,v]) = [ρ(u), ρ(v)] on L (every Leibniz algebroid is pre-Leibniz)
+UNVERIFIED | ρ([u,v]) = [ρ(u), ρ(v)] on L (every Leibniz algebroid is pre-Leibniz)
 8 steps
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
-registry | registry declaration: Graded(degree=0) on f
+registry | registry declaration: Graded(degree=0) on f (a function; acts by ...
 registry | registry: relies on undeclared properties (f has no NonCommuting ...
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
 ```
 
-The theorem rests on the two declarations of $L$. The `unreplayed` entry is
-JacoPy's own bookkeeping: some top-level steps of this proof are assembled by the
-builder (for example "agreement on generators") instead of being replayed by the
-rewrite engine, and the record says so.
+The theorem rests on the two declarations of $L$. Its status is `UNVERIFIED`, and
+the `unreplayed` entry says why: some top-level steps of this derivation are
+assembled by the builder (for example "agreement on generators") instead of being
+replayed by the rewrite engine, so the proof kernel does not call it a proof yet.
 
 On an algebroid with no declarations the same builder refuses and names what is
 missing:
@@ -174,7 +175,9 @@ anchor morphism is not derivable here: the proof needs the declarations ['right-
 A proved theorem enters another proof only by explicit citation. We put it in a
 `TheoremBook` and cite it into the engine of $L$. Because the record is
 `unreplayed`, JacoPy refuses to cite it silently; we must pass
-`allow_legacy=True`, and the citing result then carries the marker.
+`allow_legacy=True`, and the citing result then carries the marker and is
+`UNVERIFIED`, not `CLOSED`: a proof that rests on a record the kernel did not
+replay is not a replayed proof.
 
 ```python
 book = jacopy.TheoremBook()
@@ -184,24 +187,26 @@ engine = algebroid_engine(L, registry=reg)
 jacopy.cite(engine, book, theorem.name, allow_legacy=True)
 
 ddfL = jacopy.multi_eval(ag.d_E(L, ag.d_E(L, f)), a, b)
-resultL = prove(engine, ddfL, jacopy.Zero, registry=reg)
+resultL = prove(ddfL, jacopy.Zero, engine=engine, registry=reg)
 print(resultL.status)
 for req in resultL.requires:
     print(req.kind, "|", textwrap.shorten(req.name, width=70, placeholder=" ..."))
 ```
 
 ```text
-CLOSED
+UNVERIFIED
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
-registry | registry declaration: Graded(degree=0) on f
-registry | registry: relies on undeclared properties (f has no NonCommuting ...
+registry | registry declaration: Graded(degree=0) on f (a function; acts by ...
+registry | registry: relies on undeclared properties (ρ(u)(ρ(v)(f)) has no ...
 ```
 
-Now $d_L^2 f = 0$ closes on a Leibniz algebroid, and its assumptions are traced
-through the citation back to right Leibniz and Jacobi.
+Now the chain for $d_L^2 f = 0$ reaches $0$ on a Leibniz algebroid, and its
+assumptions are traced through the citation back to right Leibniz and Jacobi. The
+status stays `UNVERIFIED` because of the `unreplayed` line: the cited record is
+one the kernel could not replay.
 
 ## What you learned
 

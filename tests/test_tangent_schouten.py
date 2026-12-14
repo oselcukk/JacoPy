@@ -18,6 +18,7 @@ from jacopy.central.objects import (
     bivector,
     forms,
     functions,
+    p_vectors,
     symmetrize,
     tensors,
     vector_fields,
@@ -28,6 +29,7 @@ from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
 from jacopy.central.tangent.schouten import (
     SN,
     SNExpansionDefinition,
+    SNOrientationDefinition,
     multivector_degree,
     prove_reduces_to_lie,
     prove_sn_graded_antisymmetry,
@@ -111,11 +113,11 @@ class TestSNNode:
 class TestSNTheorems:
     def test_reduces_to_lie(self, setup):
         reg, X, Y, _, f, _ = setup
-        assert prove_reduces_to_lie(X, Y, f, registry=reg).steps
+        assert prove_reduces_to_lie(X, Y, f, registry=reg).require().steps
 
     def test_vector_function_shifted_antisymmetry(self, setup):
         reg, X, _, _, f, _ = setup
-        assert prove_sn_vector_function(X, f, registry=reg).steps
+        assert prove_sn_vector_function(X, f, registry=reg).require().steps
 
     def test_functions_bracket_vanishes(self, setup):
         reg, _, _, _, f, g = setup
@@ -127,13 +129,13 @@ class TestSNTheorems:
 
     def test_wedge_leibniz(self, setup):
         reg, X, Y, Z, *_ = setup
-        assert prove_sn_wedge_leibniz(X, Y, Z, registry=reg).steps
+        assert prove_sn_wedge_leibniz(X, Y, Z, registry=reg).require().steps
 
     def test_graded_antisymmetry(self, setup):
         """[X∧Y, Z] = −[Z, X∧Y] — closes through the theorem-backed
         bracket orientation canonical form."""
         reg, X, Y, Z, *_ = setup
-        assert prove_sn_graded_antisymmetry(X, Y, Z, registry=reg).steps
+        assert prove_sn_graded_antisymmetry(X, Y, Z, registry=reg).require().steps
 
     def test_wrong_sign_fails(self, setup):
         """Sanity: [X∧Y, Z] = +[Z, X∧Y] must NOT close."""
@@ -261,7 +263,7 @@ class TestNamingAudit:
         (phi,) = __import__(
             "jacopy.central.objects", fromlist=["functions"]
         ).functions("φ", registry=reg)
-        assert prove_antisymmetry(ksi, zeta, phi, registry=reg).steps
+        assert prove_antisymmetry(ksi, zeta, phi, registry=reg).require().steps
 
 
 class TestBracketOrientation:
@@ -368,3 +370,35 @@ class TestItem8wGeneralization:
             contract_all(w)
         with pytest.raises(TypeError):
             contract_all(w, "not expr")
+
+
+# --- K-SAG gate 3, M-2: the SN orientation is the declared symmetry, equal slots included
+
+
+@pytest.mark.parametrize("p", [1, 2, 3])
+@pytest.mark.parametrize("q", [1, 2, 3])
+def test_sn_orientation_parity_table_with_equal_slots(p, q):
+    from jacopy.proof.result import prove
+
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    (P,) = p_vectors(f"P{p}", degree=p)
+    (Q,) = p_vectors(f"Q{q}", degree=q)
+    eps = -((-1) ** ((p - 1) * (q - 1)))  # [P, Q] = eps [Q, P]
+    lhs, rhs = BracketApply(SN, P, Q), BracketApply(SN, Q, P)
+    good = Sum(lhs, Neg(rhs)) if eps == 1 else Sum(lhs, rhs)
+    bad = Sum(lhs, rhs) if eps == 1 else Sum(lhs, Neg(rhs))
+    assert prove(good, Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(bad, Integer(0), engine=eng, registry=reg).status != "CLOSED"
+    # equal slots: [P, P] = -(-1)^{(p-1)^2}[P, P], zero exactly for odd p
+    same = prove(BracketApply(SN, P, P), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert same is (p % 2 == 1)
+
+
+def test_sn_orientation_symbolic_degree_of_known_parity():
+    k = Degree.var("k")
+    rule = SNOrientationDefinition(PropertyRegistry())
+    for degree, zero in ((2 * k + 1, True), (2 * k, False), (k, False)):
+        (Q,) = p_vectors("Q", degree=degree)
+        e = BracketApply(SN, Q, Q)
+        assert (rule.matches(e) and rule.rewrite(e) == Integer(0)) is zero, degree

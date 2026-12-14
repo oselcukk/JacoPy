@@ -40,47 +40,59 @@ def test_d_operator_is_half_d(setup):
 
 def test_anchor_morphism_c2(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, thm = prove_anchor_morphism_std(
+    res = prove_anchor_morphism_std(
         U, om, V, et, registry=reg
     )
-    assert len(chain.steps) == 1
+    # the recorded engine normalization (no hand step)
+    assert res.status == "CLOSED"
+    assert res.theorem.lhs == res.goal.lhs
 
 
 def test_dorfman_invariance_c5(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, thm = prove_dorfman_invariance_std(
+    res = prove_dorfman_invariance_std(
         U, om, V, et, W, ze, registry=reg
     )
-    assert "[C'5]" in thm.statement
+    assert res.status == "CLOSED"
+    assert "[C'5]" in res.theorem.statement
 
 
 def test_courant_dorfman_relation(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, thm = prove_courant_dorfman_relation(
+    results = prove_courant_dorfman_relation(
         U, om, V, et, registry=reg
     )
-    assert len(chain.steps) == 2  # vector + form components
+    # vector + form components: one goal each (J-019)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all(r.theorem.lhs == r.goal.lhs for r in results)
 
 
 def test_courant_skew(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, _ = prove_courant_skew_std(U, om, V, et, registry=reg)
-    assert len(chain.steps) == 2
+    results = prove_courant_skew_std(U, om, V, et, registry=reg)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
 
 
 def test_courant_c3_lwx(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, thm = prove_courant_c3_lwx_std(
+    vec_res, form_res = prove_courant_c3_lwx_std(
         U, om, V, et, f, registry=reg
     )
-    assert "LWX [C3]" in thm.statement
+    assert vec_res.status == "CLOSED" and form_res.status == "CLOSED"
+    assert "LWX [C3]" in vec_res.theorem.statement
+    assert "LWX [C3]" in form_res.theorem.statement
 
 
 def test_courant_jacobi_dt(setup):
     reg, f, om, et, ze, U, V, W, X = setup
-    chain, thms = prove_courant_jacobi_dt_std(
+    vec_res, form_res = prove_courant_jacobi_dt_std(
         U, om, V, et, W, ze, f, (X,), registry=reg
     )
+    # the vector component's probe closes on its own goal
+    assert vec_res.status == "CLOSED"
     # closes through cited VF-Jacobi identities (the repair loop)
-    assert len(thms) >= 1
-    assert len(chain.steps) > 100
+    assert form_res.status == "CLOSED"
+    assert len(form_res.lemmas) >= 1
+    assert len(form_res.chain.steps) > 100

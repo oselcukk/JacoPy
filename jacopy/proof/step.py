@@ -18,6 +18,7 @@ without coupling.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 import weakref
 from typing import List, Optional, Tuple
@@ -113,8 +114,21 @@ class ProofStep:
         "_key",
         "_registry_facts",
         "_source",
+        "_licence",
+        "_validity",
         "__weakref__",
     )
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
+
+    def __setstate__(self, state) -> None:
+        # the saved fields this layout has; one it no longer has is dropped (``_scope``, the binder stack an
+        # unreleased layout stored: what a step may be used under is read from the requirements it records,
+        # :attr:`registry_facts`)
+        from jacopy.core.expr import state_slots
+
+        for name, value in state_slots(state).items():
+            if name in ProofStep.__slots__:
+                object.__setattr__(self, name, value)
 
     #: Recognised provenance tags. ``None`` means the step carries no
     #: provenance claim (e.g. a structural rewrite like ``product-rule``).
@@ -143,6 +157,7 @@ class ProofStep:
         key=None,
         registry_facts=(),
         source=None,
+        validity=None,
     ) -> None:
         if not isinstance(before, Expr):
             raise TypeError("ProofStep.before must be an Expr")
@@ -186,6 +201,21 @@ class ProofStep:
 
             source = as_citations(source)
         self._source = source or None
+        # how the producing rule was licensed ("declared" / "caller" /
+        # "legacy"), set ONLY by the engine at its firing gate; a
+        # hand-built step has none (never "declared": jacopy.core.trust)
+        self._licence = None
+        # where the step's equality may be substituted
+        # (:mod:`jacopy.proof.validity`): ``None`` = an object equality
+        # (Universal); a restricted (applied) equality is an ``OnDomain``
+        if validity is not None:
+            from jacopy.proof.validity import Universal, Validity
+
+            if not isinstance(validity, Validity):
+                raise TypeError("ProofStep.validity must be a Validity")
+            if isinstance(validity, Universal):
+                validity = None
+        self._validity = validity
         self._children: List[ProofStep] = []
         if children:
             for ch in children:
@@ -257,10 +287,44 @@ class ProofStep:
 
     @property
     def registry_facts(self) -> tuple:
-        """The registry answers (:class:`~jacopy.proof.registry_facts.RegistryFact`)
-        this step's computation consulted; ``()`` when it consulted none
-        or its producer does not record them."""
+        """What this step's equality was established under: the registry
+        answers its computation consulted
+        (:class:`~jacopy.proof.registry_facts.RegistryFact`, caller and
+        structure declarations) and its LABEL requirements
+        (:class:`~jacopy.core.index.IndexRequirement`: "c is an index of the
+        frame e", "c takes its values in the range of the binder the step
+        was made under", and, over the unrestricted range, "the step is a
+        schema in c": the firing gate records it of a rule it tried on a
+        fresh name, a normalization pass of every index name it mentions).
+        ``()`` when there is none or its producer does not record them. Part
+        of the step's state: a whole-expression restatement,
+        a reversal, a copy and a pickle keep them, and the chain replay asks
+        the label requirements again wherever the step is used
+        (:func:`jacopy.core.index.usable`)."""
         return self._registry_facts
+
+    @property
+    def licence_label(self):
+        """How the engine's firing gate licensed the rule of this step:
+        ``"declared"`` (a structure's declaration), ``"caller"`` (the
+        caller's own assumption) or ``"legacy"`` (an assumption no
+        declaration licenses); ``None`` for a step the engine did not
+        produce through its gate. Part of the step's state: copies and
+        pickles keep it."""
+        return self._licence
+
+    @property
+    def validity(self):
+        """Where this step's equality may be substituted: ``Universal``
+        (an object equality, the default) or ``OnDomain`` (an applied
+        equality ``before(a) = after(a)`` for ``a`` in a domain — agreement
+        on generators). Copied by every producer that re-states the
+        step (whole-step wrappers, reversals); a theorem's
+        :attr:`~jacopy.proof.theorems.Theorem.validity` is derived from it."""
+        from jacopy.proof.validity import UNIVERSAL
+
+        v = getattr(self, "_validity", None)  # a step unpickled from an older layout has none
+        return UNIVERSAL if v is None else v
 
     @property
     def source(self):
@@ -274,6 +338,12 @@ class ProofStep:
         """Nest ``step`` under this one as a sub-proof."""
         if not isinstance(step, ProofStep):
             raise TypeError("ProofStep.add_child expects a ProofStep")
+        if is_minted(self):
+            # a minted step is a producer's sealed record: a child added
+            # afterwards would ride on its provenance (review K-41)
+            from jacopy.errors import JacoPyValueError
+
+            raise JacoPyValueError("a minted step is sealed: build the sub-proof before the step is produced")
         self._children.append(step)
 
     def format(self, indent: int = 0, max_depth: int = 64) -> str:

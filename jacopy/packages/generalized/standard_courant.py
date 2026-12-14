@@ -28,7 +28,7 @@ normalizing to literal 0).
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -41,10 +41,8 @@ from jacopy.core.expr import (
 )
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import component_results, zero_result
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -110,43 +108,17 @@ def _component_theorem(
         "vector component normalizes to 0",
         "form component normalizes to 0",
     ),
-) -> Tuple[ProofChain, Theorem]:
-    """Normalize each component difference to literal 0 and package
-    the result; honest-fail with the surviving residual otherwise."""
-    steps: List[ProofStep] = []
-    for (label, diff) in zip(rule_labels, pairs):
-        nf = _norm(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the component "
-                    "difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=pairs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires()
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference: the RECORDED engine
+    normalization of ``diff_i`` to literal 0 (CLOSED), else its RESIDUAL;
+    each component carries its own theorem (J-019)."""
+    return component_results(
+        name, statement, list(pairs), list(rule_labels), engine, registry,
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_anchor_morphism_std(
     U: Expr,
     omega: Expr,
@@ -154,7 +126,7 @@ def prove_anchor_morphism_std(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'2] for the standard double, concretely: with
     ``ρ(U+ω) = U``, the anchor of the Dorfman bracket is the Lie
     bracket of the anchors — the vector component of the bracket IS
@@ -185,9 +157,10 @@ def prove_anchor_morphism_std(
         rule_labels=(
             "anchor defect normalizes to 0",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_dorfman_invariance_std(
     U: Expr,
     omega: Expr,
@@ -197,7 +170,7 @@ def prove_dorfman_invariance_std(
     zeta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'5] for the standard double, concretely:
 
     ``ρ(x)⟨y, z⟩₊ = ⟨x∘y, z⟩₊ + ⟨y, x∘z⟩₊``
@@ -238,9 +211,10 @@ def prove_dorfman_invariance_std(
         rule_labels=(
             "invariance defect normalizes to 0",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_courant_dorfman_relation(
     U: Expr,
     omega: Expr,
@@ -248,7 +222,7 @@ def prove_courant_dorfman_relation(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The Dorfman↔Courant relation (Uchino Remark 2.2 writes it
     as ``x∘y := [x,y] + D(x,y)``):
 
@@ -287,6 +261,7 @@ def prove_courant_dorfman_relation(
     )
 
 
+@prover()
 def prove_courant_skew_std(
     U: Expr,
     omega: Expr,
@@ -294,7 +269,7 @@ def prove_courant_skew_std(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The Courant bracket is genuinely SKEW:
     ``[x,y]_C + [y,x]_C = 0`` component-wise (the D-exact symmetric
     part of Dorfman is subtracted off exactly)."""
@@ -322,6 +297,7 @@ def prove_courant_skew_std(
     )
 
 
+@prover()
 def prove_courant_c3_lwx_std(
     U: Expr,
     omega: Expr,
@@ -330,7 +306,7 @@ def prove_courant_c3_lwx_std(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The LWX axiom [C3] for the standard Courant bracket,
     concretely:
 
@@ -442,6 +418,7 @@ def courant_t_scalar_std(
     return Product(Rational(1, 3), Sum(*terms))
 
 
+@prover()
 def prove_courant_jacobi_dt_std(
     U: Expr,
     omega: Expr,
@@ -454,7 +431,7 @@ def prove_courant_jacobi_dt_std(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> Tuple[ProofResult, ProofResult]:
     """The LWX axiom [C1] (Uchino Section 1) for the standard Courant
     bracket, concretely:
 
@@ -465,7 +442,10 @@ def prove_courant_jacobi_dt_std(
     vector component is the VF Jacobi (cyclic form — closes on the
     action probe); the FORM component is evaluated on the given
     probe slots and closes through the bracket-identity repair
-    loop. Returns the form chain + the cited VF identities."""
+    loop. Returns ``(vector_result, form_result)``: the vector
+    component's probe ``(Σcyc[[U,V],W])(f) = 0`` (the recorded
+    normalization) and the form component on the slots, whose
+    ``.lemmas`` are the cited VF identities."""
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
@@ -492,22 +472,13 @@ def prove_courant_jacobi_dt_std(
 
     # Vector component: Σcyc[[U,V],W] = 0 on the action probe f
     # (agreement on generators — a VF vanishing on every function
-    # is zero); D T has no vector component.
-    from jacopy.packages.poisson.tilde import normalized_by
-
-    probe = Act(jac_vec, f)
-    nf = normalized_by(engine, probe, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "Courant [C1]: the vector-component Jacobi probe "
-            "does not vanish — residual "
-            + nf._repr_inner()[:140]
-        )
+    # is zero); D T has no vector component. Its own goal (J-019).
+    vec_res = zero_result(Act(jac_vec, f), engine, registry)
 
     node = Sum(
         evaluate_on_slots(jac_form, slots), Neg(evaluate_on_slots(dt_form, slots))
     )
-    return prove_with_bracket_identities(
+    form_res = prove_with_bracket_identities(
         node,
         Integer(0),
         f,
@@ -515,3 +486,4 @@ def prove_courant_jacobi_dt_std(
         engine=engine,
         max_steps=max_steps,
     )
+    return vec_res, form_res

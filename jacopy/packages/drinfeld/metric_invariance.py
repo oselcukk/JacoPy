@@ -1,6 +1,7 @@
 """
 Metric-invariance compatibility conditions — DD App D
-[DD = arXiv:2312.06584] eqs DD (D.14)-(D.19) [the DD (4.44)-(4.50)
+[DD = arXiv:2312.06584] eqs DD (D.14)-(D.19) (JHEP numbering; arXiv v1
+(9.26)-(9.31)) [the DD (4.44)-(4.50)
 family in tilde instantiation]: the ``g_Z`` metric layer of the
 double and Roytenberg modules closes the metric-invariance axis of the bialgebroid programme.
 
@@ -34,7 +35,8 @@ double and Roytenberg modules closes the metric-invariance axis of the bialgebro
   see :func:`double_metric`) and ``[·,·]`` the Nambu double. The
   declared FI enters exactly where the paper's derivation invokes
   the bracket morphism (sharp-sharp brackets in the cross terms); the
-  FISharpPairingSwap consequence handles the ``Π(d g_Z)`` faces.
+  FI pairing-swap consequence, a record derived from the declared FI
+  (``tilde_calculus.fi_pairing_swap``), handles the ``Π(d g_Z)`` faces.
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -57,6 +59,7 @@ from jacopy.packages.drinfeld.tilde_calculus import (
     nambu_tilde_engine,
     g_z_pairing,
     kappa_tilde_nambu,
+    tilde_zero_result,
 )
 from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
@@ -76,15 +79,12 @@ def _maybe_ev(node: Expr, slots) -> Expr:
 
 
 def _prove(N, node, registry, declare_fi, max_steps):
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=declare_fi),
-        max_steps=max_steps,
-    )
+    # the FI pairing swap enters as records derived from the declared FI
+    # (tilde_zero_result), never as a rule of its own
+    return tilde_zero_result(N, node, registry=registry, declare_fi=declare_fi, max_steps=max_steps)
 
 
+@prover()
 def prove_z_metric_invariance(
     N,
     omega: Expr,
@@ -95,7 +95,7 @@ def prove_z_metric_invariance(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.14): ``g_Z([ω,η]_Kos, μ) + g_Z(η, [ω,μ]_Kos) =
     ℒ_{Πω} g_Z(η,μ)`` — the Z-side metric-invariance operator is
     ``ℒ_{Πω}`` DD (D.15). Uses the declared FI where the paper invokes
@@ -119,6 +119,7 @@ def prove_z_metric_invariance(
     return _prove(N, node, registry, declare_fi, max_steps)
 
 
+@prover()
 def prove_a_mixing_condition(
     N,
     U: Expr,
@@ -128,7 +129,7 @@ def prove_a_mixing_condition(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.16): ``ℒ_U ι_V μ = ι_{[U,V]} μ + ι_V ℒ_U μ`` — the A-side
     mixing condition IS the lie-iota Cartan relation.
     Declaration-free."""
@@ -145,6 +146,7 @@ def prove_a_mixing_condition(
     return _prove(N, node, registry, False, max_steps)
 
 
+@prover()
 def prove_a_invariance_of_gz(
     N,
     U: Expr,
@@ -154,7 +156,7 @@ def prove_a_invariance_of_gz(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.17): the A-invariance of ``g_Z`` with its exact ``𝒦̃``
     corrections,
 
@@ -176,6 +178,7 @@ def prove_a_invariance_of_gz(
     return _prove(N, node, registry, False, max_steps)
 
 
+@prover()
 def prove_dual_mixing_condition(
     N,
     omega: Expr,
@@ -185,7 +188,7 @@ def prove_dual_mixing_condition(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.18): the dual mixing condition,
 
         ℒ_{Πω} ι_W η = ι_W ℒ_{Πω} η + ι_{ℒ̃_ω W} η
@@ -231,6 +234,7 @@ def double_metric(
     )
 
 
+@prover()
 def prove_double_metric_invariance(
     N,
     U1: Expr,
@@ -244,7 +248,7 @@ def prove_double_metric_invariance(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 90000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.19) / **Claim 6**: the metric-invariance operator of the
     double is the Lie derivative along the TOTAL anchor,
 

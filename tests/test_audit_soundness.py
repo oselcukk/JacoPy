@@ -66,7 +66,7 @@ def test_derived_jacobi_rejects_even_shifted_generator():
         reg.declare(symbol, NonCommuting())
     derived = DerivedBracket(_CommutatorBracket(), Q, degree_Q=0)
     with pytest.raises((ProofFailure, ValueError)):
-        prove_jacobi(derived, A, B, C, registry=reg)
+        prove_jacobi(derived, A, B, C, registry=reg).require()
 
 
 def test_derived_degree_counts_base_degree_twice():
@@ -222,7 +222,7 @@ def test_derived_cyclic_jacobi_needs_skewness_not_just_qq_zero():
     derived = DerivedBracket(base, q, degree_Q=1)
     assert base.expand(q, q) == Integer(0)
     with pytest.raises((ProofFailure, ValueError)):
-        prove_jacobi(derived, a, b, c, registry=PropertyRegistry())
+        prove_jacobi(derived, a, b, c, registry=PropertyRegistry()).require()
 
 
 def test_graded_obstructions_use_bracket_degree_shifted_signs():

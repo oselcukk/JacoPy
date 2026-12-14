@@ -3,6 +3,8 @@ symmetry-aware simplify, TheoremBook + citation, portfolio, search."""
 
 import pytest
 
+from jacopy.proof.registry_facts import registry_context
+
 from jacopy.algebra.derivation import Act
 from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
@@ -22,7 +24,7 @@ from jacopy.proof import (
     cite,
     prove,
 )
-from jacopy.central.objects import forms, functions, vector_fields
+from jacopy.central.objects import Tensor, forms, functions, vector_fields
 from jacopy.central.tangent import lie_bracket, tangent_engine
 
 
@@ -46,10 +48,14 @@ class _SpyRule(Definition):
     anchor = Pairing
 
     def __init__(self):
-        self.consulted = 0
+        self._consulted = 0  # private: a constructed rule's public state is immutable
+
+    @property
+    def consulted(self):
+        return self._consulted
 
     def matches(self, expr):
-        self.consulted += 1
+        self._consulted += 1
         return False
 
     def rewrite(self, expr):  # pragma: no cover
@@ -80,7 +86,7 @@ class TestRuleIndexing:
         from jacopy.central.tangent import prove_antisymmetry
 
         reg, X, Y, _, f, _ = setup
-        chain = prove_antisymmetry(X, Y, f, registry=reg)
+        chain = prove_antisymmetry(X, Y, f, registry=reg).require()
         assert chain.steps and chain.steps[-1].after == Integer(0)
 
 
@@ -102,9 +108,9 @@ class TestSimplifyUpgrades:
         assert simplify(MultiEval(w, X, X)) == Integer(0)
 
     def test_symmetric_untouched(self, setup):
-        """alternating=False declares no symmetry — args stay put."""
+        """A head with no declared symmetry — args stay put."""
         _, X, Y, *_ = setup
-        (w,) = forms("g", degree=2)
+        w = Tensor("g", upper=0, lower=2)
         e = MultiEval(w, Y, X, alternating=False)
         assert simplify(e) == e
 
@@ -126,7 +132,7 @@ class TestSimplifyUpgrades:
 def _antisym_theorem(reg, X, Y, f):
     from jacopy.central.tangent import prove_antisymmetry
 
-    chain = prove_antisymmetry(X, Y, f, registry=reg)
+    chain = prove_antisymmetry(X, Y, f, registry=reg).require()
     return Theorem(
         name="lie_antisymmetry",
         statement="[X, Y](f) = -[Y, X](f)",
@@ -134,7 +140,7 @@ def _antisym_theorem(reg, X, Y, f):
         rhs=Neg(Act(lie_bracket(Y, X), f)),
         proof=chain,
         generality="generic-function",
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 class TestTheoremBook:
@@ -173,7 +179,10 @@ class TestTheoremBook:
         eng = ExpansionEngine([])
         cite(eng, book, "lie_antisymmetry")
         expr = Act(lie_bracket(X, Y), f)
-        out, steps = eng.expand(expr)
+        # the theorem's proof rests on f being a function (the defining rule of [X,Y] fires only on a
+        # typed site, K-SAG F25G): it is cited in the registry that declares it
+        with registry_context(reg):
+            out, steps = eng.expand(expr)
         assert out == Neg(Act(lie_bracket(Y, X), f))
         assert steps[0].provenance_tag == "theorem"
 
@@ -183,7 +192,8 @@ class TestTheoremBook:
         book.add(_antisym_theorem(reg, X, Y, f))
         eng = ExpansionEngine([], mode="foundational")
         cite(eng, book, "lie_antisymmetry")
-        _, steps = eng.expand(Act(lie_bracket(X, Y), f))
+        with registry_context(reg):
+            _, steps = eng.expand(Act(lie_bracket(X, Y), f))
         assert steps[0].children  # stored proof inlined under the step
 
     def test_reverse_citation(self, setup):
@@ -193,7 +203,8 @@ class TestTheoremBook:
         eng = ExpansionEngine([])
         cite(eng, book, "lie_antisymmetry", reverse=True)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        out, steps = eng.expand(rhs)
+        with registry_context(reg):
+            out, steps = eng.expand(rhs)
         assert out == Act(lie_bracket(X, Y), f)
         assert steps
 
@@ -257,7 +268,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng)
+        chain = prove(lhs, rhs, method="search", prefer="shortest", registry=reg, engine=eng).require()
         assert len(chain.steps) == 3
 
     def test_prefer_readable_closes(self, setup):
@@ -265,7 +276,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="readable", registry=reg, engine=eng)
+        chain = prove(lhs, rhs, method="search", prefer="readable", registry=reg, engine=eng).require()
         assert chain.steps
 
     def test_prefer_none_is_deterministic_route(self, setup):
@@ -273,7 +284,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        assert prove(lhs, rhs, registry=reg, engine=eng).steps
+        assert prove(lhs, rhs, registry=reg, engine=eng).require().steps
 
     def test_invalid_prefer_rejected(self):
         with pytest.raises(ValueError):
@@ -284,9 +295,11 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Act(lie_bracket(Y, X), f)  # missing minus
+        res = prove(lhs, rhs, method=SearchStrategy(prefer="shortest", max_depth=6, max_states=400),
+                    registry=reg, engine=eng)
+        assert res.status == "RESIDUAL"
         with pytest.raises(ProofFailure):
-            prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng,
-                  max_depth=6, max_states=400)
+            res.require()
 
     def test_beam_fallback_closes_on_budget_exhaustion(self, setup):
         """Tiny exhaustive budget forces the beam; proof still found."""
@@ -309,7 +322,9 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng)
+        res = prove(lhs, rhs, method="search", prefer="shortest", registry=reg, engine=eng)
+        assert res.closed  # THE kernel replayed it
+        chain = res.chain
         for prev, nxt in zip(chain.steps, chain.steps[1:]):
             assert prev.after == nxt.before
         assert chain.steps[-1].after == Integer(0)

@@ -58,16 +58,23 @@ def test_bilinear_combinations(cast):
     assert kind_of(Sum(U, V)).kind == "vector"
     assert kind_of(Product(f, U), reg).kind == "vector"
     assert kind_of(Neg(om)).degree == 1
-    assert kind_of(Sum(om, B)).kind == "mismatch"           # known, wrong — not unknown
+    # an INHOMOGENEOUS form (Ω^1 ⊕ Ω^2): defined, of no single degree (K-SAG F25-T4, lead decision (A))
+    assert kind_of(Sum(om, B)).kind == "form" and kind_of(Sum(om, B)).concrete_degree is None
+    assert kind_of(Act(U, Sum(om, B))).kind == "mismatch"   # in a function slot: known, wrong
     assert kind_of(Sum(om, Symbol("x"))).kind == "unknown"
     assert kind_of(Sum(U, Neg(U))).kind == "vector"
-    assert kind_of(Product(Integer(0), U)).kind == "zero"
+    # 0·U is the zero OF U's type (K-SAG F25): a typed zero, not a zero of every slot
+    assert kind_of(Product(Integer(0), U)).kind == "vector"
+    assert kind_of(Product(Integer(0), Integer(2))).kind == "zero"
     assert kind_of(Product(f, g), reg).kind == "function"
 
 
 def test_calculus_operators_shift_degrees(cast):
     reg, f, g, U, V, om, et, B = cast
-    assert kind_of(d(f), reg) == kind_of(om).__class__("form", 1)
+    # d of a function in the TM Cartan calculus is a TM 1-form (K-SAG F25)
+    from jacopy.central.objects.bundle import TM
+
+    assert kind_of(d(f), reg) == kind_of(om).__class__("form", 1, bundle=TM)
     assert kind_of(d(om)).degree == 2
     assert kind_of(Act(Interior(U), B)).degree == 1
     assert kind_of(Act(Interior(U), om), reg).kind == "function"
@@ -80,7 +87,7 @@ def test_calculus_operators_shift_degrees(cast):
 
 
 def test_frame_fields_carry_their_bundle():
-    fr = frame(bundle=TangentBundle(dim=3))
+    fr = frame(bundle=TangentBundle(dim=3), index_base=0)  # the positions 0, 1, 2
     k = kind_of(fr.dual().field("0"))
     assert k.kind == "form" and k.degree == 1 and k.bundle.dim == 3
     assert kind_of(fr.field("1")).kind == "vector"

@@ -38,13 +38,17 @@ def setup():
 
 def test_lemma_91_bracket_lands_in_image_of_chi(setup):
     reg, h, E, B, U, V, z, u_sec = setup
-    chain, thm = prove_lemma_91(E, u_sec, z, h, registry=reg)
+    _res = prove_lemma_91(E, u_sec, z, h, registry=reg)
+    assert _res.status == "CLOSED"
+    chain, thm = _res.chain, _res.theorem
     assert "image of χ" in thm.statement
 
 
 def test_prop_911_induced_axiom_915(setup):
     reg, h, E, B, U, V, z, u_sec = setup
-    chain, thm = prove_911(E, U, V, z, registry=reg)
+    _res = prove_911(E, U, V, z, registry=reg)
+    assert _res.status == "CLOSED"
+    chain, thm = _res.chain, _res.theorem
     assert "(9.15)" in thm.statement
     assert any(
         "exactness" in a for a in thm.from_axioms
@@ -53,7 +57,9 @@ def test_prop_911_induced_axiom_915(setup):
 
 def test_prop_912_induced_axiom_914_needs_isotropy(setup):
     reg, h, E, B, U, V, z, u_sec = setup
-    chain, thm = prove_912(E, U, V, z, registry=reg)
+    _res = prove_912(E, U, V, z, registry=reg)
+    assert _res.status == "CLOSED"
+    chain, thm = _res.chain, _res.theorem
     assert "(9.14)" in thm.statement
     assert any("g-isotropy" in a for a in thm.from_axioms)
 
@@ -74,31 +80,33 @@ def test_912_honest_fails_without_isotropy(setup):
         BLieRE,
     )
     from jacopy.central.tangent.lie_bracket import lie_bracket
-    from jacopy.core.expr import Neg, Sum
+    from jacopy.core.expr import Integer, Neg, Sum
 
     engine = exact_bourbaki_engine(
         E, reg, isotropic=False
     )
     target = Sum(
-        BLieRE(PhiSec(U), BIota(V, z)),
+        BLieRE(E, PhiSec(E, U), BIota(V, z)),
         Neg(BIota(lie_bracket(U, V), z)),
         Neg(BIota(V, BLieZ(U, z))),
     )
     instance = _invariance_instance(
-        E, PhiSec(U), PhiSec(V), ChiSec(z)
+        E, PhiSec(E, U), PhiSec(E, V), ChiSec(E, z)
     )
-    with pytest.raises(ProofFailure):
-        _cited_zero_proof(
-            "no_isotropy",
-            "s",
-            target,
-            instance,
-            "instance",
-            engine,
-            reg,
-            from_axioms=(),
-            notes="",
-        )
+    # the helper returns the target's own verdict (no raise): not closed
+    res = _cited_zero_proof(
+        "no_isotropy",
+        "s",
+        target,
+        instance,
+        "instance",
+        engine,
+        reg,
+        alg=E,
+        from_axioms=(),
+        notes="",
+    )
+    assert res.status == "RESIDUAL" and res.residual != Integer(0)
 
 
 def test_splitting_anchors(setup):
@@ -111,13 +119,13 @@ def test_splitting_anchors(setup):
     eng = exact_bourbaki_engine(E, reg)
     assert (
         _normalized_by(
-            eng, Act(E.anchor(PhiSec(U)), h), reg
+            eng, Act(E.anchor(PhiSec(E, U)), h), reg
         )
         == Act(U, h)
     )
     assert (
         _normalized_by(
-            eng, Act(E.anchor(ChiSec(z)), h), reg
+            eng, Act(E.anchor(ChiSec(E, z)), h), reg
         )
         == Integer(0)
     )

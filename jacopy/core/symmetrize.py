@@ -28,6 +28,7 @@ class Symmetrization(Expr):
     """``Sym(T)`` — the symmetric part of an object (inert node)."""
 
     __slots__ = ("_arg",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, arg: Expr) -> None:
         if not isinstance(arg, Expr):
@@ -53,6 +54,7 @@ class Antisymmetrization(Expr):
     """``Alt(T)`` — the anti-symmetric (alternating) part of an object."""
 
     __slots__ = ("_arg",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, arg: Expr) -> None:
         if not isinstance(arg, Expr):

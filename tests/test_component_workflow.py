@@ -28,7 +28,7 @@ from jacopy.packages.poisson import poisson_structure
 def setup():
     reg = PropertyRegistry()
     f, h = functions("f h", registry=reg)
-    fr = frame()
+    fr = frame(index_base=0)  # the positions "0", "1" below: the convention this file is written in
     conn = connection()
     g = affine_metric("g")
     return reg, f, h, fr, conn, g
@@ -36,8 +36,8 @@ def setup():
 
 def _torsion_component(conn, fr, a, b, c):
     return Sum(
-        ConnectionCoefficient(conn.name, fr.name, a, b, c),
-        Neg(ConnectionCoefficient(conn.name, fr.name, a, c, b)),
+        ConnectionCoefficient(conn.name, fr.name, a, b, c, index_base=fr.index_base),
+        Neg(ConnectionCoefficient(conn.name, fr.name, a, c, b, index_base=fr.index_base)),
         Neg(anholonomy_coefficient(fr, a, b, c)),
     )
 
@@ -83,7 +83,7 @@ def test_unset_components_stay_symbolic_without_total(setup):
     reg, f, h, fr, conn, g = setup
     data = ComponentInput(fr, dim=2, connection=conn)
     gamma = ConnectionCoefficient(
-        conn.name, fr.name, "1", "1", "0"
+        conn.name, fr.name, "1", "1", "0", index_base=fr.index_base
     )
     assert data.evaluate(gamma, registry=reg) == gamma
 

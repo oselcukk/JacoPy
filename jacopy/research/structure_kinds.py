@@ -46,6 +46,7 @@ Nambu-Poisson kind is :mod:`jacopy.research.nambu_kind`.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations
 
 import itertools
 from dataclasses import dataclass, field
@@ -86,8 +87,8 @@ class FamilyRule:
     when: Callable[[FrozenSet[str]], bool] = field(compare=False)
     build: Callable[[Any], Definition] = field(compare=False)
     why: str = field(compare=False)
-    #: what makes two registrations "the same" (:func:`register_family_rule`
-    #: is idempotent on it): the ``when`` spec, ``build``, ``why``, ``order``
+    #: the declarative identity (:func:`register_family_rule`): the ``key``
+    #: (or a named build's qualified name) and the ``when`` spec
     spec: Any = field(default=None, compare=False, repr=False)
 
 
@@ -131,41 +132,90 @@ def additive_slot_tags() -> FrozenSet[str]:
     return frozenset(f.tag for f in _FAMILIES if f.additive_slots)
 
 
+def _anonymous(fn) -> bool:
+    """No stable name of its own to identify it by: a lambda, a closure, a
+    bound method (its object is part of it), or any callable without its
+    own module and qualified name (a ``functools.partial``, a callable
+    instance — an instance does not carry its class's ``__qualname__``)."""
+    import types
+
+    if isinstance(fn, types.MethodType):
+        return True
+    if getattr(fn, "__name__", "") == "<lambda>" or bool(getattr(fn, "__closure__", None)):
+        return True
+    mod, qual = getattr(fn, "__module__", None), getattr(fn, "__qualname__", None)
+    return not (isinstance(mod, str) and mod and isinstance(qual, str) and qual)
+
+
+def _qualified(fn) -> str:
+    """The qualified name of a NAMED callable (callers have ruled out
+    :func:`_anonymous` ones: there is no placeholder name)."""
+    return f"{fn.__module__}.{fn.__qualname__}"
+
+
 def register_family_rule(
     when,
     build: Callable[[Any], Definition],
     why: str,
     *,
     order: float,
+    key: Optional[str] = None,
 ) -> FamilyRule:
     """Add ``build(registry)`` to an assembled engine when the scanned
     families satisfy ``when``: a tag (``"wedge"``), a set of tags (ALL
     present) or a predicate ``families -> bool``. Rules are added in
     ascending ``order`` (ties: registration order).
 
-    Idempotent: registering the same rule again (same ``when`` tag /
-    tag set / predicate object, same ``build`` object, ``why`` and
-    ``order``) returns the existing entry instead of adding a second
-    copy. The library's own rules are always loaded first
+    IDENTITY is declarative (J-013): ``key`` (a string) together with
+    the ``when`` condition; without ``key`` the qualified names of a
+    NAMED ``build`` (and of a named predicate). A lambda, a closure, a
+    bound method, a ``functools.partial`` or a callable instance has no
+    stable name of its own, so it needs ``key=`` (``TypeError``
+    otherwise).
+    Registering the same identity again with the same ``build`` object,
+    ``why`` and ``order`` returns the existing entry (a retried import,
+    or a second registration of a function object defined once, adds
+    nothing). The same identity with a different ``build`` / ``why`` /
+    ``order`` is a conflicting re-registration (``ValueError``:
+    :func:`unregister` the old one first). Re-running a notebook cell
+    that DEFINES ``build`` creates a new function object, so it is such
+    a conflict, with or without ``key=``: a rule is never replaced
+    silently. The library's own rules are always loaded first
     (:func:`ensure_builtin_kinds`)."""
     ensure_builtin_kinds()
+    if key is not None and (not isinstance(key, str) or not key):
+        raise TypeError("register_family_rule: key must be a non-empty str")
     if isinstance(when, str):
         tag = when
         pred = lambda fam, _t=tag: _t in fam  # noqa: E731
         when_spec = ("tag", tag)
     elif callable(when):
+        if key is None and _anonymous(when):
+            raise TypeError(
+                "register_family_rule: an anonymous `when` predicate (lambda / closure / partial / "
+                "callable object) needs key=..."
+            )
         pred = when
-        when_spec = ("predicate", id(when))
+        when_spec = ("predicate", key if key is not None else _qualified(when))
     else:
         tags = frozenset(when)
         pred = lambda fam, _t=tags: _t <= fam  # noqa: E731
         when_spec = ("tags", tags)
-    spec = (when_spec, id(build), why, order)
+    if key is None and _anonymous(build):
+        raise TypeError(
+            "register_family_rule: an anonymous `build` (lambda / closure / partial / callable "
+            "object) needs key=... "
+            "(a stable identity, so re-registering it is idempotent)"
+        )
+    spec = (key if key is not None else _qualified(build), when_spec)
     for old in _FAMILY_RULES:
-        if old.spec == spec and (
-            when_spec[0] != "predicate" or old.when is when
-        ) and old.build is build:
-            return old
+        if old.spec == spec:
+            if old.build is build and old.why == why and old.order == order:
+                return old
+            raise ValueError(
+                f"register_family_rule: {spec[0]!r} ({when_spec[0]} {when_spec[1]!r}) is already "
+                "registered with another build / why / order; unregister the old rule first"
+            )
     rule = FamilyRule(order, next(_SEQ), pred, build, why, spec)
     _FAMILY_RULES.append(rule)
     return rule
@@ -219,7 +269,7 @@ class StructureKind:
         return f"base: tangent (Cartan) engine, first structure {structure.name} [{self.name}]"
 
     def member_report(self, structure) -> str:
-        return f"structure {structure.name}: declarations {sorted(structure.declarations) or 'none'}"
+        return f"structure {structure.name}: declarations {sorted(_t_claimed_declarations(structure)) or 'none'}"
 
 
 def register_structure_kind(kind: StructureKind, *, first: bool = False) -> StructureKind:
@@ -273,7 +323,17 @@ def structure_kind_of(structure) -> StructureKind:
 # ------------------------------------------------------------------ #
 
 _BUILTINS_LOADED = False
-_BUILTINS_LOADING = False
+# The ident of the thread running the load (None when idle). Only THAT
+# thread's re-entrant calls (the built-ins' own registrations) return
+# early; every other thread waits on the lock until the load is done
+# (K-SAG gate 2 K-1: a process-wide "loading" flag let a second thread
+# return at once and read empty registries).
+_BUILTINS_LOADER = None
+
+
+import threading as _threading  # noqa: E402
+
+_LOAD_LOCK = _threading.RLock()
 
 
 def ensure_builtin_kinds() -> None:
@@ -283,19 +343,31 @@ def ensure_builtin_kinds() -> None:
     the built-ins always precede user entries and the registries never
     depend on which was touched first (arch-core gate L1/L2). The
     built-ins' own registrations run while loading and do not recurse.
-    """
-    global _BUILTINS_LOADED, _BUILTINS_LOADING
-    if _BUILTINS_LOADED or _BUILTINS_LOADING:
-        return
-    _BUILTINS_LOADING = True
-    try:
-        from jacopy.research import engine_assembly, nambu_kind
 
-        engine_assembly._register_central_builtins()
-        nambu_kind.register()
-        _BUILTINS_LOADED = True
-    finally:
-        _BUILTINS_LOADING = False
+    The load is a TRANSACTION (J-013): a failure part-way restores the
+    three registries to their state before the attempt, so a retry
+    starts clean (no doubled entries). Concurrent first loads are
+    serialized: a thread that is not running the load blocks until it
+    has finished, so no caller ever sees partly loaded registries."""
+    global _BUILTINS_LOADED, _BUILTINS_LOADER
+    if _BUILTINS_LOADED:
+        return
+    with _LOAD_LOCK:
+        if _BUILTINS_LOADED or _BUILTINS_LOADER == _threading.get_ident():
+            return
+        snapshot = (list(_FAMILIES), list(_FAMILY_RULES), list(_KINDS))
+        _BUILTINS_LOADER = _threading.get_ident()
+        try:
+            from jacopy.research import engine_assembly, nambu_kind
+
+            engine_assembly._register_central_builtins()
+            nambu_kind.register()
+            _BUILTINS_LOADED = True
+        except BaseException:
+            _FAMILIES[:], _FAMILY_RULES[:], _KINDS[:] = snapshot
+            raise
+        finally:
+            _BUILTINS_LOADER = None
 
 
 __all__ = [

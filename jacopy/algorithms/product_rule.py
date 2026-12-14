@@ -32,7 +32,9 @@ behaves as ``True``. ``leibniz = False`` operators are C∞-linear
 (scalars pull out); ``section_value = True`` (from which a
 :class:`Derivation`'s ``leibniz`` is derived) marks a section-valued
 atom that is a Derivation only for slot plumbing — its ``Act`` stays
-inert. A certified scalar function in operator position
+inert. On a class written outside the library these attributes are the
+caller's declarations: used, and recorded as ``caller`` requirements
+(:func:`jacopy.core.trust.declared_attr`). A certified scalar function in operator position
 multiplies; every other operator is only ℝ-linear (sums, signs and
 numeric factors pass through). :class:`~jacopy.central.calculus.bracket_calculus.ActExpansionDefinition`
 delegates here, so the engine rule follows the same protocol.
@@ -47,12 +49,15 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from jacopy.algebra.commutator import is_certified_derivation
+from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
-from jacopy.algorithms.base import Algorithm
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
+from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, library_numeral
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.core.trust import declared_attr as _declared_attr
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
+from jacopy.core.trust import declared_value as _declared_value
 
 
 # --------------------------------------------------------------------- #
@@ -65,20 +70,32 @@ def product_rule(
 ) -> Expr:
     """Recursively expand every ``Act`` via graded Leibniz and linearity.
 
-    Bottom-up: children are expanded first, so inner ``Act`` nodes are
-    simplified before their outer enclosing ``Act`` looks at them.
-    Atoms pass through untouched.
+    Bottom-up: the edges are expanded first, so inner ``Act`` nodes are
+    simplified before their outer enclosing ``Act`` looks at them — every
+    edge, the ``rewritable_slots`` as the children (THE descent of the tree
+    passes, :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item
+    6: ``ι_(X(f·g)·Y)`` is expanded as ``X(f·g)·Y`` is). A node without
+    edges passes through untouched.
+
+    Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
+    are not recorded; only prove/certify results carry recorded requirements.
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(product_rule(c, registry) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(product_rule(e, registry) if isinstance(e, Expr) else e for e in old)
 
-    if isinstance(expr, Act):
-        op, arg = new_children
+    from jacopy.core.trust import library_node  # noqa: WPS433
+
+    if isinstance(expr, Act) and library_node(expr):
+        op, arg = new_edges
         return _expand_act(op, arg, registry)
 
-    return expr._rebuild(new_children)
+    from jacopy.core.fields import rebuild  # noqa: WPS433
+
+    return rebuild(expr, new_edges)
 
 
 # --------------------------------------------------------------------- #
@@ -103,10 +120,31 @@ def _expand_act(
     expansion routinely generates ``Act(Neg(compose(D1, D2)), x)``
     shapes; pulling the sign out and recursing lets the composition
     unfold through the negation instead of stalling.
+
+    A caller's subclass of a concrete library class is never read or
+    expanded as the library class (K-SAG F26 C, THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, asked of the node this
+    rewrites, ``Act(op, arg)``, KC M-3): the argument is an operand — a
+    caller's node there, or among the factors of a product argument, is
+    opaque (``[X, Y](MyInterior(X)(a))`` unfolds, ``X(TP·g)`` splits) and
+    never read as the library class (``X(MyPower(f, 2))`` and ``X(MySum(f,
+    g))`` stay inert; :func:`jacopy.core.trust.library_instance`). An
+    operator that is a caller's node stays inert — unless the caller's class
+    states its own product rule (``leibniz`` / ``splits_over_product``, read
+    as the caller's recorded statement by :func:`_product_mode`).
     """
-    if isinstance(op, Neg):
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    site = Act(op, arg)
+    own = _operator_rule(op)
+    if own is None:
+        return site
+    caller_head = not own  # a caller's operator stating its own product rule: its head is its record
+    if not library_rewrite_allowed(site, (op, arg), declared_head=caller_head):
+        return site
+    if library_instance(op, Neg):
         return Neg(_expand_act(op.arg, arg, registry))
-    if isinstance(op, Sum):
+    if library_instance(op, Sum):
         # Operator-side additivity: a sum of operators acts pointwise,
         # (D1 + D2)(x) = D1(x) + D2(x). Slot rewrites routinely leave
         # Sum-headed operators inside Act nodes (e.g. a sharp whose
@@ -114,22 +152,30 @@ def _expand_act(
         return Sum.make(
             *(_expand_act(o, arg, registry) for o in op.children)
         )
-    if isinstance(op, Integer) and op == Integer(0):
-        return Integer(0)
-    if isinstance(arg, Integer) and arg == Integer(0):
+    if library_numeral(op) and op == Integer(0):
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+        # the zero operator: 0(x) = 0 by THE multilinear zero (x typed:
+        # 0(0^(−1)) is not 0; K-SAG MERGE2)
+        return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
+    if library_numeral(arg) and arg == Integer(0):
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+        if not zero_by_linearity(arg, "any", ((op, "operator"),), registry):
+            return Act(op, arg)  # D(0) drops D: only for a typed operator (K-SAG MERGE2)
         # Every graded derivation is linear, so D(0) = 0 regardless of
         # the specific operator. Dropping this eagerly keeps axiom
         # residues like Act(d, Act(d², x))=Act(d, 0) from surviving into
         # later passes that would otherwise stall waiting for an engine
         # rewrite that never fires on this surviving shape.
         return Integer(0)
-    if isinstance(arg, (Integer, Rational)) and _is_certified_derivation(op):
+    if library_numeral(arg) and _is_certified_derivation(op, registry):
         # Derivations annihilate numeric constants: D(1) = D(1·1) =
         # 2·D(1) forces D(1) = 0, and linearity gives D(c) = 0. This is
         # what makes ℝ-homogeneity [c·X, Y] = c·[X, Y] close — the
         # Leibniz split of Y(c·g) leaves a Y(c)·g term that must die.
         return Integer(0)
-    if registry is not None and (arg.is_atom or isinstance(arg, (Neg, Sum, Product))) and _annihilates(op, arg, registry):
+    if registry is not None and (arg.is_atom or library_instance(arg, (Neg, Sum, Product))) and _annihilates(op, arg, registry):
         # The Scalar CONTRACT (core.properties.Scalar): a Scalar-declared atom
         # (scalars.is_real_constant) is an ℝ-constant,
         # so a derivation kills it exactly like a numeral — the same
@@ -138,18 +184,35 @@ def _expand_act(
         # symbol with a non-zero derivative is a contradiction (use
         # Graded(0) for a function).
         return Integer(0)
-    if getattr(arg, "is_constant", False) and _is_certified_derivation(op):
+    if _declared_attr(arg, "is_constant", False, statement="is constant") and _is_certified_derivation(op, registry):
         # The is_constant protocol: atoms marking themselves constant
         # (e.g. the Kronecker delta) are likewise annihilated. This is
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
         # whose Palais unroll produces e_a(δ^c_b) terms.
         return Integer(0)
-    if isinstance(op, Product) and op.children:
+    if library_instance(op, Product) and any(c == Integer(0) for c in op.children):
+        # a composition with a zero factor applied to ``arg`` drops BOTH the
+        # composition and ``arg``: THE multilinear zero asks for the zero
+        # operator AND the argument typed (K-SAG F25, K2 S-1: (0·X)(0^(−1))
+        # and (X·0)(T(g)) are not 0); otherwise it stays inert
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+        return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
+    if library_instance(op, Product) and op.children:
         result = arg
         for d in reversed(op.children):
             result = _expand_act(d, result, registry)
         return result
-    from jacopy.central.calculus.scalars import is_scalar_function
+    if type(op) is Commutator:
+        # the graded commutator acting is its definition, [A, B](x) =
+        # A(B(x)) − (−1)^{|A||B|} B(A(x)) (expand_commutator, THE sign);
+        # a symbolic parity or a caller's operand keeps it inert (K-SAG F25G4
+        # K3c M-5, K3a K-1; THE predicate unfolded_commutator)
+        unfolded = unfolded_commutator(op, registry)
+        if unfolded is None:
+            return Act(op, arg)
+        return _expand_act(unfolded, arg, registry)
+    from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 
     if not isinstance(op, Derivation) and is_scalar_function(op, registry):
         # A CERTIFIED scalar function in operator position is a
@@ -161,50 +224,113 @@ def _expand_act(
         # field.
         return Product(op, arg)
     # Every operator in Act position is additive (ℝ-linear).
-    if isinstance(arg, Sum):
+    if library_instance(arg, Sum):
         return Sum.make(
             *(_expand_act(op, c, registry) for c in arg.children)
         )
-    if isinstance(arg, Neg):
+    if library_instance(arg, Neg):
         inner = _expand_act(op, arg.arg, registry)
         return Neg(inner)
+    from jacopy.core.expr import Power as _Power
+
+    if library_instance(arg, _Power):
+        # a natural power IS its n-fold product (Power.natural_expansion,
+        # K1-8): D(f**n) is D of that product (Leibniz then applies
+        # exactly as to f·…·f); any other exponent stays inert
+        expansion = arg.natural_expansion()
+        if expansion is not None:
+            return _expand_act(op, expansion, registry)
+        return _power_rule(op, arg, registry)
     from jacopy.core.wedge import Wedge as _Wedge
 
-    if isinstance(arg, (Product, _Wedge)):
+    if library_instance(arg, Product):
+        from jacopy.central.objects.kind import is_function_composition  # noqa: WPS433
+
+        if is_function_composition(arg, registry):
+            # X·u is the COMPOSITION X∘u by THE product typing, an operator: no
+            # graded Leibniz of a value applies (K-SAG F25-T4; the module
+            # product is spelled u·X or X∧u)
+            return Act(op, arg)
+        valued = _valued_form_split(op, arg, registry)
+        if valued is not None:
+            return valued
+    if library_instance(arg, (Product, _Wedge)):
         mode = _product_mode(op, arg, registry)
         if mode == "leibniz":
             try:
-                if isinstance(arg, Product):
+                if library_instance(arg, Product):
                     return _expand_leibniz(op, arg, registry)
                 # Graded Leibniz over the WEDGE product (the wedge is
                 # the graded product of forms):
                 # D(α∧β) = D(α)∧β + (−1)^{|D||α|} α∧D(β) + …
+                # — every child but the last is passed by D: THE order judgment reads it first (K-SAG
+                # F25-6 lane O; a conflicting child has no one degree, so no sign)
+                from jacopy.central.calculus.scalars import order_passable, passes_written_content  # noqa: WPS433
+
+                # whatever D's degree: a degree-0 D passes them too (K-SAG F26-O r3 item 7); and what
+                # D writes before its operand (MERGE-F26-OC fix round 1, canonical-reading pass set)
+                if not all(order_passable(c, registry).admits for c in arg.children[:-1]) \
+                        or not passes_written_content(op, arg.children[:-1], registry):
+                    return Act(op, arg)
                 return _expand_wedge_leibniz(op, arg, registry)
             except ValueError:
-                if isinstance(op, Derivation):
-                    raise  # documented contract for derivation atoms
-                # a certified composite (commutator) with a symbolic
-                # sign parity: leave it inert rather than raise from
-                # inside an engine rule's matches()
+                # a factor whose degree is undeclared, or a symbolic sign
+                # parity: the split cannot be signed — the application
+                # stays inert (never a wrong sign, never an exception out of
+                # a normalizer: K-SAG F25-R, T2a K6 d(σ_p ∧ α), d(u·h))
                 return Act(op, arg)
-        if mode == "cinf-linear" and isinstance(arg, Product):
+        if mode == "cinf-linear" and library_instance(arg, Product):
             # LINEAR-ONLY C∞-linear operator (e.g. the multivector
             # interior ι_P for p ≥ 2 — a COMPOSITION of derivations,
             # not a derivation): scalar factors pull out, no Leibniz
-            # split. Over a Wedge it stays inert.
-            return _pull_out(op, arg, registry, is_scalar_function)
-        if mode == "linear" and isinstance(arg, Product):
+            # split. Over a Wedge it stays inert. THE pull-out (a zero stays): in THE canonical
+            # reading the operand is written first (ι_P w = ⟨w, P⟩), so its leading factors are
+            # pulled in place and nothing but the content the operator writes before its operand
+            # is passed (MERGE-F26-OC fix round 2, item 3; lead decision A)
+            from jacopy.central.calculus.scalars import slot_split, written_before_operand  # noqa: WPS433
+
+            split = slot_split(arg, registry, passes=written_before_operand(op), anywhere=True)
+            if split is None:
+                return Act(op, arg)
+            scalar, core = split
+            coeffs = list(scalar.children) if library_instance(scalar, Product) else [scalar]
+            return Product(*coeffs, _expand_act(op, core, registry))
+        if mode == "linear" and library_instance(arg, Product):
             # uncertified operator: ℝ-linearity only — NUMERIC factors
-            # pull out (X_h(2·a) = 2·X_h(a)), functions do not.
+            # pull out (X_h(2·a) = 2·X_h(a)), functions do not; a numeral passes the operator
             return _pull_out(
                 op, arg, registry,
-                lambda c, _r: isinstance(c, (Integer, Rational)),
+                lambda c, _r: library_numeral(c) and is_pullable_scalar(c, _r, passes=(op,)),
             )
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.
         return Act(op, arg)
-    # Atom or other compound (Power, Act, Commutator, ...): leave inert.
+    # Atom or other compound (Act, Commutator, ...): leave inert.
     return Act(op, arg)
+
+
+def _valued_form_split(op: Expr, prod: Product, registry):
+    """``ι_X`` on an E-valued form ``α_1·…·α_k·u`` (K-SAG F25-T4): the interior
+    product of Ω(M; E) acts on the FORM part only, ι_X(α ⊗ u) = ι_X α ⊗ u — the
+    value ``u`` (a vector, a section, a multivector) is no form and is never
+    contracted (the generic Leibniz split produced the ill-typed ι_X u). The
+    value has degree 0 in the form grading, so it moves to the right freely.
+    ``None`` when ``prod`` is no valued form or ``op`` no TM interior."""
+    from jacopy.central.objects.interior import Interior  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+    if type(op) is not Interior or kind_of(prod, registry).kind != "valued_form":
+        return None
+    kinds = [kind_of(c, registry).kind for c in prod.children]
+    forms = [c for c, k in zip(prod.children, kinds) if k in ("function", "form", "zero")]
+    values = [c for c, k in zip(prod.children, kinds) if k not in ("function", "form", "zero")]
+    if len(values) != 1 or not forms or "valued_form" in kinds:
+        # a valued form among the factors (α·(β·u)) is no value: ι_X contracts its form part too, by the graded
+        # Leibniz split over the factors (K-SAG F26-T fix round 5: ι_X(α·(β·u)) gave ι_X α·(β·u), the term
+        # −α·ι_X(β·u) dropped)
+        return None
+    form_part = forms[0] if len(forms) == 1 else Product(*forms)
+    return Product(_expand_act(op, form_part, registry), values[0])
 
 
 def _pull_out(op: Expr, prod: Product, registry, is_coefficient) -> Expr:
@@ -240,6 +366,66 @@ def _annihilates(op: Expr, arg: Expr, registry: PropertyRegistry) -> bool:
 _is_certified_derivation = is_certified_derivation
 
 
+def _power_rule(op: Expr, arg, registry) -> Expr:
+    """``D(b^e) = e·b^(e−1)·D(b)`` for a numeral, non-natural ``e`` (``b^(−1)``,
+    ``b^(1/2)``) of a FUNCTION ``b`` and an operator that is Leibniz on the
+    products of ``b`` (:func:`_product_mode`): the Leibniz rule on
+    ``b^e·b^(−e) = 1`` (``D(1) = 0``) and on ``(b^(1/q))^q = b`` gives exactly
+    this on the domain the gate records the power's condition on (K-SAG F25-5
+    P, F25G4 T2a M-2: ``X(f^(−1)) = −f^(−2)·X(f)``). Anything else stays
+    inert (a symbolic exponent, a non-scalar base, a non-Leibniz operator).
+
+    The rewrite DECLARES what it needs (K-SAG F25-6 pilot P1; lead decisions
+    Q2 and Q3): ``b^e`` and ``b^(e−1)`` are defined — judged in FULL mode
+    (THE library normal form of the base: ``X((f − f)^(1/2))`` is the
+    derivative of ``0^(1/2) = 0``, no ``0^(−1/2)`` is produced; the
+    conditions ``b > 0`` / ``b ≠ 0`` of ``b^(e−1)`` for ``e < 1`` are recorded
+    as this pass's hypotheses: G5-3) — and ``b`` commutes with ``D(b)`` (a
+    ``NonCommuting`` base keeps the Act inert: ``d(f2^(−1)) ≠ −f2^(−2)·df2``,
+    G5-1). Note (KP K-9): on ``b ≥ 0`` a power ``b^e`` with ``e > 1`` and an
+    even denominator (``f^(3/2)``) is C¹ but not C^∞ (``|x|³`` for ``f = x²``);
+    the rule is the C¹ chain rule, exact on the recorded domain."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.core.expr import Integer as _Int, Power as _Power, Rational as _Rat
+    from jacopy.proof.judgment import FULL, Commutes, PowerDefined, admit  # noqa: WPS433 - above algorithms
+
+    frac = arg.exponent_value()  # THE numeral reading of the exponent (Neg(1) is −1)
+    if frac is None:
+        return Act(op, arg)
+    base = arg.base
+    if kind_of(base, registry).kind != "function" or kind_of(arg, registry).kind != "function":
+        return Act(op, arg)
+    if _product_mode(op, Product(base, base), registry) != "leibniz":
+        return Act(op, arg)
+    low = frac - 1
+    coeff = _Int(frac.numerator) if frac.denominator == 1 else _Rat(frac.numerator, frac.denominator)
+    lowered = _Power(base, _Int(low.numerator) if low.denominator == 1 else _Rat(low.numerator, low.denominator))
+    derivative = _expand_act(op, base, registry)
+    if not admit([PowerDefined(arg), PowerDefined(lowered), Commutes(base, derivative)], registry, mode=FULL,
+                 site="product_rule._power_rule", record=True):
+        return Act(op, arg)
+    return Product(coeff, lowered, derivative)
+
+
+def _operator_rule(op: Expr) -> Optional[bool]:
+    """THE one question :func:`_expand_act` and :func:`_product_mode` ask of an
+    operator before the library's product rule may act through it (K-SAG F26
+    C, step 10, MERGE-F26-OC: one call where there were two spellings):
+    ``True`` — the library's own operator (THE predicate
+    :func:`jacopy.core.trust.library_node`); ``False`` — a caller's subclass
+    of a concrete library operator class that states its own product rule
+    (``leibniz`` / ``splits_over_product``, the caller's recorded statement);
+    ``None`` — a caller's operator that states nothing: the library's rule
+    does not fire on it (inert)."""
+    from jacopy.core.trust import library_node, user_stated  # noqa: WPS433
+
+    if library_node(op):
+        return True
+    if user_stated(op, "leibniz") or user_stated(op, "splits_over_product"):
+        return False
+    return None
+
+
 def _product_mode(op: Expr, arg: Expr, registry) -> str:
     """How ``op`` acts on the product ``arg`` (a Product or Wedge):
 
@@ -262,12 +448,18 @@ def _product_mode(op: Expr, arg: Expr, registry) -> str:
         # has no meaning, so neither Leibniz nor a C∞ pull-out applies
         # — inert (default reject). The marker alone suffices.
         return "blocked"
-    if getattr(op, "leibniz", None) is False:
+    if _operator_rule(op) is None:
+        # a caller's subclass of a CONCRETE library operator class that states nothing of its
+        # own: it keeps the library typing, but the library's product rule (its Leibniz or
+        # C∞-linearity) is a library rule and does not fire on it (lane C's G4-7 pattern outside
+        # the engine; lead decision at MERGE-F25-6). Inert.
+        return "blocked"
+    if _declared_attr(op, "leibniz", statement="is C∞-linear") is False:
         return "cinf-linear"
-    hook = getattr(op, "splits_over_product", None)
-    if callable(hook):
-        return "leibniz" if hook(arg, registry) else "blocked"
-    if _is_certified_derivation(op):
+    if callable(_declared_value(op, "splits_over_product")):
+        split = _declared_attr(op, "splits_over_product", call=(arg, registry), statement="splits over this product")
+        return "leibniz" if split else "blocked"
+    if _is_certified_derivation(op, registry):
         if not isinstance(op, Derivation):
             # a certified composite (commutator of derivations) splits
             # only when its degree is determinable and when NEITHER
@@ -338,6 +530,10 @@ def _expand_wedge_leibniz(op: Expr, wedge: Expr, registry) -> Expr:
                 )
         new_factors = list(factors)
         new_factors[i] = _expand_act(op, fac, registry)
+        if _zero_leibniz_term(new_factors, i, registry):
+            if not deg_op_is_zero and i + 1 < len(factors):
+                running = running + degrees[i]
+            continue
         term: Expr = (
             _Wedge(*new_factors)
             if len(new_factors) > 1
@@ -348,7 +544,7 @@ def _expand_wedge_leibniz(op: Expr, wedge: Expr, registry) -> Expr:
         terms.append(term)
         if not deg_op_is_zero and i + 1 < len(factors):
             running = running + degrees[i]
-    return Sum.make(*terms)
+    return Sum.make(*terms) if terms else Integer(0)
 
 
 def _wedge_factor_degree(fac: Expr, registry) -> Degree:
@@ -384,8 +580,11 @@ def _classify(c: Expr, registry) -> Tuple[str, Optional[Degree]]:
         return _FORM, deg
     if k.kind in ("vector", "multivector") and deg is not None:
         return _MULTI, deg
-    if isinstance(getattr(c, "wedge_degree", None), Degree):
-        return _MULTI, c.wedge_degree
+    from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
+
+    lift = own_degree(c, attr="wedge_degree", statement="has this exterior degree")
+    if isinstance(lift, Degree):
+        return _MULTI, lift
     return _OTHER, None
 
 
@@ -443,7 +642,7 @@ def _distribute_sum_factor(
     gradings expands piecewise instead of stalling — consistently with
     the already-split right-hand side."""
     for i, c in enumerate(prod.children):
-        if isinstance(c, Sum):
+        if library_instance(c, Sum):
             pieces = []
             for t in c.children:
                 kids = list(prod.children)
@@ -490,6 +689,17 @@ def _expand_leibniz(
             else _product_degrees(factors, classes, registry)
         )
     degrees: List[Degree] = []
+    # THE order judgment of every factor the operator passes (all but the last; K-SAG F25-6
+    # lane O, lead decision 3 of F25G5), whatever its degree (F26-O r3 item 7: a degree-0 D
+    # passes them too): a factor whose declarations conflict (a numeral declared of a
+    # non-zero degree) is passed by no rule — the node stays inert
+    from jacopy.central.calculus.scalars import order_passable, passes_written_content  # noqa: WPS433
+
+    # and the content the operator writes BEFORE its operand (``ι̃_a(f·X)`` IS ``⟨a, f·X⟩``: f passes a;
+    # MERGE-F26-OC fix round 1, lead decision "canonical-reading pass set")
+    if not all(order_passable(c, registry).admits for c in factors[:-1]) \
+            or not passes_written_content(op, factors[:-1], registry):
+        return Act(op, prod)
     if not deg_op_is_zero:
         if found is None:
             distributed = _distribute_sum_factor(op, prod, registry)
@@ -516,6 +726,14 @@ def _expand_leibniz(
         # distribute in the same pass instead of stranding
         # ``D(2)``/``D(a+b)`` nodes into the simplify pipeline.
         new_factors[i] = _expand_act(op, fac, registry)
+        if _zero_leibniz_term(new_factors, i, registry):
+            # D(a_i) = 0: the whole Leibniz term is the zero OF ITS DEGREE
+            # (|D| + Σ|a_j|), not ``0·(the other factors)`` — that product
+            # would carry the degree of the others alone (K-SAG F25: Π(0·dη)
+            # from ι_U(f)·dη with a 3-form dη in a 2-form slot)
+            if not deg_op_is_zero and i + 1 < len(factors):
+                running = running + degrees[i]
+            continue
         term = _leibniz_term(new_factors, i, classes, registry)
         if parity == 1:
             term = Neg(term)
@@ -523,7 +741,28 @@ def _expand_leibniz(
         if not deg_op_is_zero and i + 1 < len(factors):
             running = running + degrees[i]
 
-    return Sum.make(*terms)
+    return Sum.make(*terms) if terms else Integer(0)
+
+
+def _zero_leibniz_term(new_factors: List[Expr], i: int, registry) -> bool:
+    """Is the Leibniz term ``a_1⋯D(a_i)⋯a_n`` the zero? THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`) answers about the TERM
+    itself: the zero's type is read where it stands (K-SAG F26-MEK, MEK-1:
+    one judge; the slot typing of the zero judgment answered this before and
+    disagreed with it, ``dt∧ds + t·0`` a 2-form to one and untyped to the
+    other). The term is the zero when THE typing reads it as a typed zero: a
+    zero factor (``D(a_i) = 0``, a factor ``0`` of the product itself, or the
+    zero of a trivial space, ``ι_U(f)`` of a function) beside factors of a
+    known type. An ill-typed, undefined or unknown neighbour makes the term a
+    mismatch or unknown (``D(1)·0^(−1)``, ``0·(X + u)``): it is kept and
+    stays visible. A dropped term is the zero OF ITS DEGREE; written as
+    ``0·(the others)`` it would carry the degree of the others alone
+    (``ι_U(f)·dη``, K-SAG F25-5 Z)."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+    term = Product(*new_factors) if len(new_factors) > 1 else new_factors[0]
+    k = kind_of(term, registry)
+    return k.known and (k.zero or k.kind == "zero")
 
 
 def _leibniz_term(
@@ -562,7 +801,7 @@ def _factor_degree(fac: Expr, registry) -> Degree:
     try:
         return degree_of(fac, registry)
     except ValueError:
-        if isinstance(fac, Sum) and fac.children:
+        if library_instance(fac, Sum) and fac.children:
             degs = []
             for c in fac.children:
                 degs.append(_factor_degree(c, registry))
@@ -588,7 +827,7 @@ class ProductRule(Algorithm):
         self._registry = registry
 
     def can_apply(self, expr: Expr) -> bool:
-        for node in expr.walk():
+        for node in iter_pass_nodes(expr):
             if isinstance(node, Act):
                 return True
         return False

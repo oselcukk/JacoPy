@@ -24,10 +24,15 @@ is no deduplication. :data:`REPORTS` is a bounded ring buffer.
 ``JACOPY_ORACLE_SAMPLES`` must be a positive int: an invalid value is
 rejected once (warning) and the oracle stays off.
 
-This module imports nothing from the engine (independence).
+This module imports nothing from the engine (independence): its record
+reads are the engine-free trust readers (ratchet
+tests/test_oracle_independence.py).
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of
 
 import collections
 import contextlib
@@ -35,6 +40,8 @@ import contextvars
 import os
 import warnings
 from typing import Optional
+
+from jacopy.errors import JacoPyError
 
 MODES = ("off", "warn", "strict")
 _OFF_ALIASES = ("", "0", "false", "no", "none", "off")
@@ -55,7 +62,7 @@ class OracleWarning(UserWarning):
     """A closed equation was refuted in a concrete model."""
 
 
-class OracleDisagreement(AssertionError):
+class OracleDisagreement(JacoPyError, AssertionError):
     """Strict mode: a closed equation was refuted in a concrete model."""
 
     def __init__(self, report) -> None:
@@ -135,23 +142,34 @@ def _samples() -> Optional[int]:
 
 
 def _owners_key(owners):
+    """The owners' part of a cached report's key: every IDENTITY field the
+    oracle's model reads off an owner — class, name, bundle, anchor,
+    multivector (the expression itself, not its display) — and the
+    declarations. Two same-named owners with another bundle, anchor
+    or multivector never share a cached report (K-SAG F25-I, K-3)."""
     if owners is None:
         return None
+    from jacopy.core.expr import Expr
+
     vals = owners.values() if isinstance(owners, dict) else owners
     out = []
     for o in vals:
         pi = getattr(o, "pi", None)
+        bundle = getattr(o, "bundle", None)
+        anchor = getattr(o, "anchor_name", None)
         out.append((type(o).__name__, getattr(o, "name", None) if isinstance(getattr(o, "name", None), str) else None,
-                    pi._repr_inner() if hasattr(pi, "_repr_inner") else None,
-                    tuple(sorted(getattr(o, "declarations", None) or ()))))
+                    pi if isinstance(pi, Expr) else None,
+                    bundle,
+                    anchor if isinstance(anchor, str) else None,
+                    tuple(sorted(_t_claimed_declarations(o) or ()))))
     return tuple(sorted(out, key=repr))
 
 
 def _requires_key(requires):
     if requires is None:
         return None
-    return tuple((getattr(a, "kind", None), getattr(a, "name", None), _owners_key([a.owner])
-                  if getattr(a, "owner", None) is not None else None) for a in requires)
+    return tuple((_t_record_kind(a), getattr(a, "name", None), _owners_key([_t_owner_of(a)])
+                  if _t_owner_of(a) is not None else None) for a in requires)
 
 
 def _react(report, m, *, first: bool):
@@ -216,11 +234,13 @@ def on_closed(lhs, rhs, *, registry=None, source: str = "", engine=None, owners=
                 source=source, nodeid=_context["nodeid"],
             )
         except Exception as exc:  # noqa: BLE001
-            if m == "strict":
-                raise  # an oracle bug must be loud in strict mode
+            if m == "strict" or caller_interrupt(exc):
+                raise  # an oracle bug must be loud in strict mode; the caller's interrupt passes
             try:
                 lt, rt = lhs._repr_inner(), rhs._repr_inner()
-            except Exception:  # noqa: BLE001
+            except Exception as inner:  # noqa: BLE001
+                if caller_interrupt(inner):
+                    raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
                 lt = rt = "?"
             report = OracleReport(UNSUPPORTED, lhs=lt, rhs=rt, unsupported_type=f"oracle-error:{type(exc).__name__}",
                                   unsupported_path=(), detail=str(exc)[:300], source=source, nodeid=_context["nodeid"])

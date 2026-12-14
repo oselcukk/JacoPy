@@ -69,9 +69,9 @@ class Tensor(Atom):
     ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Tensor name must be a non-empty str")
-        if not isinstance(upper, int) or upper < 0:
+        if type(upper) is bool or not isinstance(upper, int) or upper < 0:
             raise ValueError("upper (q) must be a non-negative int")
-        if not isinstance(lower, int) or lower < 0:
+        if type(lower) is bool or not isinstance(lower, int) or lower < 0:
             raise ValueError("lower (r) must be a non-negative int")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
@@ -213,12 +213,13 @@ def signature_of(expr: Expr) -> Optional[Tuple[int, int]]:
     if isinstance(expr, VectorField):
         return (1, 0)
     from jacopy.central.objects.form import Form
+    from jacopy.central.objects.kind import own_degree  # THE degree judge (K-SAG F26-T T0.0)
     if isinstance(expr, Form):
-        p = expr.degree.as_int()
+        p = own_degree(expr, mode="raw").as_int()
         return None if p is None else (0, p)
     from jacopy.central.objects.multivector import PVector
     if isinstance(expr, PVector):
-        p = expr.degree.as_int()
+        p = own_degree(expr, mode="raw").as_int()
         return None if p is None else (p, 0)
     if isinstance(expr, Neg):
         return signature_of(expr.arg)

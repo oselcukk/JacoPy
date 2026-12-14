@@ -51,13 +51,17 @@ class Flat(Atom):
     ``g^♭(X) = g(X, ·)``. Tensorial (no Leibniz).
     """
 
-    __slots__ = ("_metric", "_name", "_degree")
+    __slots__ = ("_metric", "_name", "_degree", "_custom_name")
+
+    #: Parametric operator: the metric is the identity (an edge), the name only displays it (K1-16).
+    display_name_is_identity = False
 
     def __init__(self, g: Expr, *, name: Optional[str] = None) -> None:
         if not isinstance(g, Expr):
             raise TypeError("Flat requires an Expr metric/2-form")
         self._metric = g
         self._name = name if name is not None else f"{g._repr_inner()}♭"
+        self._custom_name = name
         self._degree = as_degree(1)
 
     @property
@@ -65,11 +69,30 @@ class Flat(Atom):
         return self._metric
 
     @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def custom_name(self) -> Optional[str]:
+        return self._custom_name
+
+    @property
     def degree(self) -> Degree:
         return self._degree
 
+    @property
+    def rewritable_slots(self):
+        return (self._metric,)
+
+    def with_slots(self, g: Expr) -> "Flat":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, Flat(g, name=rebuilt_display_name(self, (g,))))
+
     def _key(self) -> Any:
-        return (self._name, self._degree, self._metric)
+        return (self._degree, self._metric)
 
     def _repr_inner(self) -> str:
         return self._name
@@ -87,13 +110,17 @@ class Sharp(Atom):
     ``π^♯(α) = π(α, ·)``. Tensorial (no Leibniz).
     """
 
-    __slots__ = ("_bivector", "_name", "_degree")
+    __slots__ = ("_bivector", "_name", "_degree", "_custom_name")
+
+    #: Parametric operator: the bivector is the identity (an edge), the name only displays it (K1-16).
+    display_name_is_identity = False
 
     def __init__(self, pi: Expr, *, name: Optional[str] = None) -> None:
         if not isinstance(pi, Expr):
             raise TypeError("Sharp requires an Expr bivector")
         self._bivector = pi
         self._name = name if name is not None else f"{pi._repr_inner()}♯"
+        self._custom_name = name
         self._degree = as_degree(-1)
 
     @property
@@ -101,11 +128,30 @@ class Sharp(Atom):
         return self._bivector
 
     @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def custom_name(self) -> Optional[str]:
+        return self._custom_name
+
+    @property
     def degree(self) -> Degree:
         return self._degree
 
+    @property
+    def rewritable_slots(self):
+        return (self._bivector,)
+
+    def with_slots(self, pi: Expr) -> "Sharp":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, Sharp(pi, name=rebuilt_display_name(self, (pi,))))
+
     def _key(self) -> Any:
-        return (self._name, self._degree, self._bivector)
+        return (self._degree, self._bivector)
 
     def _repr_inner(self) -> str:
         return self._name

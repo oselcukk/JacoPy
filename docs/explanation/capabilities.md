@@ -30,9 +30,9 @@ Yetişmişoğlu (2024); **TW** Çatal-Özer, Doğan & Yetişmişoğlu (2025);
   machine. For $E=TM$ the algebroid calculus *is* the ordinary Cartan
   calculus, as the same object, not just an equal one.
 * **Size.** 303 proof builders (`prove_*` functions: 58 in the core,
-  245 in the packages) and 194 rewrite-rule classes, each with a
-  classified role (144 definitions, 44 assumptions, 6 theorems),
-  measured at commit `9a11e9b`.
+  245 in the packages; measured at commit `9a11e9b`) and 200
+  rewrite-rule classes, each with a classified role (145 definitions,
+  49 assumptions, 6 theorems; measured at commit `0ee257a`).
 * **Sources.** Package results come mainly from the papers MC, ADM, B,
   DD and TW; each proof step records its source, including the equation
   number.
@@ -222,7 +222,9 @@ step it produces.
 The engine also closes computations that would take hours by hand. Two
 recorded runs: DD (D.19) for the Nambu double with $p=3$ closes in 913
 steps (about 6 seconds), and metric invariance for the exceptional
-bracket rotated by $\Psi_\Pi$ closes in 10,184 steps (about 21 minutes),
-with intermediate expressions of up to 77,498 nodes.
+bracket rotated by $\Psi_\Pi$ closes in 10,184 steps, with intermediate
+expressions of up to 77,498 nodes. Its running time depends on the
+machine and the code version; the one dated measurement is in the
+[testing guide](../development/testing.md) (section 2).
 
 What JacoPy cannot do yet is collected in [Limitations](limitations.md).

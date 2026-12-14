@@ -35,18 +35,36 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook
 from jacopy.central.calculus import BracketCalculus, ExteriorDerivative
+from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.central.objects.bundle import TM
+from jacopy.core.trust import _by_construction
+
+
+def identity_anchor(X: Expr) -> Expr:
+    """The anchor of the TM Cartan calculus: the identity map."""
+    return X
 
 
 #: The TM Cartan calculus: identity anchor, Lie bracket.
 CARTAN_TM = BracketCalculus(
     "Cartan-TM",
-    anchor=lambda X: X,
+    anchor=identity_anchor,
     bracket=lie_bracket,
     # The Lie bracket of vector fields is skew and right-Leibniz by
     # construction ([X, fY] = X(f)Y + f[X,Y]).
     skew=True,
     right_leibniz=True,
+    bundle=TM,
+    # each fact is bound to EVERY map it rests on: skewness to the bracket,
+    # right Leibniz [X, fY] = X(f)Y + f[X, Y] to the (identity) anchor and the
+    # bracket (K-SAG F25G2 S-3)
+    skew_source=_by_construction("the Lie bracket of vector fields is skew by construction", lie_bracket,
+                                 claim=SKEW_CLAIM),
+    right_leibniz_source=_by_construction(
+        "the Lie bracket of vector fields is right-Leibniz with the identity anchor by construction",
+        identity_anchor, lie_bracket, claim=RIGHT_LEIBNIZ_CLAIM),
 )
 
 
@@ -79,25 +97,22 @@ def _engine(registry: Optional[PropertyRegistry]):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_df_on_vector(
     X: Expr, f: Expr, *, registry: Optional[PropertyRegistry] = None
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``⟨df, X⟩ = X(f)`` (the 0-form case of the definition)."""
-    return ExpandAndSimplify().prove(
-        Pairing(d(f), X),
-        Act(X, f),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(Pairing(d(f), X), Act(X, f), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_one_form_intrinsic(
     omega: Expr,
     X: Expr,
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``dω(X, Y) = X(ω(Y)) − Y(ω(X)) − ω([X, Y])`` for a
     1-form ``ω`` (the classical special case of the Palais formula)."""
     lhs = MultiEval(d(omega), X, Y, alternating=True, slot_kind="vector")
@@ -106,18 +121,17 @@ def prove_one_form_intrinsic(
         Neg(Act(Y, Pairing(omega, X))),
         Neg(Pairing(omega, lie_bracket(X, Y))),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_d_squared_zero_on_functions(
     f: Expr,
     X: Expr,
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``(d(df))(X, Y) = 0`` — ``d² = 0`` on functions.
 
     The Palais unroll of the outer ``d`` produces
@@ -127,9 +141,10 @@ def prove_d_squared_zero_on_functions(
     bracket definition read backwards.
     """
     ddf = MultiEval(d(d(f)), X, Y, alternating=True, slot_kind="vector")
-    return ExpandAndSimplify().prove(
-        ddf, Integer(0), registry=registry, engine=_engine(registry)
-    )
+    from jacopy.central.tangent.tangent_expansion import tangent_engine  # the d² rule cites this proof: not in it
+
+    return _kernel_prove(ddf, Integer(0), method=ExpandAndSimplify(), registry=registry,
+                         engine=tangent_engine(registry=registry, d_squared=False))
 
 
 def register_d_squared_zero(
@@ -148,7 +163,7 @@ def register_d_squared_zero(
     evaluation away in one step. Generality: ``generic-function`` (any
     ``f``); the ``p = 1`` case is proved in the Cartan module and higher ``p`` is checked mechanically up to ``p = 5``.
     """
-    chain = prove_d_squared_zero_on_functions(f, X, Y, registry=registry)
+    chain = prove_d_squared_zero_on_functions(f, X, Y, registry=registry).require()
     thm = Theorem(
         name=name,
         statement="(d∘d f)(X, Y) = 0  —  d² = 0 on functions",
@@ -161,6 +176,6 @@ def register_d_squared_zero(
             "Lie bracket definition",
         ),
         notes="p ≥ 1 cases scheduled with the Cartan-relation pass (2.D).",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     book.add(thm)
     return thm

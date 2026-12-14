@@ -48,7 +48,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from jacopy.algebra.derivation import Act, Derivation, degree_of
-from jacopy.algorithms.simplify import simplify
 from jacopy.brackets.base import BracketApply, GradedBracket
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
@@ -72,12 +71,13 @@ class VanishingCondition:
     the condition around is passing that hypothesis.
 
     The class is intentionally minimal, it is data, not a proof
-    tactic. :meth:`holds` runs :func:`simplify` against the
-    ``obstruction`` and reports whether the canonical form is the
-    literal :class:`Integer` ``0``. Symbolic residues that the
-    canonical pipeline can't settle return ``False`` even if the
-    underlying math would eventually close them; the expectation is
-    that the proof layer (e.g.
+    tactic. :meth:`holds` asks THE proof kernel
+    (:func:`jacopy.proof.prove`, default engine) whether
+    ``obstruction = 0`` is CLOSED — the goal gate and the replayed chain
+    decide, never a bare simplification (K-SAG F25 round 2: no verdict
+    is stronger than ``prove``). A goal the kernel does not close —
+    ill-typed, untyped, residual — returns ``False`` even if the
+    underlying math would eventually close it; the proof layer (e.g.
     :class:`jacopy.proof.strategies.DerivedBracketStrategy`) is the
     right tool for non-trivial discharges.
     """
@@ -86,8 +86,11 @@ class VanishingCondition:
     name: str = "vanishing condition"
 
     def holds(self, registry: Optional[PropertyRegistry] = None) -> bool:
-        """True iff the obstruction simplifies to :class:`Integer` ``0``."""
-        return simplify(self.obstruction, registry) == Integer(0)
+        """True iff THE kernel closes ``obstruction = 0``
+        (:func:`jacopy.proof.prove`)."""
+        from jacopy.proof.result import prove  # noqa: WPS433 - the proof layer sits above brackets
+
+        return prove(self.obstruction, Integer(0), registry=registry).closed
 
     def __str__(self) -> str:  # pragma: no cover
         return f"{self.name}: {self.obstruction._repr_inner()} = 0"
@@ -160,6 +163,10 @@ class DerivedBracket(GradedBracket):
             q_deg = base.grading_degree(Q, None)
         except (ValueError, TypeError):
             q_deg = None
+        # identity of the generator's degree: a stated or determinable
+        # degree is data; the symbolic default |Q| is a function of Q
+        # (already in the identity) — never its display text (K1-16)
+        self._degree_Q_symbolic = degree_Q is None and q_deg is None
         if degree_Q is None:
             # derived from the base grading (DerivedBracket(SN,
             # π) must not need an explicit |π|). Undeterminable (needs a
@@ -494,10 +501,16 @@ class DerivedBracket(GradedBracket):
         # brackets with identical parameters compare equal and hash
         # alike. ``acting_on`` + Cartan overrides also participate,
         # two derived brackets with different anchors are distinct.
-        return super()._identity_key() + (
+        # A PARAMETRIC bracket: the parameters are the identity; the
+        # display name (default spelled from Q) and the degree (a
+        # function of the parameters) are not (K1-16)
+        return (
+            self._is_graded_antisymmetric,
+            self._satisfies_leibniz,
+            self._satisfies_graded_jacobi,
             self._base,
             self._Q,
-            self._degree_Q,
+            None if self._degree_Q_symbolic else self._degree_Q,
             self._acting_on,
             self._d_override,
             self._lie_derivative_override,

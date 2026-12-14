@@ -18,7 +18,7 @@ from math import factorial
 
 from jacopy.core.expr import Expr, Neg, Product, Rational, Sum
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.symmetrize import Antisymmetrization, Symmetrization
 from jacopy.proof.expansion import Definition
 
@@ -44,21 +44,37 @@ class SymAltEvalDefinition(Definition):
     )
     anchor = (Pairing, MultiEval)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            return isinstance(
-                expr.alpha, (Symmetrization, Antisymmetrization)
-            )
-        if isinstance(expr, MultiEval):
-            return isinstance(
-                expr.head, (Symmetrization, Antisymmetrization)
-            )
-        return False
+            # the projection-headed slot by ROLE (pairing_roles)
+            roles = pairing_roles(expr, lambda x: isinstance(x, (Symmetrization, Antisymmetrization)))
+            if roles is None:
+                return False
+            head, arity = roles[0], 1
+        elif isinstance(expr, MultiEval):
+            head, arity = expr.head, expr.arity
+        else:
+            return False
+        if not isinstance(head, (Symmetrization, Antisymmetrization)):
+            return False
+        # the projection permutes the slots of a k-slot map: the inner map
+        # has exactly as many slots as the evaluation fills, by THE typing
+        # (T2a K3: Sym(f)(X, Y), Sym(ω₂)(X, Y, Z) unfolded)
+        return _slot_count(head.arg) == arity
+
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
             # One slot: both projections are the identity.
-            return Pairing(expr.alpha.arg, expr.X)
+            head, _ = pairing_roles(expr, lambda x: isinstance(x, (Symmetrization, Antisymmetrization)))
+            return with_role_replaced(expr, head, head.arg)
         head = expr.head
         inner = head.arg
         args = expr.args
@@ -80,3 +96,18 @@ class SymAltEvalDefinition(Definition):
                 node = Neg(node)
             terms.append(node)
         return Product(Rational(1, factorial(k)), Sum(*terms))
+
+
+def _slot_count(inner: Expr):
+    """The number of slots of ``inner`` by THE typing: a (q,r)-tensor q + r,
+    a p-form / p-vector p; ``None`` otherwise."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    k = kind_of(inner, ctx[0] if ctx is not None else None)
+    if k.kind == "tensor" and k.signature is not None:
+        return sum(k.signature)
+    if k.kind in ("form", "multivector"):
+        return k.concrete_degree
+    return None

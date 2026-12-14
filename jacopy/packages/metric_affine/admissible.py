@@ -39,11 +39,18 @@ Mechanical theorems of this pass:
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+from jacopy.core.order import precedes
+# the frame lives on the algebroid's bundle: a TYPING question (every TM flavour
+# is one bundle; K-SAG F25-4, lanes T5 and R)
+from jacopy.central.objects.operand import same_bundle as _typing_same_bundle
+from jacopy.core.trust import is_tangent_bundle
+
 from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Neg, Product, Rational, Sum
+from jacopy.core.expr import Expr, FactorContext, Neg, Product, Rational, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
@@ -64,6 +71,8 @@ from jacopy.packages.metric_affine.modified import (
     _engine,
     modified_torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _locality_sum(
@@ -72,14 +81,20 @@ def _locality_sum(
     fr: Frame,
     u: Expr,
     v: Expr,
-    bound: str,
+    bound: Optional[str] = None,
 ) -> Expr:
-    """``Σ_s L(e^s, ∇_{e_s}u, v)`` — the admissibility generator."""
+    """``Σ_s L(e^s, ∇_{e_s}u, v)`` — the admissibility generator. The
+    bound label never captures a free index of ``u`` / ``v`` (THE binding
+    service, :func:`jacopy.core.binding.binder_label`; T2b L4-1): ``None``
+    or a colliding preferred label gives a fresh one (α-equivalent)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v), on_capture="fresh")
     return IndexedSum(
         FrameIndex(bound),
         fr,
         LocalityOperator(
-            alg.name,
+            alg,
             fr.dual().field(bound),
             conn(fr.field(bound), u),
             v,
@@ -94,11 +109,16 @@ def modified_bracket(
     u: Expr,
     v: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``[u,v]^∇ := [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)``
-    [ADM eq (3.12) with the canonical representative]."""
-    if fr.bundle != alg.bundle:
+    [ADM eq (3.12) with the canonical representative]. ``bound``: the
+    summation label (default: fresh); an explicit label free in ``u`` or
+    ``v`` is refused (:class:`~jacopy.errors.BinderCaptureError`)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v))
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
@@ -117,6 +137,9 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
     and cycle-avoidance rationale inherited from the C2
     :class:`SymmetricPartDeclaration`."""
 
+    # its OWN role (K-SAG F25G4 K3e K-6: it was inherited from the C2 rule,
+    # so a change there would silently reclassify a different axiom)
+    role = "assumption"  # a declared axiom, not a definition
     # overrides the inherited C2 source: this is a different axiom
     source = cite("DereliDogan2023", "Definition 3.4")
 
@@ -126,10 +149,12 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
+        registry: Optional[PropertyRegistry] = None,
     ) -> None:
-        super().__init__(alg)
-        if fr.bundle != alg.bundle:
+        # THE typing's registry for the inherited positive site check (K-SAG F25G3 lane R)
+        super().__init__(alg, registry)
+        if (not _typing_same_bundle(fr.bundle, alg.bundle)):
             raise ValueError(
                 "the frame must live on the algebroid's bundle"
             )
@@ -142,11 +167,11 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         )
 
     def rewrite(self, expr: Expr) -> Expr:
-        indices, sign, cofactors, br, half = self._find_collection(
+        indices, sign, context, br, half = self._find_collection(
             expr
         )
         a, b = br.u, br.v
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         correction: Expr = Sum(
             _locality_sum(
@@ -156,11 +181,9 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
                 self._alg, self._conn, self._fr, b, a, self._bound
             ),
         )
-        factors = ((Rational(1, 2),) if half else ()) + tuple(
-            cofactors
-        )
-        if factors:
-            correction = Product(*factors, correction)
+        if half:
+            correction = Product(Rational(1, 2), correction)
+        correction = context.fill(correction)  # at the bracket's position (ordered context)
         if sign < 0:
             correction = Neg(correction)
         rest = [
@@ -197,7 +220,7 @@ class ModifiedTorsionFreeDeclaration(Definition):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
     ) -> None:
         self._alg = alg
         self.owner = alg
@@ -209,10 +232,17 @@ class ModifiedTorsionFreeDeclaration(Definition):
             "[u,v] = ∇_u v − ∇_v u + ΣL(e^s,∇u,v)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -249,7 +279,7 @@ class CourantLocalityDefinition(Definition):
     source = cite("DereliDogan2020", "Proposition 4.1, Eq. (4.3)")
 
     def __init__(self, alg: Algebroid) -> None:
-        if alg.is_tangent:
+        if is_tangent_bundle(alg.bundle):
             raise ValueError(
                 "the tangent algebroid carries no E-metric/locality "
                 "layer"
@@ -261,10 +291,17 @@ class CourantLocalityDefinition(Definition):
             "L(Ω,u,v) = g(u,v)·g⁻¹(Ω)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, LocalityOperator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -302,7 +339,7 @@ class MetricCompatibilityCollection(Definition):
         )
 
     def _metric_body(self, term: Expr):
-        """``(sign, dummy, range, cofactors, x, cov_arg, plain)`` for
+        """``(sign, dummy, range, context, x, cov_arg, plain)`` for
         a term carrying exactly one E-metric factor with one
         ``∇_x``-applied slot — either inside an IndexedSum over a
         frame direction (``dummy`` = the bound name) or as a PLAIN
@@ -318,7 +355,12 @@ class MetricCompatibilityCollection(Definition):
             sign = -1
             core = core.arg
         if isinstance(core, IndexedSum):
-            dummy = core.dummy._repr_inner()
+            from jacopy.core.binding import binder_var
+
+            bv = binder_var(core.dummy)
+            if bv.sort != "index":
+                return None  # a Symbol dummy binds no frame label (jacopy.core.binding)
+            dummy = bv.key
             range_ = core.range_
             body = core.body
         else:
@@ -334,20 +376,20 @@ class MetricCompatibilityCollection(Definition):
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == self._alg.name
+            and owned_by(self._alg, c)
         ]
         if len(metrics) != 1:
             return None
         k, m = metrics[0]
-        cofactors = tuple(
-            c for j, c in enumerate(factors) if j != k
-        )
+        # the ORDERED rest of the body around the metric (never a multiset:
+        # graded cofactors reorder with a Koszul sign — K-SAG F25-R, T2a S3)
+        context = FactorContext.around(factors, k)
 
         def _cov_split(slot_a: Expr, slot_b: Expr):
             if not (
                 isinstance(slot_a, Act)
                 and isinstance(slot_a.op, CovariantOp)
-                and slot_a.op.connection_name == self._conn.name
+                and self._conn.owns(slot_a.op)  # THE connection identity test (name + bundle)
             ):
                 return None
             direction = slot_a.op.vector
@@ -362,11 +404,7 @@ class MetricCompatibilityCollection(Definition):
         if split is None:
             return None
         x, cov_arg, plain = split
-        return sign, dummy, range_, cofactors, x, cov_arg, plain
-
-    @staticmethod
-    def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
+        return sign, dummy, range_, context, x, cov_arg, plain
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -383,30 +421,35 @@ class MetricCompatibilityCollection(Definition):
                     and si[1] == sj[1]
                     and si[2] == sj[2]
                     and si[4] == sj[4]
-                    and self._cofactor_key(si[3])
-                    == self._cofactor_key(sj[3])
+                    and si[3] == sj[3]  # the same ORDERED context
                     and si[5] == sj[6]
                     and si[6] == sj[5]
                 ):
                     return (i, j), si
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Sum) and self._find_pair(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        (i, j), (sign, dummy, fr, cofactors, x, a, b) = (
+        (i, j), (sign, dummy, fr, context, x, a, b) = (
             self._find_pair(expr)
         )
         from jacopy.central.objects.frame import FrameIndex
 
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         body: Expr = Act(
             self._alg.anchor(x), self._alg.metric(a, b)
         )
-        if cofactors:
-            body = Product(body, *cofactors)
+        body = context.fill(body)  # at the metric's position
         collected: Expr = (
             body
             if dummy is None
@@ -427,6 +470,7 @@ class MetricCompatibilityCollection(Definition):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_torsion_free_implies_admissible(
     alg: Algebroid,
     conn: Connection,
@@ -435,7 +479,7 @@ def prove_torsion_free_implies_admissible(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.3]: under the declared ``ᴸT(∇) = 0`` the
     admissibility equation
     ``[u,v] + [v,u] = ΣL(e^s,∇u,v) + ΣL(e^s,∇v,u)`` closes
@@ -446,14 +490,13 @@ def prove_torsion_free_implies_admissible(
     )
     lhs = Sum(alg.bracket(u, v), alg.bracket(v, u))
     rhs = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_modified_torsion_symmetric_part_vanishes(
     alg: Algebroid,
     conn: Connection,
@@ -462,24 +505,23 @@ def prove_modified_torsion_symmetric_part_vanishes(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Cor 3.2] in symmetric-part form:
     ``ᴸT(u,v) + ᴸT(v,u) = 0`` for an ADMISSIBLE connection (the
     declaration collects the transposed bracket pair). Honest fail
     without the declaration (tested)."""
     engine = _engine(alg, fr, registry)
-    engine.register(AdmissibilityDeclaration(alg, conn, fr))
+    engine.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
     lhs = Sum(
         modified_torsion(alg, conn, fr, u, v),
         modified_torsion(alg, conn, fr, v, u),
     )
     from jacopy.core.expr import Integer
 
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_courant_locality_generator(
     alg: Algebroid,
     fr: Frame,
@@ -488,7 +530,7 @@ def prove_courant_locality_generator(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC Prop 4.1 / B (4.8)]: the almost-Courant
     symmetric part ``S(u,v) := g⁻¹(D g(u,v))`` satisfies the local
     consistency condition with the metric-generated locality
@@ -508,13 +550,12 @@ def prove_courant_locality_generator(
     lhs = alg.sharp(alg.D(alg.metric(Product(f, u), v)))
     rhs = Sum(
         Product(f, alg.sharp(alg.D(alg.metric(u, v)))),
-        LocalityOperator(alg.name, alg.D(f), u, v),
+        LocalityOperator(alg, alg.D(f), u, v),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_metric_compatible_implies_admissible(
     alg: Algebroid,
     conn: Connection,
@@ -523,7 +564,7 @@ def prove_metric_compatible_implies_admissible(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.5, ⟸ direction]: on an almost-Courant algebroid
     (locality = ᵍL), a METRIC-COMPATIBLE connection satisfies the
     admissibility equation:
@@ -539,15 +580,17 @@ def prove_metric_compatible_implies_admissible(
     engine.register(CourantLocalityDefinition(alg))
     engine.register(MetricCompatibilityCollection(alg, conn))
     lhs = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
     rhs = alg.sharp(alg.D(alg.metric(u, v)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "the two symmetric-part legs are combined by hand, then paired by a congruence step and chained by a "
+    "synthetic step; the engine does not derive these three inferences"
+))
 def prove_admissible_implies_metric_compatible(
     alg: Algebroid,
     conn: Connection,
@@ -557,7 +600,7 @@ def prove_admissible_implies_metric_compatible(
     *,
     direction: str = "a",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.5, ⟹ direction — completes the equivalence]: on
     an almost-Courant algebroid, an ADMISSIBLE connection is
     metric-compatible on the frame directions:
@@ -572,24 +615,36 @@ def prove_admissible_implies_metric_compatible(
     pairings evaluate mechanically (sharp evaluation + coboundary
     pairing on the left; ᵍL + frame duality + Kronecker contraction
     on the right). The combine and congruence steps are explicitly
-    labeled synthetic inferences."""
-    from jacopy.central.tangent.definitions import (
-        FrameDualityDefinition,
-    )
+    labeled synthetic inferences.
 
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``ρ(e_a)(g(u,v)) = g(∇_{e_a}u, v) + g(∇_{e_a}v, u)`` — UNVERIFIED (the
+    combine / congruence / chaining steps are synthetic); a leg that does
+    not close makes the verdict on that goal (its status, the leg named in
+    the reason: :func:`jacopy.proof.legs.leg_failed`)."""
+    from jacopy.proof.result import Goal, certify
     e_dir = fr.field(direction)
+    target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
+    target_rhs = Sum(
+        alg.metric(conn(e_dir, u), v),
+        alg.metric(conn(e_dir, v), u),
+    )
+    goal = Goal(target_lhs, target_rhs)
     S = Sum(alg.bracket(u, v), alg.bracket(v, u))
     c2_form = alg.sharp(alg.D(alg.metric(u, v)))
     adm_form = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
 
     eng1 = _engine(alg, fr, registry)
-    eng1.register(SymmetricPartDeclaration(alg))
-    leg1 = ExpandAndSimplify().prove(
-        S, c2_form, registry=registry, engine=eng1
+    eng1.register(SymmetricPartDeclaration(alg, registry))
+    res1 = _kernel_prove(
+        S, c2_form, method=ExpandAndSimplify(), registry=registry, engine=eng1
     )
+    if not reached(res1):
+        return leg_failed(goal, "C2 symmetric part", res1)
+    leg1 = res1.chain
     step1 = ProofStep(
         S,
         c2_form,
@@ -600,10 +655,13 @@ def prove_admissible_implies_metric_compatible(
         step1.add_child(s)
 
     eng2 = _engine(alg, fr, registry)
-    eng2.register(AdmissibilityDeclaration(alg, conn, fr))
-    leg2 = ExpandAndSimplify().prove(
-        S, adm_form, registry=registry, engine=eng2
+    eng2.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
+    res2 = _kernel_prove(
+        S, adm_form, method=ExpandAndSimplify(), registry=registry, engine=eng2
     )
+    if not reached(res2):
+        return leg_failed(goal, "declared admissibility", res2)
+    leg2 = res2.chain
     step2 = ProofStep(
         S,
         adm_form,
@@ -631,10 +689,12 @@ def prove_admissible_implies_metric_compatible(
     )
 
     eng3 = _engine(alg, fr, registry)
-    target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
-    leg3 = ExpandAndSimplify().prove(
-        lhs_paired, target_lhs, registry=registry, engine=eng3
+    res3 = _kernel_prove(
+        lhs_paired, target_lhs, method=ExpandAndSimplify(), registry=registry, engine=eng3
     )
+    if not reached(res3):
+        return leg_failed(goal, "C2 side evaluation", res3)
+    leg3 = res3.chain
     step5 = ProofStep(
         lhs_paired,
         target_lhs,
@@ -645,15 +705,13 @@ def prove_admissible_implies_metric_compatible(
         step5.add_child(s)
 
     eng4 = _engine(alg, fr, registry)
-    eng4.register(CourantLocalityDefinition(alg))
-    eng4.register(FrameDualityDefinition())
-    target_rhs = Sum(
-        alg.metric(conn(e_dir, u), v),
-        alg.metric(conn(e_dir, v), u),
+    eng4.register(CourantLocalityDefinition(alg))  # (frame duality is the algebroid engine's own)
+    res4 = _kernel_prove(
+        rhs_paired, target_rhs, method=ExpandAndSimplify(), registry=registry, engine=eng4
     )
-    leg4 = ExpandAndSimplify().prove(
-        rhs_paired, target_rhs, registry=registry, engine=eng4
-    )
+    if not reached(res4):
+        return leg_failed(goal, "admissibility side evaluation", res4)
+    leg4 = res4.chain
     step6 = ProofStep(
         rhs_paired,
         target_rhs,
@@ -674,11 +732,15 @@ def prove_admissible_implies_metric_compatible(
             "g(∇_{e_a}u,v) + g(u,∇_{e_a}v)"
         ),
     )
-    return ProofChain(
-        [step1, step2, step3, step4, step5, step6, step7]
+    return certify(
+        goal,
+        ProofChain([step1, step2, step3, step4, step5, step6, step7]),
+        registry=registry,
+        oracle_kw={"source": "prove_admissible_implies_metric_compatible"},
     )
 
 
+@prover()
 def prove_modified_bracket_left_leibniz(
     alg: Algebroid,
     conn: Connection,
@@ -688,7 +750,7 @@ def prove_modified_bracket_left_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.2, dull part]: for ANY linear E-connection,
 
         [f·u, v]^∇ = f·[u,v]^∇ − ρ(v)(f)·u
@@ -701,9 +763,4 @@ def prove_modified_bracket_left_leibniz(
         Product(f, modified_bracket(alg, conn, fr, u, v)),
         Neg(Product(Act(alg.anchor(v), f), u)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry))

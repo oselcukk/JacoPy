@@ -32,19 +32,19 @@ class TestFunctionDefects:
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_lie_lie_on_functions(
             E, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d_squared(self):
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_d_squared_on_functions(
             E, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_lie_d(self):
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_lie_d_on_functions(
             E, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestOneFormDefects:
@@ -54,14 +54,14 @@ class TestOneFormDefects:
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_lie_lie_on_one_forms(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d_squared_needs_antisymmetry(self):
         """(A.5)-2 closes in the paper's almost-Lie setting…"""
         reg, f, E, u, v, w, mu, et, om = _setup()
         assert df.prove_defect_d_squared_on_one_forms(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d_squared_honest_fail_without_antisymmetry(self):
         """…and honestly fails on a bare algebroid: the residual is
@@ -70,13 +70,13 @@ class TestOneFormDefects:
         with pytest.raises(ProofFailure):
             df.prove_defect_d_squared_on_one_forms(
                 E, mu, u, v, w, registry=reg
-            )
+            ).require()
 
     def test_lie_d(self):
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_lie_d_on_one_forms(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestCalculusConditionDefects:
@@ -86,10 +86,10 @@ class TestCalculusConditionDefects:
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_calculus_condition_two(
             E, et, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_condition_three(self):
         reg, f, E, u, v, w, mu, et, om = _setup(())
         assert df.prove_defect_calculus_condition_three(
             E, om, u, v, w, registry=reg
-        ).steps
+        ).require().steps

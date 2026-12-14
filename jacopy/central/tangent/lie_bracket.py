@@ -42,6 +42,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _engine(registry: Optional[PropertyRegistry]):
@@ -84,7 +85,18 @@ class LieBracketActionDefinition(Definition):
     name = "Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))"
     anchor = Act
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Act) and isinstance(expr.op, LieBracketVF)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -114,6 +126,13 @@ class ScalarActAsMultiplicationDefinition(Definition):
         self._registry = registry
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Act):
             return False
         op = expr.op
@@ -154,33 +173,100 @@ class BracketOrientationDefinition(Definition):
     anchor = LieBracketVF
     name = "bracket orientation: [B, A] = −[A, B], [A, A] = 0"
 
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        # the caller's registry: the operands' declarations (a coefficient
+        # function f of [fX, Y]) are what types the theorem's goal (K-SAG F25)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
-        return expr.X == expr.Y or (
-            expr.X._repr_inner() > expr.Y._repr_inner()
-        )
+        # THE slot symmetry (LieBracketVF.slot_symmetry: alternating) and
+        # THE canonical slot order (algorithms.symmetry_canon): the zero
+        # [A, A] = 0 only for a defined, typed A (K-SAG F25, T1-S2). Two
+        # different slots: the canonical order IS the structural order, so
+        # the cheap order test decides (the rewrite builds the same answer)
+        if expr.X == expr.Y:
+            return self.rewrite(expr) != expr
+        from jacopy.core.order import precedes
+
+        return precedes(expr.Y, expr.X)
 
     def rewrite(self, expr: Expr) -> Expr:
-        if expr.X == expr.Y:
-            return Integer(0)
-        return Neg(LieBracketVF(expr.Y, expr.X))
+        from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
+
+        return canonicalize_by_symmetry(expr, self._registry)
 
     def theorem_proof_builder(self):
-        def _builder(matched: Expr) -> "ProofChain":
-            # Antisymmetry proved on a generic auxiliary function
-            # (agreement on generators), for the matched operands.
-            from jacopy.core.properties import Graded
-            from jacopy.core.expr import Symbol
+        registry = self._registry
 
-            reg = PropertyRegistry()
-            aux = Symbol("f_aux")
-            reg.declare(aux, Graded(degree=0))
-            return prove_antisymmetry(
-                matched.X, matched.Y, aux, registry=reg
-            )
+        def _builder(matched: Expr) -> "ProofChain":
+            # Antisymmetry proved on a generic auxiliary function (agreement on
+            # generators), for the matched operands, in the caller's registry
+            # (the operands' types). The probe comes from THE generic-function
+            # judge: a fresh ProbeFunction avoiding the matched operands and
+            # every name the registry speaks of, declared NOWHERE (F25-5 lane D,
+            # C probe sweep: the registry-free branch built Symbol("f_aux")
+            # without any avoid check)
+            from jacopy.proof.kernel.extensionality import fresh_generic_function
+            from jacopy.proof.registry_facts import current_context
+
+            reg = registry
+            if reg is None:
+                # an engine built without a registry: the proof's own registry types
+                # the operands (as zero_node reads it)
+                ctx = current_context()
+                reg = ctx[0] if ctx is not None else None
+            probe = fresh_generic_function(avoid=(matched,), hint="f_aux", registry=reg)
+            return prove_antisymmetry(matched.X, matched.Y, probe.atom, registry=reg).require()
 
         return _builder
+
+
+def _zero_bracket(expr: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """``[0, Y]`` / ``[X, 0]`` with the other slot a typed vector field: THE
+    multilinear zero of the bracket (:func:`~jacopy.proof.kernel.extensionality.zero_node`,
+    the zero table every node shares; ``[0, a]`` of a 1-form ``a`` is no
+    zero, it is ill-typed)."""
+    from jacopy.proof.kernel.extensionality import zero_node
+
+    return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, registry)
+
+
+class LieBracketZeroDefinition(Definition):
+    """``[0, Y] → 0`` and ``[X, 0] → 0`` for a typed vector field ``X`` / ``Y``.
+
+    A DEFINITIONAL rule of the tangent engine (definition policy: the
+    tangent engine carries definitions only): the bracket is the commutator
+    of derivations, ``[X, Y](f) = X(Y f) − Y(X f)``, and the zero vector
+    field is the zero derivation, so both terms vanish on every function —
+    the commutator definition read at the zero direction, with THE
+    multilinear zero judgment (:func:`_zero_bracket`) deciding that the
+    other slot is a typed vector field (F25-5 lane D, MERGE-F25-5 item:
+    ``[0, Y]_VF`` was inert under ``expand`` while ``prove`` closed it).
+    """
+
+    anchor = LieBracketVF
+    name = "Lie bracket of the zero vector field: [0, Y] = 0, [X, 0] = 0"
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return isinstance(expr, LieBracketVF) and _zero_bracket(expr, self._registry) \
+            and typed_site(expr, self._registry)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
 
 
 class LieBracketLeibnizDefinition(Definition):
@@ -210,28 +296,39 @@ class LieBracketLeibnizDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import order_passable, scalar_split
 
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                return head, (rest[0] if len(rest) == 1 else Product(*rest))
-        return None
+        # THE pull-out (a zero factor stays in the slot); the pulled function passes the other vector
+        # field (``[X, f·Y] = f·[X, Y] + X(f)·Y``): THE order judgment's question for a passed factor
+        # (order_passable, a Leibniz rule; K-SAG F26-KO r5 item 1), nothing else outside the slot
+        split = scalar_split(expr, self._registry, passes=())
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def _splittable(self, slot: Expr) -> bool:
-        if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
+        if isinstance(slot, (Sum, Neg)):
             return True
         return self._scalar_split(slot) is not None
 
+    def _zero(self, expr: Expr) -> bool:
+        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2), one
+        # predicate with LieBracketZeroDefinition
+        return _zero_bracket(expr, self._registry)
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, LieBracketVF) and (
-            self._splittable(expr.X) or self._splittable(expr.Y)
+            self._splittable(expr.X) or self._splittable(expr.Y) or self._zero(expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         X, Y = expr.X, expr.Y
-        if X == Integer(0) or Y == Integer(0):
+        if self._zero(expr):
             return Integer(0)
         if isinstance(X, Sum):
             return Sum(*(LieBracketVF(c, Y) for c in X.children))
@@ -258,44 +355,21 @@ class LieBracketLeibnizDefinition(Definition):
         registry = self._registry
 
         def _builder(matched: Expr) -> ProofChain:
-            from jacopy.core.properties import Graded
-            from jacopy.core.expr import Symbol
-            from jacopy.proof.expansion import (
-                ActOverSumOpDefinition,
-                ExpansionEngine,
-            )
-            from jacopy.proof.step import ProofStep
+            # THE library proof (K-SAG F25-4, C M-2): agreement on a certified
+            # generic function, proposed by AgreementOnGenerators over the bare
+            # commutator engine (non-circular: this rule is not in it) and
+            # sealed by THE kernel — no hand-built step. The probe is a fresh
+            # ProbeFunction declared NOWHERE, so the caller's registry is never
+            # written to (C K-1: the h_auxN declarations are gone)
+            from jacopy.proof.strategies import AgreementOnGenerators
+            from jacopy.proof.validity import GenericFunctions
 
             after = self.rewrite(matched)
-            reg = registry if registry is not None else PropertyRegistry()
-            aux = Symbol("h_aux")
-            reg.declare(aux, Graded(degree=0))
-            bare = ExpansionEngine(
-                [
-                    ActOverSumOpDefinition(),
-                    LieBracketActionDefinition(),
-                    ScalarActAsMultiplicationDefinition(reg),
-                ]
-            )
-            sub = ExpandAndSimplify().prove(
-                Act(matched, aux),
-                Act(after, aux),
-                registry=reg,
-                engine=bare,
-            )
-            step = ProofStep(
-                matched,
-                after,
-                rule="agreement on generators (generic function)",
-                justification=(
-                    "both sides act equally on the generic function "
-                    "h_aux; vector fields agreeing on all functions "
-                    "are equal"
-                ),
-            )
-            for st in sub:
-                step.add_child(st)
-            return ProofChain([step])
+            probe = GenericFunctions(avoid=(matched, after), registry=registry, hint="h")
+            return _kernel_prove(
+                matched, after, method=AgreementOnGenerators(probe), registry=registry,
+                engine=_bare_commutator_engine(registry),
+            ).require()
 
         return _builder
 
@@ -317,19 +391,21 @@ def _bare_commutator_engine(registry: Optional[PropertyRegistry]):
     return ExpansionEngine(
         [
             ActOverSumOpDefinition(),
-            LieBracketActionDefinition(),
+            LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),
-        ]
+        ],
+        registry=registry,
     )
 
 
+@prover()
 def prove_antisymmetry(
     X: Expr,
     Y: Expr,
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``[X, Y](f) = −[Y, X](f)`` (antisymmetry on a generic
     function) — from the commutator definition ONLY: this theorem
     backs the orientation rule, so its derivation must not use the
@@ -337,11 +413,10 @@ def prove_antisymmetry(
     the proof would be circular)."""
     lhs = Act(lie_bracket(X, Y), f)
     rhs = Neg(Act(lie_bracket(Y, X), f))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_bare_commutator_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_bare_commutator_engine(registry))
 
 
+@prover()
 def prove_jacobi(
     X: Expr,
     Y: Expr,
@@ -349,7 +424,7 @@ def prove_jacobi(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove the Jacobi identity on a generic function:
 
     ``[X, [Y, Z]](f) + [Y, [Z, X]](f) + [Z, [X, Y]](f) = 0``.
@@ -359,12 +434,7 @@ def prove_jacobi(
         Act(lie_bracket(Y, lie_bracket(Z, X)), f),
         Act(lie_bracket(Z, lie_bracket(X, Y)), f),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        Integer(0),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
 #: Unambiguous name of the vector-field Jacobi theorem:
@@ -389,10 +459,12 @@ def jacobi_combination_theorems(
     zero — as a citable :class:`Theorem` pair (both signs, since a
     residual may surface negated).
 
-    Proof: the combination acts as zero on the generic function ``f``
-    (:func:`prove_jacobi`, mechanical), and a vector field vanishing
-    on all functions is zero (agreement on generators — the explicit
-    synthetic step). The tangent analogue of the algebroid
+    Proof: agreement on a certified generic function (THE kernel's
+    :class:`~jacopy.proof.strategies.AgreementOnGenerators` over
+    :class:`~jacopy.proof.validity.GenericFunctions`: a vector field
+    vanishing on all functions is zero) — a replayed chain; the negated
+    instance is the same chain inside the negation
+    (:func:`jacopy.proof.result.negated_chain`). The tangent analogue of the algebroid
     Jacobiator-instance theorems; torsionful Bianchi
     identities consume it.
 
@@ -401,8 +473,8 @@ def jacobi_combination_theorems(
     theorem's left-hand side matches that engine's normal form
     structurally. The proof leg is always tangent-pure.
     """
-    from jacopy.algorithms.product_rule import product_rule
     from jacopy.algorithms.simplify import simplify
+    from jacopy.proof.normalize import normalize
     from jacopy.proof.step import ProofStep
     from jacopy.proof.theorems import Theorem
 
@@ -414,28 +486,21 @@ def jacobi_combination_theorems(
     # Normalize to the engine's canonical form (orientation sort) so
     # the cited rule matches residuals structurally.
     eng = engine if engine is not None else _engine(registry)
-    current = combination
-    for _ in range(16):
-        nxt, step = eng.expand_once(current)
-        if step is None:
-            break
-        current = nxt
-    normalized = simplify(product_rule(current, registry), registry)
+    normalized = normalize(eng, combination, registry).require("lie_jacobi theorem lhs").expr
 
-    sub = prove_jacobi(X, Y, Z, f, registry=registry)
-    step = ProofStep(
-        normalized,
-        Integer(0),
-        rule="agreement on generators (generic function)",
-        justification=(
-            "the Jacobi combination kills the generic function "
-            f"{f._repr_inner()}, and a vector field vanishing on all "
-            "functions is zero"
-        ),
-    )
-    for s in sub:
-        step.add_child(s)
-    chain = ProofChain([step])
+    # V = 0 as an OBJECT equality of vector fields: agreement on a
+    # certified generic function (a vector field killing it kills every
+    # function), THE kernel's replayed chain (K-SAG F25 round 2; it was a
+    # hand "agreement on generators" step over the function-level proof)
+    from jacopy.proof.result import negated_chain
+    from jacopy.proof.strategies import AgreementOnGenerators
+    from jacopy.proof.validity import GenericFunctions
+
+    probe = GenericFunctions(avoid=(normalized, X, Y, Z), registry=registry,
+                             hint=getattr(f, "name", "f") or "f")
+    sub = _kernel_prove(normalized, Integer(0), engine=_engine(registry), registry=registry,
+                        method=AgreementOnGenerators(probe))
+    chain = sub.require()
     names = (X._repr_inner(), Y._repr_inner(), Z._repr_inner())
     thm = Theorem(
         name="lie_jacobi_" + "_".join(names),
@@ -449,29 +514,22 @@ def jacobi_combination_theorems(
         proof=chain,
         generality="instance",
         from_axioms=("Lie bracket definition",),
-        notes="section-level Jacobi via agreement on generators",
-    ).with_structural_requires()
-    neg_chain = ProofChain(list(chain.steps))
-    neg_chain.append(
-        ProofStep(
-            simplify(Neg(normalized), registry),
-            Integer(0),
-            rule="negate both sides",
-            justification="the combination vanishes, so does its negation",
-        )
-    )
+        notes="section-level Jacobi via agreement on a certified generic function",
+    ).with_structural_requires(registry)
+    neg_lhs, neg_chain = negated_chain(normalized, chain, registry)
     thm_neg = Theorem(
         name=thm.name + "_neg",
         statement=f"−({thm.statement})",
-        lhs=simplify(Neg(normalized), registry),
+        lhs=neg_lhs,
         rhs=Integer(0),
         proof=neg_chain,
         generality="instance",
         from_axioms=thm.from_axioms,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return thm, thm_neg
 
 
+@prover()
 def prove_leibniz_second_slot(
     X: Expr,
     f: Expr,
@@ -479,7 +537,7 @@ def prove_leibniz_second_slot(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``[X, fY](g) = X(f)·Y(g) + f·[X, Y](g)`` (the Leibniz /
     ``C^∞(M)``-module property in the second slot, on a generic
     function ``g``).
@@ -493,11 +551,10 @@ def prove_leibniz_second_slot(
         Product(Act(X, f), Act(Y, g)),
         Product(f, Act(lie_bracket(X, Y), g)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_additivity_second_slot(
     X: Expr,
     Y: Expr,
@@ -505,7 +562,7 @@ def prove_additivity_second_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``[X, Y + Z](f) = [X, Y](f) + [X, Z](f)`` (ℝ-linearity,
     additive part)."""
     lhs = Act(lie_bracket(X, Sum(Y, Z)), f)
@@ -513,11 +570,10 @@ def prove_additivity_second_slot(
         Act(lie_bracket(X, Y), f),
         Act(lie_bracket(X, Z), f),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_scalar_homogeneity(
     c: int,
     X: Expr,
@@ -525,7 +581,7 @@ def prove_scalar_homogeneity(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``[c·X, Y](f) = c·[X, Y](f)`` for a numeric constant
     ``c`` (ℝ-linearity, homogeneous part).
 
@@ -538,11 +594,10 @@ def prove_scalar_homogeneity(
     coeff = Integer(c)
     lhs = Act(lie_bracket(Product(coeff, X), Y), f)
     rhs = Product(coeff, Act(lie_bracket(X, Y), f))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_first_slot_function_linearity(
     f: Expr,
     X: Expr,
@@ -550,7 +605,7 @@ def prove_first_slot_function_linearity(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``[fX, Y](g) = f·[X, Y](g) − Y(f)·X(g)`` (the mirrored
     first-slot property; equivalent to Leibniz + antisymmetry)."""
     lhs = Act(lie_bracket(Product(f, X), Y), g)
@@ -558,6 +613,4 @@ def prove_first_slot_function_linearity(
         Product(f, Act(lie_bracket(X, Y), g)),
         Neg(Product(Act(Y, f), Act(X, g))),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))

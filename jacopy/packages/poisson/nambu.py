@@ -32,6 +32,9 @@ Mechanical theorems (concrete ``p``; checked for p = 2 and p = 3):
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import same_value as _same_value
+from jacopy.core.trust import _bind_structure
 
 from typing import Any, Optional
 
@@ -44,7 +47,7 @@ from jacopy.core.wedge import Wedge
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -59,6 +62,7 @@ from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
     DSquaredZeroDefinition,
     DWedgeLeibnizDefinition,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 #: The declarable axioms of a Nambu-Poisson structure:
@@ -66,6 +70,35 @@ from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
 #: Poisson condition for ``p = 1``): ``[Πω, Πη] = Π[ω, η]_Kos`` and its
 #: pairing-swap consequence. Nothing else is ever assumed.
 NAMBU_DECLARATIONS = ("fundamental-identity",)
+
+#: The PARAMETRIC declarations of a Nambu-Poisson structure, as
+#: ``(key, parameter)`` pairs: ``("twisted-fundamental-identity", H)`` — the
+#: H-twisted fundamental identity (TW (7.25) with H: ``R′_H = 0``) for the
+#: twist ``H`` (an Expr, a ``(p+2)``-form), licensing
+#: :class:`~jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration`.
+NAMBU_PARAMETRIC_DECLARATIONS = ("twisted-fundamental-identity",)
+
+
+def _checked_declarations(declare, plain, parametric, what: str) -> frozenset:
+    """THE validation of a structure's declarations: a plain key of
+    ``plain``, or a ``(key, Expr)`` pair with ``key`` in ``parametric``
+    (shared by the Nambu and Poisson structures)."""
+    from jacopy.core.expr import Expr
+
+    decl = frozenset(declare)
+    bad = [
+        d for d in decl
+        if not (
+            (isinstance(d, str) and d in plain)
+            or (isinstance(d, tuple) and len(d) == 2 and d[0] in parametric and isinstance(d[1], Expr))
+        )
+    ]
+    if bad:
+        raise ValueError(
+            f"unknown {what} declaration(s) {sorted(bad, key=repr)}; known: {plain}, "
+            f"parametric (key, Expr): {parametric}"
+        )
+    return decl
 
 
 class NambuPoissonStructure:
@@ -79,13 +112,23 @@ class NambuPoissonStructure:
     :func:`jacopy.proof.ownership.is_substructure`)."""
 
     __slots__ = ("_pi", "_p", "_declarations")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, pi: PVector, *, declare=()) -> None:
         if not isinstance(pi, PVector):
             raise TypeError(
                 "NambuPoissonStructure requires a PVector"
             )
-        order = pi.degree.as_int() - 1
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        degree = own_degree(pi, mode="raw")
+        n = degree.as_int()
+        if n is None:
+            raise ValueError(
+                "a Nambu-Poisson structure needs a (p+1)-vector of concrete "
+                f"degree, got degree {degree} (symbolic)"
+            )
+        order = n - 1
         if order < 1:
             raise ValueError(
                 "a Nambu-Poisson structure needs a (p+1)-vector "
@@ -93,11 +136,7 @@ class NambuPoissonStructure:
             )
         self._pi = pi
         self._p = order
-        decl = frozenset(declare)
-        unknown = sorted(decl - set(NAMBU_DECLARATIONS))
-        if unknown:
-            raise ValueError(f"unknown Nambu declaration(s) {unknown}; known: {NAMBU_DECLARATIONS}")
-        self._declarations = decl
+        self._declarations = _checked_declarations(declare, NAMBU_DECLARATIONS, NAMBU_PARAMETRIC_DECLARATIONS, "Nambu")
 
     @property
     def pi(self) -> PVector:
@@ -120,7 +159,7 @@ class NambuPoissonStructure:
     def declares(self, key: str) -> bool:
         return key in self._declarations
 
-    def with_declarations(self, *declare: str) -> "NambuPoissonStructure":
+    def with_declarations(self, *declare) -> "NambuPoissonStructure":
         """The same structure with additional declared axioms."""
         return NambuPoissonStructure(self._pi, declare=tuple(self._declarations) + tuple(declare))
 
@@ -137,14 +176,15 @@ class NambuPoissonStructure:
         * phase ``"sharp"`` — the definitional sharp rules (action,
           linearity);
         * phase ``"pairing"`` — the sharp pairing evaluation;
-        * phase ``"declared"`` — the fundamental-identity rules, ONLY
-          when the structure declares ``"fundamental-identity"``.
+        * phase ``"declared"`` — the fundamental-identity rule, ONLY
+          when the structure declares ``"fundamental-identity"`` (its
+          pairing-swap consequence is no rule: a builder cites the derived
+          record, :func:`~jacopy.packages.drinfeld.tilde_calculus.fi_pairing_swap`).
 
         ``phase=None`` returns all three in that order. Structure-free
         rules (the Cartan base, wedge/slot laws) are not the
         structure's business — the engine builders add them once."""
         from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
             NambuMorphismDeclaration,
             NambuSharpPairingEvalDefinition,
         )
@@ -153,7 +193,7 @@ class NambuPoissonStructure:
             "sharp": lambda: [NambuSharpActionDefinition(self, registry), NambuSharpLinearityDefinition(self, registry)],
             "pairing": lambda: [NambuSharpPairingEvalDefinition(self, registry)],
             "declared": lambda: (
-                [NambuMorphismDeclaration(self), FISharpPairingSwapDefinition(self)]
+                [NambuMorphismDeclaration(self)]
                 if self.declares("fundamental-identity") else []
             ),
         }
@@ -162,10 +202,16 @@ class NambuPoissonStructure:
         out = []
         for ph in ([phase] if phase is not None else list(groups)):
             for rule in groups[ph]():
-                rule.owner = self
-                rule.identity = (type(rule).__name__, self.name)
+                # bound to this structure once (the rule's owner and identity are sealed)
+                _bind_structure(rule, self, identity=(type(rule).__name__, self.name))
                 out.append(rule)
         return out
+
+    def identity_fields(self):
+        """The structure's IDENTITY FIELDS — its multivector (the
+        declarations are hypotheses, not identity). Read by the calculus
+        identity (:meth:`~jacopy.central.calculus.BracketCalculus.identity_fields`)."""
+        return (self._pi,)
 
     def __eq__(self, other: object) -> bool:
         return (
@@ -178,7 +224,7 @@ class NambuPoissonStructure:
         return hash(("nambu-structure", self._pi, self._declarations))
 
     def __repr__(self) -> str:
-        decl = f", declare={sorted(self._declarations)}" if self._declarations else ""
+        decl = f", declare={sorted(self._declarations, key=repr)}" if self._declarations else ""
         return f"NambuPoissonStructure({self._pi!r}, p={self._p}{decl})"
 
 
@@ -197,6 +243,15 @@ class NambuSharpVF(Derivation):
     degree 1 — the SharpVF pattern at arity p)."""
 
     __slots__ = ("_pi", "_omega")
+    linear_edges = ((0, "any"),)
+    #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
+    acts_as_tangent_vector_field = "typed-tm-vector"
+
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_pi',)
 
     def __init__(
         self, pi: PVector, omega: Expr, *, name: Optional[str] = None
@@ -205,12 +260,8 @@ class NambuSharpVF(Derivation):
             raise TypeError("NambuSharpVF requires a PVector")
         if not isinstance(omega, Expr):
             raise TypeError("NambuSharpVF requires an Expr form")
-        display = (
-            name
-            if name is not None
-            else f"{pi._repr_inner()}({omega._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("NambuSharpVF", degree=0)
+        self._init_display(name, f"{pi._repr_inner()}({omega._repr_inner()})")
         self._pi = pi
         self._omega = omega
 
@@ -230,11 +281,29 @@ class NambuSharpVF(Derivation):
     def rewritable_slots(self):
         return (self._omega,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, omega: Expr) -> "NambuSharpVF":
-        return NambuSharpVF(self._pi, omega)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, NambuSharpVF(self._pi, omega, name=rebuilt_display_name(self, (omega,))))
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``Πω`` of a ``(p+1)``-vector and a
+        ``p``-form of its bundle is a vector field on that bundle."""
+        from jacopy.central.objects.kind import Kind, MISMATCH, own_degree, typed_from_operands
+
+        n = own_degree(self._pi, mode="raw").as_int()
+        if n is None or n < 2:
+            return MISMATCH if n is not None else Kind("unknown")
+        return typed_from_operands(Kind("vector", bundle=self._pi.bundle),
+                                   ((self._omega, "form", n - 1), (self._pi, "multivector")), registry, one_bundle=True)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._pi, self._omega)
+        return (self._degree, self._pi, self._omega)
 
 
 class NambuSharpActionDefinition(Definition):
@@ -266,20 +335,29 @@ class NambuSharpActionDefinition(Definition):
             factors = list(omega.children)
         else:
             return None
-        for leg in factors:
-            try:
-                if degree_of(leg, self._registry) != Degree.const(1):
-                    return None
-            except ValueError:
-                return None
+        from jacopy.central.objects.kind import is_one_form_leg
+
+        # every leg a 1-form leg (a 1-VECTOR has degree 1 too; T2b L1-3),
+        # the p = 1 leg included
+        if not all(is_one_form_leg(leg, self._registry) for leg in factors):
+            return None
         return factors
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
             and self._legs(expr.op.omega) is not None
+            # a vector field acts on FUNCTIONS: Π(ω)(X) is no evaluation
+            and is_scalar_function(expr.arg, self._registry)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -311,42 +389,51 @@ class NambuSharpLinearityDefinition(Definition):
             "Nambu sharp linearity: Π(fω + η) = f·Πω + Πη"
         )
 
-    def _scalar_split(self, a: Expr):
+    def _scalar_split(self, a: Expr, pi: Expr):
         """``(scalars, core)`` — pull ALL certainly-scalar factors
         out of a Product slot, whatever their position (scalars are
         central: degree-0 factors commute with everything, so the
         split is value-preserving)."""
-        from jacopy.core.expr import Product
-
-        if not (
-            isinstance(a, Product) and len(a.children) >= 2
-        ):
+        # THE scalar pull-out (scalars.scalar_split): a numeral 0 stays in the slot (THE
+        # multilinear zero types it there — K-SAG F25, the §9.4 rule), and a function declared
+        # NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2); the pulled factor
+        # passes the multivector written before the slot
+        split = scalar_split(a, self._registry, passes=(pi,), anywhere=True)
+        if split is None:
             return None
-        scalars = [
-            c
-            for c in a.children
-            if is_scalar_function(c, self._registry)
-        ]
-        if not scalars or len(scalars) == len(a.children):
-            return None
-        rest = [
-            c
-            for c in a.children
-            if not is_scalar_function(c, self._registry)
-        ]
-        core = rest[0] if len(rest) == 1 else Product(*rest)
-        return scalars, core
+        return [split[0]], split[1]
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, NambuSharpVF)
-            and expr.pi == self._N.pi
+            and _same_value(expr.pi, self._N.pi)
         ):
             return False
         a = expr.omega
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return True
-        return self._scalar_split(a) is not None
+        return self._scalar_split(a, expr.pi) is not None
+
+    def requirements(self, expr: Expr):
+        """A pulled factor may move, commutes with the factors written
+        before it, and passes the multivector ``Π`` written before the slot
+        (THE order judgment; K-SAG F25-6 lane O, F26-KO r5 item 1); a sum, a
+        negation, the zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        a = expr.omega
+        if isinstance(a, (Sum, Neg)) or a == Integer(0):
+            return ()
+        split = self._scalar_split(a, expr.pi)
+        return () if split is None else pull_requirements(a, split[0], registry=self._registry,
+                                                          passes=(expr.pi,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
@@ -358,7 +445,7 @@ class NambuSharpLinearityDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in a.children))
         if isinstance(a, Neg):
             return Neg(expr.with_slots(a.arg))
-        scalars, core = self._scalar_split(a)
+        scalars, core = self._scalar_split(a, expr.pi)
         return Product(*scalars, expr.with_slots(core))
 
 
@@ -421,6 +508,7 @@ def _ev(expr: Expr, slots) -> Expr:
     )
 
 
+@prover()
 def prove_nambu_right_leibniz(
     N: NambuPoissonStructure,
     omega: Expr,
@@ -429,7 +517,7 @@ def prove_nambu_right_leibniz(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``[ω, f·η]_Π = f·[ω,η]_Π + (Πω)(f)·η`` evaluated on the given
     vector slots — the Leibniz-algebroid anchor property of ``Πω``,
     declaration-free."""
@@ -445,14 +533,10 @@ def prove_nambu_right_leibniz(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=nambu_engine(N, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=nambu_engine(N, registry=registry))
 
 
+@prover()
 def prove_nambu_symmetric_part_exact(
     N: NambuPoissonStructure,
     omega: Expr,
@@ -460,7 +544,7 @@ def prove_nambu_symmetric_part_exact(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``[ω,η]_Π + [η,ω]_Π = d(ι_{Πω}η + ι_{Πη}ω)`` — the symmetric
     part is EXACT (Dorfman pattern; via the magic formula,
     declaration-free). For p ≥ 2 the right side is genuinely nonzero
@@ -481,14 +565,10 @@ def prove_nambu_symmetric_part_exact(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=nambu_engine(N, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=nambu_engine(N, registry=registry))
 
 
+@prover()
 def prove_dorfman_form_reduces_to_koszul_at_p1(
     P,
     alpha: Expr,
@@ -496,7 +576,7 @@ def prove_dorfman_form_reduces_to_koszul_at_p1(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """p = 1 consistency: for a Poisson bivector the Dorfman-type
     formula equals the Koszul bracket on 1-forms,
     ``⟨L_{π♯α}β − ι_{π♯β}dα, Y⟩ = ⟨[α,β]_π, Y⟩`` (via the magic
@@ -517,14 +597,9 @@ def prove_dorfman_form_reduces_to_koszul_at_p1(
         ),
     )
     rhs = Pairing(koszul_bracket(P, alpha, beta), Y)
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=showcase_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=showcase_engine(
             P, registry=registry, declare_poisson=False
-        ),
-    )
+        ))
 
 
 class NambuFIDeclaration(Definition):
@@ -543,7 +618,7 @@ class NambuFIDeclaration(Definition):
 
     role = "assumption"  # a declared axiom, not a definition
 
-    anchor = Act
+    anchor = (Act, MultiEval)  # the action and, at p = 1, its evaluation
 
     def __init__(
         self,
@@ -552,6 +627,7 @@ class NambuFIDeclaration(Definition):
     ) -> None:
         self._N = structure
         self._registry = registry
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             f"declared Nambu FI ({structure.pi._repr_inner()}): "
             "Π(L_{Πω}η) = [Πω, Πη] on exact generators"
@@ -570,18 +646,41 @@ class NambuFIDeclaration(Definition):
         )
 
     def _split(self, expr: Expr):
+        """``(ω₁, ω₂, h, sign)`` of the site, else ``None``. Two faces of ONE
+        value: the action ``(Π(L_{Πω}η))(h)``, and — at ``p = 1``, where the
+        sharp action unfolds it first — its evaluation ``Π(L_{Πω}η, dh)`` (in
+        either slot order, ``Π`` alternating). The declared identity is about
+        the value, so it reads both (K-SAG F25G3 math M-3: the p = 1 FI was
+        inert behind the action rule)."""
         from jacopy.central.calculus.bracket_calculus import (
             LieDerivative,
             belongs_to,
         )
 
-        if not (
+        sign = 1
+        if (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
         ):
+            w, h = expr.op.omega, expr.arg
+        elif (
+            self._N.p == 1
+            and isinstance(expr, MultiEval)
+            and _same_value(expr.head, self._N.pi)
+            and expr.arity == 2
+        ):
+            a, b = expr.args
+            if _exact_of(b) is not None:
+                w, h = a, _exact_of(b)
+            elif _exact_of(a) is not None:
+                w, h, sign = b, _exact_of(a), -1
+            else:
+                return None
+            if not is_scalar_function(h, self._registry):
+                return None
+        else:
             return None
-        w = expr.op.omega
         # the FI is a statement about the ORDINARY Lie derivative
         # L^{TM}; the L of another calculus in the same direction is a
         # different operator (e.g. a zero-anchor,
@@ -595,7 +694,7 @@ class NambuFIDeclaration(Definition):
         inner_vf = w.op.vector
         if not (
             isinstance(inner_vf, NambuSharpVF)
-            and inner_vf.pi == self._N.pi
+            and _same_value(inner_vf.pi, self._N.pi)
         ):
             return None
         omega1 = inner_vf.omega
@@ -604,20 +703,38 @@ class NambuFIDeclaration(Definition):
             self._exact_wedge(omega1) and self._exact_wedge(omega2)
         ):
             return None
-        return omega1, omega2, expr.arg
+        return omega1, omega2, h, sign
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        omega1, omega2, h = self._split(expr)
+        omega1, omega2, h, sign = self._split(expr)
         X1 = NambuSharpVF(self._N.pi, omega1)
         X2 = NambuSharpVF(self._N.pi, omega2)
-        return Sum(
+        out = Sum(
             Act(X1, Act(X2, h)), Neg(Act(X2, Act(X1, h)))
         )
+        return out if sign == 1 else Neg(out)
 
 
+def _exact_of(x: Expr):
+    """``h`` when ``x`` is the ordinary differential ``d h``, else ``None``."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+
+    if isinstance(x, Act) and isinstance(x.op, ExteriorDerivative) and belongs_to(x.op, CARTAN_TM):
+        return x.arg
+    return None
+
+
+@prover()
 def prove_nambu_leibniz_jacobi_on_exacts(
     N: NambuPoissonStructure,
     F,
@@ -628,7 +745,7 @@ def prove_nambu_leibniz_jacobi_on_exacts(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 20000,
-) -> ProofChain:
+) -> ProofResult:
     """The Leibniz-Jacobi identity of the higher
     Koszul bracket on EXACT wedge generators
     (``ω = dF₁∧…∧dF_p`` etc.), under the DECLARED fundamental
@@ -663,13 +780,7 @@ def prove_nambu_leibniz_jacobi_on_exacts(
     engine = nambu_engine(N, registry=registry)
     if declare_fi:
         engine.register(NambuFIDeclaration(N, registry))
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=engine,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -717,8 +828,15 @@ class NambuToPoissonSharpDefinition(Definition):
             "Nambu sharp Π(ω) → Poisson sharp π♯(ω)"
         )
 
-    def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, NambuSharpVF) and expr.pi == self._N.pi
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        return isinstance(expr, NambuSharpVF) and _same_value(expr.pi, self._N.pi)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.packages.poisson.core import SharpVF

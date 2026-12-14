@@ -116,7 +116,7 @@ The derived bracket $\{a,b\}_Q=[[a,Q],b]$ is built from a base bracket and a gen
 | $\nabla_Xf=X(f)$ | `nabla(X, f)` | X; f | function | `\nabla_{X}\!\left(f\right)` | |
 | $\nabla_X(fY)$ | `nabla(X, f*Y)` | | vector field | `\nabla_{X}\!\left(f \, Y\right)` | Expanded by the Leibniz rule |
 | $[e_a,e_b]$ | `jacopy.lie_bracket(ea, eb)` | frame fields | vector field | `\left[e_{a},\, e_{b}\right]` | |
-| $\gamma^c_{ab}$ | `anholonomy_coefficient(e, "c", "a", "b")` | frame; upper, lower, lower index | function | `\gamma^{c}_{ab}` | Gives $-\gamma^c_{ba}$ if $a>b$ and 0 if $a=b$ |
+| $\gamma^c_{ab}$ | `anholonomy_coefficient(e, "c", "a", "b")` | frame; upper, lower, lower index | function | `\gamma^{c}_{ab}` | Two frame positions out of order give the sign: `(e, "c", 2, 1)` is $-\gamma^c_{12}$; equal labels give 0; two free names stay as written: `(e, "c", "b", "a")` is the atom $\gamma^c_{ba}$, which `simplify` writes as $-\gamma^c_{ab}$ |
 | $\langle e^c,[e_a,e_b]\rangle=\gamma^c_{ab}$ | `jacopy.pairing(ce.field("c"), jacopy.lie_bracket(ea, eb))` | | function | `\langle e^{c},\, \left[e_{a},\, e_{b}\right] \rangle` | The engine reduces it to $\gamma^c_{ab}$ |
 
 See {py:func}`jacopy.connection` and {py:func}`jacopy.covariant_derivative`.
@@ -127,7 +127,7 @@ See {py:func}`jacopy.connection` and {py:func}`jacopy.covariant_derivative`.
 |---|---|---|---|---|---|
 | $\tilde\iota_\alpha\pi$ | `tilde_interior(alpha)(pi)` | alpha: 1-form; pi: multivector | multivector | `\tilde{\iota}_{\alpha}\!\left(\pi\right)` | |
 | $\tilde\iota_\alpha\pi$ (single call) | `tilde_contract(alpha, pi)` | | multivector | `\tilde{\iota}_{\alpha}\!\left(\pi\right)` | |
-| $\iota_P\omega$ | `MultivectorInterior(pi)(omega)` | P: $p$-vector; omega: $q$-form | $(q-p)$-form | `\iota_{\pi}\!\left(\omega\right)` | Expanded by optional rules (see [Automatic rules](automatic-rules.md)) |
+| $\iota_P\omega$ | `MultivectorInterior(pi)(omega)` | P: $p$-vector (a zero operator such as `0·(X·Y)` gets a symbolic degree: nothing is decided by it); omega: $q$-form | $(q-p)$-form | `\iota_{\pi}\!\left(\omega\right)` | Expanded by optional rules (see [Automatic rules](automatic-rules.md)) |
 
 ## Checking the meaning of an entry
 
@@ -153,7 +153,7 @@ for lhs, rhs in [
 ⟨d(f), X⟩ closes in 2 steps
 ⟨ι_X(omega), Y⟩ closes in 2 steps
 L_X(Y) closes in 2 steps
-[X,(f * Y)]_VF(h) closes in 6 steps
+[X,(f * Y)]_VF(h) closes in 4 steps
 ∇_X(f) closes in 2 steps
 ⟨e^c, [e_a,e_b]_VF⟩ closes in 2 steps
 ```

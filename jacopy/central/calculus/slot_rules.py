@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.expansion import Definition
@@ -50,12 +50,25 @@ class PairingArgSplitDefinition(Definition):
     name = "pairing argument additivity: ⟨α, X+Y⟩ = ⟨α,X⟩ + ⟨α,Y⟩"
     anchor = Pairing
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, Pairing) and isinstance(expr.X, Sum)
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        # the summed slot by ROLE (pairing_roles): the pairing is additive in each
+        return isinstance(expr, Pairing) and pairing_roles(expr, lambda x: isinstance(x, Sum)) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        summed, _ = pairing_roles(expr, lambda x: isinstance(x, Sum))
         return Sum(
-            *(Pairing(expr.alpha, t) for t in expr.X.children)
+            *(with_role_replaced(expr, summed, t) for t in summed.children)
         )
 
 
@@ -78,29 +91,24 @@ class FormProductToWedgeDefinition(Definition):
         self.anchor = Product
 
     def _split(self, expr: Expr):
-        from jacopy.algebra.derivation import degree_of
-        from jacopy.core.expr import Product
+        # THE reading of a product as an exterior product
+        # (algorithms.normalize_alternating.product_wedge_split, the
+        # simplifier's normal form): two or more forms, scalars in front
+        from jacopy.algorithms.normalize_alternating import product_wedge_split
 
-        if not (
-            isinstance(expr, Product) and len(expr.children) >= 2
-        ):
+        split = product_wedge_split(expr, self._registry)
+        if split is None or len(split[1]) < 2:
             return None
-        scalars, formfs = [], []
-        for c in expr.children:
-            if hasattr(c, "wedge_degree"):
-                return None
-            try:
-                k = degree_of(c, self._registry).as_int()
-            except ValueError:
-                return None
-            if k is None:
-                return None
-            (scalars if k == 0 else formfs).append(c)
-        if len(formfs) < 2:
-            return None
-        return scalars, formfs
+        return split
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -134,11 +142,12 @@ class WedgeSumScalarDefinition(Definition):
 
     def _site(self, expr: Expr):
         from jacopy.algebra.derivation import degree_of
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
 
         for i, c in enumerate(expr.children):
             if isinstance(c, Sum):
                 return i, "sum"
-            if hasattr(c, "wedge_degree"):
+            if own_degree(c, mode="carries", attr="wedge_degree"):
                 continue
             try:
                 k = degree_of(c, self._registry).as_int()
@@ -148,7 +157,14 @@ class WedgeSumScalarDefinition(Definition):
                 return i, "scalar"
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.wedge import Wedge
 
         return (
@@ -184,21 +200,32 @@ class WedgeZeroNegDefinition(Definition):
     anchor = Wedge
     name = "wedge hygiene: 0∧α = 0, (−α)∧β = −(α∧β)"
 
+    @staticmethod
+    def _zero(expr: Expr) -> bool:
+        # a zero factor kills the wedge only by THE multilinear zero (the
+        # other factors typed; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+        kids = expr.children
+        for i, c in enumerate(kids):
+            if c == Integer(0):
+                return zero_by_linearity(c, "any", tuple((k, "any") for j, k in enumerate(kids) if j != i))
+        return False
+
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, Wedge) and any(
-            c == Integer(0) or isinstance(c, Neg)
-            for c in expr.children
+        return isinstance(expr, Wedge) and (
+            any(isinstance(c, Neg) for c in expr.children) or self._zero(expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        if self._zero(expr):
+            return Integer(0)
         sign = False
         children = []
         for c in expr.children:
             while isinstance(c, Neg):
                 sign = not sign
                 c = c.arg
-            if c == Integer(0):
-                return Integer(0)
             children.append(c)
         core: Expr = (
             children[0] if len(children) == 1 else Wedge(*children)

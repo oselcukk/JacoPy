@@ -43,7 +43,7 @@ class TestTorsionFreeImpliesAdmissible:
         reg, _, E, u, v, _, nabla, fr = setup
         assert prove_torsion_free_implies_admissible(
             E, nabla, fr, u, v, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_declaration(self, setup):
         """Without the ᴸT-free declaration the admissibility
@@ -74,7 +74,7 @@ class TestModifiedTorsionAntisymmetry:
         reg, _, E, u, v, _, nabla, fr = setup
         assert prove_modified_torsion_symmetric_part_vanishes(
             E, nabla, fr, u, v, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_declaration(self, setup):
         reg, _, E, u, v, _, nabla, fr = setup
@@ -98,7 +98,7 @@ class TestModifiedBracketDull:
         reg, f, E, u, v, _, nabla, fr = setup
         assert prove_modified_bracket_left_leibniz(
             E, nabla, fr, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestProjectorDefinitionAudit:
@@ -116,7 +116,7 @@ class TestProjectorDefinitionAudit:
         P = locality_projector(E)
         assert len(P.rules()) == 2
         node = P(
-            P(LocalityOperator(E.name, fr.dual().field("s"), u, v))
+            P(LocalityOperator(E, fr.dual().field("s"), u, v))
         )
         from jacopy.central.algebroid.engine import algebroid_engine
 
@@ -133,7 +133,7 @@ class TestProjectorDefinitionAudit:
         P = locality_projector(E, admissible=True)
         assert len(P.rules()) == 3
         inner = P(
-            LocalityOperator(E.name, fr.dual().field("s"), u, v)
+            LocalityOperator(E, fr.dual().field("s"), u, v)
         )
         eng = algebroid_engine(E, registry=reg, projectors=(P,))
         out, steps = eng.expand(P(inner))
@@ -154,7 +154,7 @@ class TestCourantLink:
         reg, f, E, u, v, _, _, fr = setup
         assert prove_courant_locality_generator(
             E, fr, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_metric_compatible_implies_admissible(self, setup):
         """[ADM Prop 3.5 ⟸]: declared Q(∇,g) = 0 ⟹ the
@@ -167,7 +167,7 @@ class TestCourantLink:
         reg, _, E, u, v, _, nabla, fr = setup
         assert prove_metric_compatible_implies_admissible(
             E, nabla, fr, u, v, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_compatibility(self, setup):
         """Without the compatibility declaration the admissibility
@@ -211,9 +211,11 @@ class TestAdmissibleImpliesCompatible:
         )
 
         reg, _, E, u, v, _, nabla, fr = setup
-        chain = prove_admissible_implies_metric_compatible(
+        res = prove_admissible_implies_metric_compatible(
             E, nabla, fr, u, v, registry=reg
         )
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         assert len(chain.steps) == 7
         mech = [s for s in chain.steps if s.children]
         synth = [s for s in chain.steps if not s.children]

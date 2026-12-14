@@ -1,0 +1,110 @@
+"""The suite-wide positive-typing ratchet (K-SAG F25G, lane T item 8).
+
+A library rule fires only on a TYPED site
+(:func:`jacopy.proof.kernel.extensionality.typed_site`: the site and every
+edge it reads of a known kind). The recorder below wraps the engine's ONE
+firing point (``ExpansionEngine._firings``) for the whole test session; every
+test that makes a library rule fire on an untyped site fails (conftest), unless
+the rule class is listed here with its reason. The list is the inventory of
+rule families whose sites carry no slot information THE typing could
+check (the caller's own stated equation, a definition true for every operand, a
+wrapper). The tilde / Lichnerowicz calculi type their slots and are no longer
+exempt (K-SAG F25-3). The static twin of this ratchet is
+``tests/test_contract_rule_typing.py`` (R-7).
+
+A test that monkeypatches the library (a wrong-fix control) is not judged:
+it deliberately runs the library outside its contract.
+"""
+
+from __future__ import annotations
+
+_CALLER = ("the CALLER's own stated equation (an explicit assumption, a cited theorem): its sites are the "
+           "caller's terms, matched structurally; the statement is a recorded requirement")
+
+
+def opaque_site(site) -> bool:
+    """No site is exempt for the calculus it sits in (K-SAG F25-3; the former
+    "opaque calculus" exemption is retired). The tilde / Lichnerowicz calculi
+    (d̃, L̃, d_θ), the tilde contraction ι̃ and the Koszul brackets type their
+    slots (``kind_of``): a rule firing there must find a typed site like any
+    other (:func:`jacopy.proof.kernel.extensionality.typed_site`: the site and
+    every edge it reads of a known kind). Always ``False``; kept as the
+    recorder's hook (F25G3 T1 K-3)."""
+    return False
+
+
+#: library rule class (module.qualname) -> reason it may fire on an untyped site, or
+#: (reason, predicate(rule)) when only some instances are exempt
+ALLOWED_UNTYPED_SITES = {
+    "jacopy.proof.expansion.ExplicitAssumption": _CALLER,
+    "jacopy.proof.theorems.TheoremDefinition": _CALLER,
+    "jacopy.proof.expansion.ActOverSumOpDefinition": (
+        "the DEFINITION of a sum / multiple of operators, (A + B)(x) = A(x) + B(x), (c·A)(x) = c·A(x): true for "
+        "every argument, it types nothing and closes nothing on its own (the gate refuses an untyped goal)"),
+    "jacopy.packages.poisson.koszul_jacobi._InstanceOf": (
+        "a WRAPPER of another rule (the gate's record around a caller's or a library rule): the wrapped rule's "
+        "own typing decides, the wrapper adds no rewrite of its own"),
+    "jacopy.proof.expansion.ScalarConstantContract": (
+        "asks its own positive judgments — THE derivation certificate of the operator and THE ℝ-constant test of the "
+        "argument (both recorded); kind_of does not compute an abstract derivation's value"),
+}
+
+
+def exempt(rule, qualname, site=None) -> bool:
+    """Is a firing of ``rule`` exempt from the typed-site check: a listed
+    class (possibly for some instances only); :func:`opaque_site` exempts
+    no site."""
+    if site is not None and opaque_site(site):
+        return True
+    entry = ALLOWED_UNTYPED_SITES.get(qualname)
+    if entry is None:
+        return False
+    if isinstance(entry, tuple):
+        return bool(entry[1](rule, site))
+    return True
+
+_STATE = {"violations": [], "on": False}
+
+
+def install():
+    """Wrap the engine's firing point once per session."""
+    from jacopy.core.trust import is_library_class
+    from jacopy.proof import expansion as X
+    from jacopy.proof.kernel.extensionality import typed_site
+
+    if getattr(X.ExpansionEngine._firings, "_positive_typing", False):
+        return
+    orig = X.ExpansionEngine._firings
+
+    def _firings(self, expr, candidates=None, *, first_only=False, scope=None):
+        out = orig(self, expr, candidates, first_only=first_only, scope=scope)
+        if not _STATE["on"]:
+            return out
+        for d, *_ in out:
+            t = type(d)
+            if not is_library_class(t):
+                continue
+            q = f"{t.__module__}.{t.__qualname__}"
+            if exempt(d, q, expr):
+                continue
+            try:
+                ok = typed_site(expr, getattr(d, "_registry", None))
+            except Exception:  # noqa: BLE001 - a failing typing types nothing
+                ok = False
+            if not ok:
+                _STATE["violations"].append((q, expr._repr_inner()[:160]))
+        return out
+
+    _firings._positive_typing = True
+    X.ExpansionEngine._firings = _firings
+
+
+def start():
+    _STATE["violations"] = []
+    _STATE["on"] = True
+
+
+def stop():
+    _STATE["on"] = False
+    out, _STATE["violations"] = _STATE["violations"], []
+    return out

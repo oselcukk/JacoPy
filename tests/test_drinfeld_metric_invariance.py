@@ -36,26 +36,26 @@ class TestMetricInvariance:
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(p)
         assert mi.prove_z_metric_invariance(
             N, om, et, mu, slots, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d16_a_mixing(self, p):
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(p)
         assert mi.prove_a_mixing_condition(
             N, U, V, mu, slots, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d17_a_invariance_of_gz(self, p):
         """DD (D.17): exact 𝒦̃ corrections, declaration-free."""
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(p)
         assert mi.prove_a_invariance_of_gz(
             N, U, et, mu, slots, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d18_dual_mixing(self, p):
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(p)
         assert mi.prove_dual_mixing_condition(
             N, om, et, W, slots, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d19_claim6_double_invariance(self, p):
         """Claim 6: ℒ_{U+Πω} g_E(e₂,e₃) = g_E([e₁,e₂],e₃) +
@@ -64,7 +64,7 @@ class TestMetricInvariance:
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(p)
         assert mi.prove_double_metric_invariance(
             N, U, om, V, om2, W, om3, slots, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestHonestFails:
@@ -76,7 +76,7 @@ class TestHonestFails:
             mi.prove_z_metric_invariance(
                 N, om, et, mu, slots, registry=reg,
                 declare_fi=False,
-            )
+            ).require()
 
     def test_claim6_without_fi(self):
         reg, U, V, W, om, et, mu, om2, om3, slots, N = _setup(2)
@@ -84,4 +84,4 @@ class TestHonestFails:
             mi.prove_double_metric_invariance(
                 N, U, om, V, om2, W, om3, slots, registry=reg,
                 declare_fi=False,
-            )
+            ).require()

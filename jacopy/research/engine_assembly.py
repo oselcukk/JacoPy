@@ -22,6 +22,7 @@ in ``examples/bracket_twist_walkthrough.ipynb`` (now library rules):
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
 
 from typing import Iterable, List, Optional, Sequence, Set
 
@@ -46,19 +47,31 @@ def _wedge_degree(c: Expr, registry) -> Optional[int]:
 
 
 class ZeroProductDefinition(Definition):
-    """``0 · x → 0`` — slot-reachable: the simplifier does not enter
+    """``0 · x → 0`` for a TYPED zero (the simplifier's judgment) — slot-reachable: the simplifier does not enter
     operator argument slots, so ``Π(0·0)`` would otherwise survive
     there."""
 
     name = "zero product: 0·x = 0 (slot-reachable)"
     anchor = Product
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.expr import Integer
 
-        return isinstance(expr, Product) and any(
-            c == Integer(0) for c in expr.children
-        )
+        if not (isinstance(expr, Product) and any(c == Integer(0) for c in expr.children)):
+            return False
+        # 0·x is 0 only by THE typed zero judgment (x defined and typed; K-SAG MERGE2)
+        from jacopy.algorithms.simplify import is_zero_product
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        return is_zero_product(expr, ctx[0] if ctx is not None else None)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Integer
@@ -82,32 +95,44 @@ class WedgeGradedOrderDefinition(Definition):
         self._r = registry
 
     def _sorted(self, e: Wedge):
-        from jacopy.algorithms.normalize_alternating import structural_sort_key
+        """``(sign, factors)`` of the canonical order, or ``None``. THE order
+        of the wedge's factors is THE order judgment's
+        (:func:`jacopy.central.calculus.scalars.order_sorted_factors`, the
+        tangent wedge normal form's sort; one canonical order with the
+        simplifier, so the two never rewrite each other): a pair it refuses
+        (a NonCommuting factor, a conflicting declaration) is never swapped,
+        and the sign is its exponent, never a degree law of this rule's own
+        (MERGE-F26-OC fix round 1, item 9; KS-1). A factor of no concrete
+        degree leaves the rule inert; a zero is not this rule's business."""
+        from jacopy.algorithms.symmetry_canon import ZERO
+        from jacopy.central.calculus.scalars import order_sorted_factors
+        from jacopy.core.symmetry import symmetry_of
 
-        items = []
-        for c in e.children:
-            k = _wedge_degree(c, self._r)
-            if k is None:
-                return None
-            items.append((c, k))
-        # the SAME key as the simplifier's odd-degree sort
-        # (normalize_alternating._sort_key): two canonical orders on
-        # the same wedge would rewrite each other forever (e.g. on the
-        # exceptional 5-form Jacobi).
-        target = sorted(items, key=lambda it: structural_sort_key(it[0]))
-        if [c for c, _ in target] == list(e.children):
+        if any(_wedge_degree(c, self._r) is None for c in e.children):
             return None
-        cur, sign = items[:], 0
-        for pos in range(len(target)):
-            j = next(i for i in range(pos, len(cur)) if cur[i] == target[pos])
-            while j > pos:
-                # adjacent swap of degrees a, b costs (−1)^{ab}
-                sign ^= (cur[j][1] * cur[j - 1][1]) & 1
-                cur[j], cur[j - 1] = cur[j - 1], cur[j]
-                j -= 1
-        return sign, [c for c, _ in cur]
+        view = symmetry_of(e, self._r)
+        r = order_sorted_factors(view.items, view.symmetry, view.parities, self._r, admit_zero=False)
+        if r is None or r == ZERO:
+            return None
+        s, kids = r
+        if s == 1 and all(a is b for a, b in zip(kids, e.children)):
+            return None
+        return (1 if s == -1 else 0), list(kids)
 
-    def matches(self, expr: Expr) -> bool:
+    def requirements(self, expr: Expr):
+        """Nothing beyond the site's own question: every swap and its sign are
+        THE order judgment's, asked where the order is computed
+        (:func:`_sorted`), which records what an accepted move rests on."""
+        return ()
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Wedge) and self._sorted(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -126,29 +151,57 @@ class WedgeScalarFactorDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._r = registry
 
-    def _site(self, e: Wedge):
-        from jacopy.central.calculus.scalars import is_scalar_function
+    def _split(self, e: Wedge, i: int):
+        """THE pull-out of the wedge factor ``i``. The FIRST factor leads the
+        wedge (nothing is written before it): its leading functions are pulled in
+        place, a NonCommuting one included (THE order-preserving pull, lead
+        decision A; the tangent wedge normal form's pull, one class of rules for
+        both engines: MERGE-F26-OC fix round 1, KO M-2)."""
+        from jacopy.central.calculus.scalars import slot_split
 
-        for i, c in enumerate(e.children):
-            if isinstance(c, Product) and any(
-                is_scalar_function(k, self._r) for k in c.children
-            ):
+        # THE slot pull-out: the factor passes the wedge factors written before its own; the first
+        # factor leads (MERGE-F26-OC fix round 2, items 3 and 4: the lead is derived from what is
+        # written before, not from the position)
+        return slot_split(e.children[i], self._r, passes=tuple(e.children[:i]), anywhere=True)
+
+    def _site(self, e: Wedge):
+        for i in range(len(e.children)):
+            # THE pull-out: a zero stays, and an all-scalar factor has no
+            # core to keep in the wedge (T2b L1-8: it left an empty Product)
+            if self._split(e, i) is not None:
                 return i
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move (or leads, in the first factor), commutes
+        with the factors of its wedge factor written before it, and PASSES the
+        wedge factors written before its own (``α_n ∧ (f·β) = f·(α_n ∧ β)`` is a
+        move past ``α_n``; THE order judgment, KO M-1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        i = self._site(expr) if isinstance(expr, Wedge) else None
+        if i is None:
+            return ()
+        scalar, _ = self._split(expr, i)
+        passes = tuple(expr.children[:i])
+        return pull_requirements(expr.children[i], [scalar], leads=not passes, registry=self._r, passes=passes)
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Wedge) and self._site(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import is_scalar_function
-
         i = self._site(expr)
-        c = expr.children[i]
-        scalars = [k for k in c.children if is_scalar_function(k, self._r)]
-        rest = [k for k in c.children if not is_scalar_function(k, self._r)]
+        scalar, core = self._split(expr, i)
         kids = list(expr.children)
-        kids[i] = rest[0] if len(rest) == 1 else Product(*rest)
-        return Product(*scalars, Wedge(*kids))
+        kids[i] = core
+        return Product(scalar, Wedge(*kids))
 
 
 # ------------------------------------------------------------------ #
@@ -233,7 +286,7 @@ def _key_repr(key) -> str:
 def _register_central_builtins() -> None:
     """The structure-free node families and family rules. ``order``
     reproduces the pre-registry ``assemble_engine`` sequence; the
-    Nambu-Poisson kind slots its sharp-slot rules in at 35 and 40
+    Nambu-Poisson kind slots its sharp-slot alternation rule in at 40
     (:mod:`jacopy.research.nambu_kind`)."""
     from jacopy.algebra.derivation import Act
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
@@ -278,10 +331,12 @@ def _register_central_builtins() -> None:
     register_family(MultivectorInterior, "multivector_interior")
 
     rule = register_family_rule
-    rule(lambda fam: True, lambda r: ZeroProductDefinition(), "always: zero products inside operator slots", order=10)
+    rule(lambda fam: True, lambda r: ZeroProductDefinition(), "always: zero products inside operator slots", order=10,
+         key="central.zero-products")
     mi = "multivector interiors present"
     rule("multivector_interior", MultivectorInteriorLinearityDefinition, mi, order=20)
-    rule("multivector_interior", lambda r: MultivectorInteriorDecomposableDefinition(), mi, order=21)
+    rule("multivector_interior", lambda r: MultivectorInteriorDecomposableDefinition(), mi, order=21,
+         key="central.multivector-interior-decomposable")
     rule("multivector_interior", MultivectorInteriorDecomposableFormDefinition, mi, order=22)
     rule("wedge", WedgeSumScalarDefinition, "wedges present", order=30)
     rule("wedge", FormProductToWedgeDefinition, "wedges present", order=31)
@@ -291,9 +346,10 @@ def _register_central_builtins() -> None:
     rule("multi_eval", MultiEvalArgLinearityDefinition, "multi-slot evaluations present", order=60)
     rule(
         lambda fam: bool(fam & additive_slot_tags()),
-        lambda r: OperatorSlotAdditivityDefinition(),
+        lambda r: OperatorSlotAdditivityDefinition(r),
         "operators with additive direction slots",
         order=70,
+        key="central.operator-slot-additivity",
     )
     rule("lie_bracket", LieBracketLeibnizDefinition, "Lie brackets of vector fields present", order=80)
 
@@ -311,6 +367,16 @@ def _has(engine: ExpansionEngine, cls, key=None) -> bool:
             if getattr(d, "_N", None) is not None and getattr(d._N, "pi", None) == key:
                 return True
     return False
+
+
+def _declared_consequences(structure, registry) -> List[Definition]:
+    """The rules a MEMBER structure's declarations license beyond its
+    ``engine_rules`` — the same ones its hosted engine carries
+    (:func:`~jacopy.packages.drinfeld.tilde_calculus.fi_consequence_rules`;
+    empty for any structure that is not an FI-declaring Nambu structure)."""
+    from jacopy.packages.drinfeld.tilde_calculus import fi_consequence_rules
+
+    return fi_consequence_rules(structure, registry)
 
 
 def assemble_engine(
@@ -368,18 +434,28 @@ def assemble_engine(
         host, host_kind = structures[0], kinds[0]
         eng = host_kind.host_engine(host, registry)
         report.append(host_kind.host_report(host))
-        registered = {getattr(r, "key", None) for r in eng.definitions}
+        registered = {_t_key_of(r) for r in eng.definitions}
         first = 1 if host_kind.host_includes_rules else 0
         for s, kind in zip(structures[first:], kinds[first:]):
             # every structure contributes ITS OWN rule set — definitional
             # capabilities are symmetric, declared axioms are each
             # structure's own (N₁ with the FI, N₂ without)
             for rule in s.engine_rules(registry):
-                if rule.key in registered:
+                if _t_key_of(rule) in registered:
                     continue
                 eng.register(rule)
-                registered.add(rule.key)
+                registered.add(_t_key_of(rule))
                 report.append(f"+ {rule.name}  [rules of {s.name}]")
+            # ... and the consequences ITS declarations license, exactly as
+            # when it hosts the engine (K-SAG F26 B03 fix: the FI pairing
+            # swap of an FI-declaring member; the order of structures never
+            # decides what is available)
+            for rule in _declared_consequences(s, registry):
+                if _t_key_of(rule) in registered:
+                    continue
+                eng.register(rule)
+                registered.add(_t_key_of(rule))
+                report.append(f"+ {rule.name}  [consequence of {s.name}'s declarations]")
             report.append(kind.member_report(s))
     else:
         eng = tangent_engine(registry=registry)
@@ -388,7 +464,7 @@ def assemble_engine(
     def add(rule: Definition, why: str) -> None:
         # deduplicated by the rule's structural KEY (identity or
         # class + name), not by class alone
-        if any(getattr(r, "key", None) == rule.key for r in eng.definitions):
+        if any(_t_key_of(r) == _t_key_of(rule) for r in eng.definitions):
             return
         eng.register(rule)
         report.append(f"+ {rule.name}  [{why}]")

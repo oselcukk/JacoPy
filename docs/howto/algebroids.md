@@ -49,7 +49,7 @@ print(DECLARATIONS)
 ```
 
 ```text
-('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact')
+('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact', 'positive-rank')
 ```
 
 Level names (`LEVELS`) switch on several axioms at once. Axioms that can be derived from the
@@ -91,7 +91,18 @@ others are deliberately left out of the levels; they are provided as theorems in
 | $\mathcal L^E_u$ | `lie_E(E, u)` | algebroid; section | operator | `L^E_{u}` | |
 | $\mathcal L^E_uv=[u,v]_E$ | `lie_E(E, u)(v)` | | section of E | `L^E_{u}\!\left(v\right)` | |
 | $\iota_u\mu$ | `jacopy.interior(u)(mu)` | section of E; $E$-form | $E$-form of degree $-1$ | `\iota_{u}\!\left(\mu\right)` | The same `interior` as on $TM$ |
-| calculus object | `algebroid_calculus(E)` | algebroid | `BracketCalculus` | | Provides `.d` and `.lie(u)` |
+| calculus object | `algebroid_calculus(E)` | algebroid | `BracketCalculus` | | Provides `.d` and `.lie(u)`; `.structure` is `E` |
+
+The calculus belongs to its algebroid. Its identity is the algebroid's identity (name, bundle, anchor),
+not its name: two algebroids called `"E"` with another anchor or bundle have different $d_E$ and
+$\mathcal L^E$, and an equation between them is never closed by identification. A declared copy of one
+algebroid (`E.with_declarations(...)`) has the same calculus operators, except that $d_E$ is alternating
+only under `antisymmetric`. The intrinsic $d_E$ / $\mathcal L^E$ rules are owned by the algebroid: their proof
+steps record it. Registering another same-named algebroid's calculus rule in an engine of `E` raises
+`AmbiguousOwnerError` when the two are different structures: another bundle or anchor, or declaration
+sets neither of which contains the other. A rule of the same algebroid with fewer or more declarations
+is accepted, and the one with more declarations becomes the owner of the name (see
+[Trust model](../explanation/trust-model.md)).
 
 ## Jacobiator, Derivator, Predator
 
@@ -106,16 +117,53 @@ others are deliberately left out of the levels; they are provided as theorems in
 `section_map("Phi", source, target)` takes **bundles** (`A.bundle`, `jacopy.TM`), not
 algebroids.
 
+**Sign of the Predator.** The `Predator` node is
+$P^E_\Phi(u,v)=\Phi[u,v]_E-[\Phi u,\Phi v]_{\text{Lie}}$, so
+`anchor_predator(A, a1, a2)` applied to $f$ equals $\rho([u,v])f-[\rho u,\rho v]f$
+(this closes on an algebroid with no axioms; the opposite sign stays `RESIDUAL`). The
+defect formulas in `jacopy.central.algebroid.defect_formulas` follow the opposite
+convention, $\mathcal P_\rho(u,v)=[\rho u,\rho v]_{\text{Lie}}-\rho([u,v])=-P^E_\rho(u,v)$,
+which the module's own comment gives as the convention of its source (according to the
+source's definition as recorded there). When you compare a formula from that source with
+the library's node, change the sign of $P^E_\rho$.
+
 ## Locality
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|
 | $L(Df,u,v)$ | `locality_term(R, f, r1, r2)` | algebroid; f; u, v | section of E | `L\!\left(d_{R}f,\, u,\, v\right)` | The correction term of the left Leibniz rule |
-| $L(\mu,u,v)$ (general form) | `LocalityOperator("R", muR, r1, r2)` | algebroid **name** (str); form; u, v | section of E | `L\!\left(\mu,\, u,\, v\right)` | Takes the name string, not the algebroid object |
+| $L(\mu,u,v)$ (general form) | `LocalityOperator(R, muR, r1, r2)` | algebroid (or its **name**, str); form; u, v | section of E | `L\!\left(\mu,\, u,\, v\right)` | With the algebroid object the node carries its identity (name, bundle, anchor). A name string builds a node without identity; an engine of `R` resolves it to `R` (one structure per name) and records the step |
 | $\mathcal P(L(Df,u,v))$ | `Pr(locality_term(R, f, r1, r2))` | projector; section | section of E | `P\!\left(L\!\left(d_{R}f,\, u,\, v\right)\right)` | The engine with the projector reduces it to $L(Df,u,v)$ |
-| $\rho(\mathcal P L(\mu,u,v))=0$ | `R.anchor(Pr(LocalityOperator("R", muR, r1, r2)))` | | vector field | `\rho\!\left(P\!\left(L\!\left(\mu,\, u,\, v\right)\right)\right)` | Kernel rule of the projector |
+| $\rho(\mathcal P L(\mu,u,v))=0$ | `R.anchor(Pr(LocalityOperator(R, muR, r1, r2)))` | | vector field | `\rho\!\left(P\!\left(L\!\left(\mu,\, u,\, v\right)\right)\right)` | Kernel rule of the projector |
 
 ## Reduction to $TM$
+
+By the library's convention an algebroid on a tangent bundle (the class `TangentBundle`: `TM`, or a dimension-tagged
+`TangentBundle(dim=n)`) has the identity anchor and behaves as the tangent algebroid: its anchor is the identity,
+its bracket the Lie bracket and its coboundary `d`, whatever its name (the name stays part of its identity:
+`algebroid("A", TM)` and `tangent_algebroid()` are two objects with the same nodes). Where the bracket is an anchor
+morphism this is a theorem (an anchor-morphism bracket on $TM$ with the identity anchor is the Lie bracket): the
+levels `pre-leibniz` and `pre-courant` declare it, and right Leibniz with Jacobi (`leibniz`, `lie`) implies it.
+Where it is not (`almost-leibniz`, `local`, `almost-courant`, `metric`) it is the library's convention, since a
+weaker structure such as $[X,Y]' = \nabla_XY - \nabla_YX$ also has the identity anchor.
+
+$(TM, \sigma, [\cdot,\cdot]_\sigma)$ with $\sigma \neq \mathrm{id}$, e.g. $(TM, 0, 0)$, is a legitimate algebroid.
+The `algebroid()` constructor does not build it: `algebroid("A", TM, anchor_name="σ")` is refused (`ValueError`;
+`anchor_name="id"` too: the identity anchor is written by leaving `anchor_name` at its default). The library
+expresses it in two other ways, and the refusal names both:
+
+- as a calculus on $TM$ itself, from the anchor and the bracket as functions of sections:
+  `BracketCalculus("TM_N", anchor=lambda X: N(X), bracket=..., bundle=TM)` (`jacopy.central.calculus`), with
+  `IntrinsicDDefinition(calculus, registry)` registered on a tangent engine to expand its `d`. For
+  `N = section_map("N", TM, TM)` and $[X,Y]_N = [NX,Y] + [X,NY] - N[X,Y]$ this closes
+  $\langle d_N f, X\rangle = N(X)(f)$ and the formula of $d_N\alpha$ on two vector fields, and leaves their false
+  twins open;
+- as an abstract structure with declared axioms on a `Bundle` (the class `Bundle`, not `TangentBundle`):
+  `algebroid("A", Bundle("A"), anchor_name="σ")`; it keeps the abstract axioms but not the identification with $TM$.
+
+The derived context of the tangent algebroid, `derived_algebroid(tangent_algebroid(), connection)`, is the tangent
+algebroid again: on $TM$ the locality operator is forced to vanish ($L(df, X, Y) = 0$, and the differentials span
+$T^*M$). It is built, and its anchor, bracket and `d(∇)` are the tangent ones.
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|
@@ -153,6 +201,6 @@ print(jacopy.to_ascii(engA.expand(jacobiator(A, a1, a2, a3))[0]))
 L^E_u(v) closes in 2 steps
 J_E(u,v,w) closes in 2 steps
 P(L(Df,u,v)) closes in 2 steps
-ρ(P(L(mu,u,v))) closes in 2 steps
+ρ(P(L(mu,u,v))) closes in 3 steps
 [u,[v,w]_A]_A - [[u,v]_A,w]_A - [v,[u,w]_A]_A
 ```

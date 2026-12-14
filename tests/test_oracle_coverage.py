@@ -20,10 +20,12 @@ UNSUPPORTED_ALLOWLIST = {
     "jacopy.core.expr.Atom",
     "jacopy.core.wildcards.SeqWildcard",
     "jacopy.core.wildcards.Wildcard",
+    # the engine's placeholder (lane E): never in a goal or a result (R1, tests/test_contract_opaque_operand.py)
+    "jacopy.core.opaque_operand.OpaqueOperand",
     "jacopy.packages.generalized.bourbaki_precalculus._SlotAtom",
+    # the abstract base of the quintet atoms with a direction slot (as _SlotAtom): never built itself
+    "jacopy.packages.generalized.bourbaki_precalculus._DirectedAtom",
     "jacopy.proof.verifier._PropertyMarker",
-    # F2: the binder token of α-normalized keys (never in a closed equation)
-    "jacopy.core.indexed_sum._BoundSumToken",
     # F3: Poisson / tilde remainder
     "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF",
     "jacopy.packages.poisson.tilde.TildeAnholonomyCoefficient",

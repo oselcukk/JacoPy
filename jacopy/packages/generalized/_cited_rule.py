@@ -45,8 +45,22 @@ class CitedTheoremMixin:
 
     def _cited(self):
         if self._cited_theorem is _UNBUILT:
+            from jacopy.core.registry import evidence_reads
+
             try:
-                self._cited_theorem = self._prove_cited()
+                # an EVIDENCE read scope (J-012): the registry answers the
+                # lazy proof consults are the cited THEOREM's requirements
+                # (its chain records them; every citing step inherits
+                # them through ``cites``), not hypotheses of whichever
+                # step first asked for the theorem — so the steps' records
+                # do not depend on the order the rule is consulted in. For
+                # the same reason the proof runs at no site: like every
+                # computation a rule starts while it is asked, it begins
+                # under the empty scope with no collector of the asking
+                # firing (jacopy.core.index.scope_under), so the binders of
+                # the site that first asked are not its own
+                with evidence_reads():
+                    self._cited_theorem = self._prove_cited()
             except (NotImplementedError, RecursionError):
                 # programming errors (both are RuntimeError subclasses):
                 # never swallowed into an inert rule
@@ -60,7 +74,17 @@ class CitedTheoremMixin:
         return self._cited_theorem
 
     def _licensed(self) -> bool:
-        return self._cited() is not None
+        """The rule may fire: the cited theorem was proved on this
+        structure AND is an object equality. A mixin rule rewrites by its
+        own ``matches`` / ``rewrite``, which no validity check governs, so
+        a theorem whose validity is restricted (an applied equality,
+        :mod:`jacopy.proof.validity`) keeps the rule inert (default
+        reject); such a theorem is cited through ``TheoremDefinition``,
+        which decides each site."""
+        from jacopy.proof.validity import Universal
+
+        t = self._cited()
+        return t is not None and isinstance(t.validity, Universal)
 
     @property
     def theorem(self):
@@ -77,29 +101,55 @@ class CitedTheoremMixin:
 
 
 def private_function(name: str = "f"):
-    """A generic scalar function declared in a PRIVATE registry, for
-    proving a cited theorem without writing helper symbols into the
-    caller's registry. Returns ``(function, registry)``."""
-    from jacopy.central.objects import functions
+    """Generic scalar functions for proving a cited theorem without writing
+    helper symbols into the caller's registry: one FRESH, CERTIFIED generic
+    probe per name (:func:`~jacopy.proof.kernel.extensionality.fresh_generic_function`,
+    THE probe judge), in a fresh private registry that declares nothing.
+    A fixed name declared in a private registry put that private declaration
+    (``Graded(0) on h``) into every citing result's requirements and relied
+    on the name not meeting the caller's (K-SAG F25-5 lane R, lane C sweep).
+    Returns ``(functions, registry)``."""
     from jacopy.core.registry import PropertyRegistry
+    from jacopy.proof.kernel.extensionality import fresh_generic_function
 
     reg = PropertyRegistry()
-    fns = functions(name, registry=reg)
-    return fns, reg
+    out = []
+    for hint in name.split():
+        out.append(fresh_generic_function(avoid=tuple(out), hint=hint, registry=reg).atom)
+    return tuple(out), reg
 
 
-def fire_declared(rule, start):
+def try_fire_declared(rule, start):
     """The step of a DECLARED rule applied at ``start``, produced by a
     library engine (so it carries provenance), never hand-built: a
     hand-made step must not turn a record's legacy requirement into a
-    declared one. Raises
-    :class:`ProofFailure` unless the rule fires at the root."""
+    declared one. ``None`` when the rule does not fire at the root (a
+    builder then returns its verdict on its own goal,
+    :func:`jacopy.proof.legs.leg_failed`)."""
     from jacopy.proof.expansion import ExpansionEngine
 
-    after, step = ExpansionEngine([rule]).expand_once(start)
-    if step is None or step.before != start or after != rule.rewrite(start):
+    return ExpansionEngine([rule]).fire_at_root(rule, start)
+
+
+def fire_declared(rule, start):
+    """:func:`try_fire_declared` for a site the builder's own construction
+    fixes (a pre-kernel refusal): raises :class:`ProofFailure` unless the
+    rule fires at the root."""
+    step = try_fire_declared(rule, start)
+    if step is None:
         raise ProofFailure(f"{rule.name} does not fire at the root of {start._repr_inner()[:100]}")
     return step
 
 
-__all__ = ["CitedTheoremMixin", "fire_declared", "private_function"]
+def cited_record(result):
+    """The theorem record a prover's :class:`~jacopy.proof.result.ProofResult`
+    carries, for a citing rule: the record of a result that REACHES its
+    goal (``CLOSED``, or ``UNVERIFIED`` — the record then keeps its
+    unreplayed marker, which every citing step inherits), else
+    :class:`ProofFailure` (the citing rule stays inert)."""
+    if result.status in ("CLOSED", "UNVERIFIED") and result.theorem is not None:
+        return result.theorem
+    raise ProofFailure(f"the cited theorem did not reach its goal: {result.status}: {result.reason}")
+
+
+__all__ = ["CitedTheoremMixin", "cited_record", "fire_declared", "private_function", "try_fire_declared"]

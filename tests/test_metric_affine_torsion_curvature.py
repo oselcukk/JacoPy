@@ -66,7 +66,7 @@ class TestTensoriality:
         first, second = prove_torsion_tensorial(
             nabla, X, Y, f, registry=reg
         )
-        assert first.steps and second.steps
+        assert first.require().steps and second.require().steps
 
     def test_curvature_all_three_slots(self, setup):
         """The third slot is the classical double-Leibniz argument:
@@ -75,24 +75,24 @@ class TestTensoriality:
         r1, r2, r3 = prove_curvature_tensorial(
             nabla, X, Y, Z, f, registry=reg
         )
-        assert r1.steps and r2.steps and r3.steps
+        assert r1.require().steps and r2.require().steps and r3.require().steps
 
     def test_torsion_antisymmetry(self, setup):
         reg, _, X, Y, _, nabla = setup
-        assert prove_torsion_antisymmetry(nabla, X, Y, registry=reg).steps
+        assert prove_torsion_antisymmetry(nabla, X, Y, registry=reg).require().steps
 
     def test_curvature_antisymmetry(self, setup):
         reg, _, X, Y, Z, nabla = setup
         assert prove_curvature_antisymmetry(
             nabla, X, Y, Z, registry=reg
-        ).steps
+        ).require().steps
 
     def test_difference_tensor_bilinear(self, setup):
         reg, f, X, Y, _, nabla = setup
         d1, d2 = prove_connection_difference_tensorial(
             nabla, connection("D"), X, Y, f, registry=reg
         )
-        assert d1.steps and d2.steps
+        assert d1.require().steps and d2.require().steps
 
     def test_arbitrary_names(self, setup):
         reg, f, *_ = setup
@@ -101,7 +101,7 @@ class TestTensoriality:
         first, second = prove_torsion_tensorial(
             nabla, A, B, f, registry=reg
         )
-        assert first.steps and second.steps
+        assert first.require().steps and second.require().steps
 
 
 class TestBracketModuleStructure:
@@ -112,11 +112,16 @@ class TestBracketModuleStructure:
         reg, f, X, Y, *_ = setup
         eng = metric_affine_engine(registry=reg, mode="foundational")
         out, steps = eng.expand(LieBracketVF(Product(f, X), Y))
-        assert out == Sum(
+        # the same value whatever slot order THE structural order makes
+        # canonical (K-SAG phase 2, K1-10: the orientation rule may turn
+        # [fX, Y] into −[Y, fX] first)
+        from jacopy.algorithms import simplify
+
+        assert simplify(Sum(out, Neg(Sum(
             Product(f, LieBracketVF(X, Y)),
             Neg(Product(Act(Y, f), X)),
-        )
-        step = steps[0]
+        ))), reg) == Integer(0)
+        step = next(s for s in steps if "module structure" in s.rule)
         assert step.provenance_tag == "theorem"
 
         def walk(s):
@@ -136,7 +141,10 @@ class TestBracketModuleStructure:
         eng = tangent_engine(registry=reg)
         node = LieBracketVF(Product(f, X), Y)
         out, steps = eng.expand(node)
-        assert out == node and not steps
+        # no module-structure step (orientation by the structural order may fire)
+        assert not any("module structure" in s.rule for s in steps)
+        assert Product(f, X) in (getattr(out, "X", None), getattr(out, "Y", None),
+                                 getattr(getattr(out, "arg", None), "X", None), getattr(getattr(out, "arg", None), "Y", None))
 
 
 class TestHonesty:

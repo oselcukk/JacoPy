@@ -40,7 +40,7 @@ class TestRightLeibniz:
         reg, f, _, _, Y, alpha, beta, P = setup
         chain = prove_koszul_right_leibniz(
             P, alpha, beta, f, Y, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_anchor_term_fails(self, setup):
@@ -62,16 +62,24 @@ class TestRightLeibniz:
 class TestPoissonJacobi:
     def test_closes_under_declaration(self, setup):
         reg, f, g, h, _, _, _, P = setup
-        chain, thm = prove_poisson_jacobi(P, f, g, h, registry=reg)
-        assert len(chain.steps) == 3
+        res = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        # the two legs are cited as records: CLOSED (K-SAG F26 MEK-instance; a
+        # hand-built "combine the two legs" step made it UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
+        chain, thm = res.chain, res.theorem
+        assert chain.steps and thm.chain_replayed and not thm.legacy
         assert "Poisson (" in thm.from_axioms[0]
 
     def test_two_legs_recorded(self, setup):
         reg, f, g, h, _, _, _, P = setup
-        chain, _ = prove_poisson_jacobi(P, f, g, h, registry=reg)
-        rules = [s.rule for s in chain.steps]
-        assert "SN evaluation on exact forms" in rules
-        assert "declared Poisson structure" in rules
+        res = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        assert res.status == "CLOSED"
+        rules = [s.rule for s in res.chain.steps]
+        # the evaluation-view leg cited as a record, then the declaration itself
+        assert any("[π,π] evaluation view of the cyclic sum" in r for r in rules), rules
+        assert any("[π, π]_SN = 0" in r for r in rules), rules
+        assert not any("combine the two legs" in r for r in rules)
+        assert any(a.kind == "declared" and "[π, π]_SN = 0" in a.name for a in res.requires)
 
     def test_honest_without_declaration(self, setup):
         """The cyclic sum is NOT provable without [π,π]_SN = 0."""
@@ -92,14 +100,17 @@ class TestHamiltonianMorphism:
         """X_{{f,g}} = [X_f, X_g] acting on h — the anchor-morphism
         axiom on exact generators, via the cited Jacobi instance."""
         reg, f, g, h, _, _, _, P = setup
-        chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        # cites the derived Poisson-Jacobi record: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
+        chain = res.chain
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_wrong_sign_fails(self, setup):
         reg, f, g, h, _, _, _, P = setup
         from jacopy.proof.theorems import TheoremBook, cite
 
-        _, thm = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        thm = prove_poisson_jacobi(P, f, g, h, registry=reg).theorem
         book = TheoremBook()
         book.add(thm)
         engine = showcase_engine(P, registry=reg)
@@ -123,5 +134,8 @@ class TestHamiltonianMorphism:
         reg, *_ = setup
         f, g, h = functions("H K W", registry=reg)
         P = poisson_structure("Π")
-        chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        # cites the derived Poisson-Jacobi record: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
+        chain = res.chain
         assert chain.steps

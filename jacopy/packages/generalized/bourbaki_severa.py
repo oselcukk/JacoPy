@@ -29,7 +29,9 @@ is mechanized here as its own theorem:
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
+from typing import List, Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -40,7 +42,10 @@ from jacopy.core.expr import (
     Sum,
 )
 from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._recorded import recorded_normal_form, zero_result
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
@@ -53,6 +58,7 @@ from jacopy.central.algebroid.context import (
 )
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.generalized._cited_rule import (
+    cited_record,
     CitedTheoremMixin,
     private_function,
 )
@@ -67,7 +73,9 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
     BIota,
     BLieZ,
     BSymbol,
+    _slot_split_scalar,
     _split_scalar,
+    same_algebroid,
 )
 from jacopy.packages.generalized.bourbaki_structure import (
     BMetric,
@@ -95,15 +103,33 @@ class SplitLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, (PhiSec, ChiSec)):
             return False
         (s,) = expr.rewritable_slots
         return (
             isinstance(s, (Sum, Neg))
             or s == Integer(0)
-            or _split_scalar(s, self._registry) is not None
+            or _slot_split_scalar(s, self._registry, passes=()) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration: the morphism's one slot leads (MERGE-F26-OC fix round 2,
+        items 1 and 3). A sum, a negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, (PhiSec, ChiSec)):
+            return ()
+        (s,) = expr.rewritable_slots
+        split = _slot_split_scalar(s, self._registry, passes=())
+        return () if split is None else slot_pull_requirements(s, [split[0]], passes=(), registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         (s,) = expr.rewritable_slots
@@ -115,7 +141,7 @@ class SplitLinearityDefinition(Definition):
             )
         if isinstance(s, Neg):
             return Neg(expr.with_slots(s.arg))
-        f, rest = _split_scalar(s, self._registry)
+        f, rest = _slot_split_scalar(s, self._registry, passes=())
         return Product(f, expr.with_slots(rest))
 
 
@@ -160,27 +186,45 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
 
         (f,), reg = private_function("f")
         u, v = self._alg.sections("u v")
-        return prove_right_leibniz_from_r_invariance(
+        return cited_record(prove_right_leibniz_from_r_invariance(
             self._alg, u, v, f, registry=reg
-        )[1]
+        ))
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
-            and _split_scalar(expr.v, self._registry)
+            and owned_by(self._alg, expr)
+            and self._split(expr.v)
             is not None
             and self._licensed()
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the function, which then passes ``u`` and the
+        bracket (``f·[u, v]``): THE order judgment's question for a passed
+        factor (:func:`~jacopy.central.calculus.scalars.order_passable`; the
+        algebroid Leibniz declarations' pattern, K-SAG F26-KO r5 item 1; seen by
+        the transitive pull ratchet at MERGE-F26-OC). The cited theorem speaks
+        of commuting functions: a factor the judgment does not pass is outside
+        its hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _split_scalar(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, rest = _split_scalar(expr.v, self._registry)
+        f, rest = self._split(expr.v)
         return Sum(
             Product(
                 f,
-                AlgebroidBracket(
-                    expr.algebroid_name, expr.u, rest
-                ),
+                expr.with_slots(expr.u, rest),
             ),
             Product(
                 Act(self._alg.anchor(expr.u), f), rest
@@ -231,52 +275,85 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
 
         (f,), reg = private_function("f")
         u, v = self._alg.sections("u v")
-        return prove_left_leibniz_bourbaki(
+        return cited_record(prove_left_leibniz_bourbaki(
             self._alg, u, v, f, registry=reg
-        )[1]
+        ))
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
-            and _split_scalar(expr.u, self._registry)
+            and owned_by(self._alg, expr)
+            and self._split(expr.u)
             is not None
             and self._licensed()
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the function, which then passes the bracket and
+        ``v`` (``f·[u, v]``, ``ρ(v)(f)``): THE order judgment's question for a
+        passed factor (:func:`~jacopy.central.calculus.scalars.order_passable`;
+        as :meth:`RightLeibnizTheoremRule._split`)."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _split_scalar(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, rest = _split_scalar(expr.u, self._registry)
+        f, rest = self._split(expr.u)
         return Sum(
             Product(
                 f,
-                AlgebroidBracket(
-                    expr.algebroid_name, rest, expr.v
-                ),
+                expr.with_slots(rest, expr.v),
             ),
             Neg(
                 Product(
                     Act(self._alg.anchor(expr.v), f), rest
                 )
             ),
-            BSymbolL(f, BMetric(rest, expr.v)),
+            BSymbolL(self._alg, f, BMetric(self._alg, rest, expr.v)),
         )
 
 
-class LSymbolViaChiDefinition(Definition):
-    """(8.3): the symbol decomposes as ``𝕃_{df} r → χ(l_{df} r)``."""
+class LSymbolViaChiDefinition(DeclaredRule):
+    """(8.3): the symbol decomposes as ``𝕃_{df} r → χ(l_{df} r)`` — a datum
+    of the exact almost-Bourbaki algebroid (B Definition 8.1: ``L = χl``). A
+    DECLARED rule of ONE exact structure (licence ``exact``): it mints a
+    ``χ`` node, which exists only there (K-SAG F25G4 L2-5)."""
 
-    name = "(8.3): 𝕃 = χ∘l"
+    licence = "exact"
     source = (
         cite("CatalOzerDereliDogan2022", "Eq. (8.3)"),
         cite("CatalOzerDereliDogan2022", "Definition 8.1 (L = χl)"),
     )
     anchor = BSymbolL
 
-    def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, BSymbolL)
+    def __init__(self, alg) -> None:
+        # the exact decomposition is a datum of ONE exact structure: its owner
+        from jacopy.packages.generalized.bourbaki_exact import EXACTNESS_TEXT, _exact_owner
+
+        self._scope = _exact_owner(alg, "LSymbolViaChiDefinition")
+        self.owner = self._scope
+        self.name = f"(8.3): 𝕃 = χ∘l ({self._scope.name}, Definition 8.1; {EXACTNESS_TEXT})"
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        return isinstance(expr, BSymbolL) and same_algebroid(self._scope, expr.algebroid)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(BSymbol(expr.f, expr.r))
+        return ChiSec(self._scope, BSymbol(expr.f, expr.r))
 
 
 class SymPartCollectDeclaration(Definition):
@@ -302,8 +379,8 @@ class SymPartCollectDeclaration(Definition):
             sign_i, core_i = (
                 (-1, t.arg) if isinstance(t, Neg) else (1, t)
             )
-            if not isinstance(core_i, AlgebroidBracket):
-                continue
+            if not (isinstance(core_i, AlgebroidBracket) and owned_by(self._alg, core_i)):
+                continue  # only THIS algebroid's brackets (T2b L2-2: not a foreign or mixed pair)
             for j in range(i + 1, len(terms)):
                 s = terms[j]
                 sign_j, core_j = (
@@ -313,6 +390,7 @@ class SymPartCollectDeclaration(Definition):
                 )
                 if (
                     isinstance(core_j, AlgebroidBracket)
+                    and owned_by(self._alg, core_j)
                     and sign_i == sign_j
                     and core_j.u == core_i.v
                     and core_j.v == core_i.u
@@ -321,11 +399,19 @@ class SymPartCollectDeclaration(Definition):
                     return i, j, sign_i, core_i
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Sum)
             and self._find_pair(expr) is not None
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.packages.generalized.bourbaki_structure import (
@@ -333,7 +419,7 @@ class SymPartCollectDeclaration(Definition):
         )
 
         i, j, sign, core = self._find_pair(expr)
-        replacement = BDop(BMetric(core.u, core.v))
+        replacement = BDop(self._alg, BMetric(self._alg, core.u, core.v))
         if sign < 0:
             replacement = Neg(replacement)
         rest = [
@@ -356,11 +442,30 @@ class PhiIsotropyDeclaration(Definition):
     source = cite("CatalOzerDereliDogan2022", "Corollary 9.1")
     anchor = BMetric
 
-    def matches(self, expr: Expr) -> bool:
+    def __init__(self, alg=None) -> None:
+        # declared of ONE structure's g and φ (None: every structure's own;
+        # K-SAG F25-4R bq)
+        from jacopy.packages.generalized.bourbaki_exact import _rule_scope
+
+        self._scope = _rule_scope(alg, "PhiIsotropyDeclaration")
+        if self._scope is not None:
+            self.owner = self._scope
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BMetric)
             and isinstance(expr.u, PhiSec)
             and isinstance(expr.v, PhiSec)
+            and (self._scope is None or same_algebroid(self._scope, expr.algebroid))
+            and same_algebroid(expr.algebroid, expr.u.algebroid)
+            and same_algebroid(expr.algebroid, expr.v.algebroid)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -389,17 +494,17 @@ def severa_engine(
 
     rules: List[Definition] = [
         SplitLinearityDefinition(registry),
-        LSymbolViaChiDefinition(),
+        LSymbolViaChiDefinition(alg),
         SymPartCollectDeclaration(alg),
         LieBracketLeibnizDefinition(registry),
-        BracketOrientationDefinition(),
+        BracketOrientationDefinition(registry),
     ]
     if leibniz_rules:
         rules.append(RightLeibnizTheoremRule(alg, registry))
         rules.append(LeftLeibnizTheoremRule(alg, registry))
     if isotropic_phi:
-        rules.append(PhiIsotropyDeclaration())
-    eng = ExpansionEngine(rules)
+        rules.append(PhiIsotropyDeclaration(alg))
+    eng = ExpansionEngine(rules, registry=registry)
     for d_ in exact_bourbaki_engine(
         alg, registry, isotropic=isotropic_chi
     ).definitions:
@@ -419,8 +524,8 @@ def delta(alg: Algebroid, U: Expr, V: Expr) -> Expr:
     """``Δ(U,V) := [φU, φV]_E − φ([U,V])`` — the horizontal
     curvature of the splitting; ``χH = Δ``."""
     return Sum(
-        alg.bracket(PhiSec(U), PhiSec(V)),
-        Neg(PhiSec(lie_bracket(U, V))),
+        alg.bracket(PhiSec(alg, U), PhiSec(alg, V)),
+        Neg(PhiSec(alg, lie_bracket(U, V))),
     )
 
 
@@ -435,46 +540,25 @@ def _zero_theorem(
     notes,
     label,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    # keep the engine steps as the step's children: the rules that
-    # fired — in particular the theorem-citing Leibniz rules — must
-    # reach the theorem's requirements
-    nf, fired = _normalize(engine, diff, registry, record=True)
-    if nf != Integer(0):
-        raise ProofFailure(
-            f"{name}: {label} FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    step = ProofStep(
-        diff,
-        Integer(0),
-        rule=label,
-        justification="engine normal form",
-    )
-    for s in fired:
-        step.add_child(s)
-    chain = ProofChain([step])
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires()
-    return chain, theorem
+) -> ProofResult:
+    """THE kernel's verdict on ``diff = 0`` by the RECORDED engine
+    normalization of ``diff`` (CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET); a result that reaches its goal carries the
+    theorem ``name`` (``lhs = diff``, ``rhs = 0``). ``label`` names the
+    defect in the docs only."""
+    return zero_result(diff, engine, registry, generality="generic-function", theorem=dict(
+        name=name, statement=statement, from_axioms=from_axioms, notes=notes, source=source,
+    ))
 
 
+@prover()
 def prove_chi_phi_bracket(
     alg: Algebroid,
     V: Expr,
     z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2, leg 2: ``[χz, φV]_E = χ(−ℒ^Z_V z + dι_V z)`` —
     the symmetric part (6.11) + the (9.7)/(9.9)/(8.3)
     definitions."""
@@ -482,10 +566,10 @@ def prove_chi_phi_bracket(
         alg, registry, leibniz_rules=False
     )
     diff = Sum(
-        alg.bracket(ChiSec(z), PhiSec(V)),
+        alg.bracket(ChiSec(alg, z), PhiSec(alg, V)),
         Neg(
             ChiSec(
-                Sum(Neg(BLieZ(V, z)), BD(BIota(V, z)))
+                alg, Sum(Neg(BLieZ(V, z)), BD(BIota(V, z)))
             )
         ),
     )
@@ -506,6 +590,10 @@ def prove_chi_phi_bracket(
     )
 
 
+@prover(unverified=(
+    "the R-valued non-degeneracy step (g(X, w) = 0 for a generic probe w, hence X = 0) is hand-built, "
+    "and the chain runs from the (7.8) instance, not from the claim"
+))
 def prove_chi_chi_bracket_vanishes(
     alg: Algebroid,
     z: Expr,
@@ -513,7 +601,7 @@ def prove_chi_chi_bracket_vanishes(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2, leg 4: ``[χz, χy]_E = 0`` — the invariance
     instance at ``(χz, χy, w)``: the left side dies by exactness,
     the ``g(χy, [χz, w])`` term dies by isotropy + anchor
@@ -523,12 +611,12 @@ def prove_chi_chi_bracket_vanishes(
     )
 
     if w is None:
-        w = _fresh_section(alg, z, y)
+        w = _fresh_section(alg, z, y, registry=registry)
     engine = severa_engine(
         alg, registry, leibniz_rules=False
     )
     instance = _invariance_instance(
-        alg, ChiSec(z), ChiSec(y), w
+        alg, ChiSec(alg, z), ChiSec(alg, y), w
     )
     step_cite = ProofStep(
         instance,
@@ -538,16 +626,10 @@ def prove_chi_chi_bracket_vanishes(
         provenance_tag="axiom",
         source=_invariance_source(),
     )
-    residual = _normalize(engine, instance, registry)
-    step_norm = ProofStep(
-        instance,
-        residual,
-        rule=(
-            "normalize: exactness kills ℒ^R; isotropy + anchor "
-            "morphism kill the [χz, w] leg"
-        ),
-        justification="engine normal form",
-    )
+    # normalize: exactness kills ℒ^R; isotropy + anchor morphism kill
+    # the [χz, w] leg — the RECORDED normalization
+    run = recorded_normal_form(engine, instance, registry).require("Thm 9.2 χ-χ leg")
+    residual = run.expr
     if residual == Integer(0):
         raise ProofFailure(
             "Thm 9.2 χ-χ leg: the instance normalized to 0 "
@@ -560,7 +642,7 @@ def prove_chi_chi_bracket_vanishes(
         else Sum(*contributions),
         registry,
     )
-    target = alg.bracket(ChiSec(z), ChiSec(y))
+    target = alg.bracket(ChiSec(alg, z), ChiSec(alg, y))
     sign, core = (
         (1, X)
         if not isinstance(X, Neg)
@@ -580,7 +662,7 @@ def prove_chi_chi_bracket_vanishes(
         ),
         justification="g(X, w) = 0 for generic w ⟹ X = 0",
     )
-    chain = ProofChain([step_cite, step_norm, step_strip])
+    chain = ProofChain([step_cite, *run.chain, step_strip])
     theorem = Theorem(
         name=f"severa_chi_chi_vanishes_{alg.name}",
         statement=(
@@ -599,10 +681,14 @@ def prove_chi_chi_bracket_vanishes(
         ),
         notes="arXiv:2210.00548 Theorem 9.2, proof",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.2, proof"),
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "cites the (7.2) right-Leibniz theorem rule, whose record (prove_right_leibniz_from_r_invariance) "
+    "is a narrative chain (two legs collected by hand, non-degeneracy on a generic probe)"
+))
 def prove_delta_tensorial_second_slot(
     alg: Algebroid,
     U: Expr,
@@ -610,7 +696,7 @@ def prove_delta_tensorial_second_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2 / (9.21) first law: ``Δ(U, f·V) = f·Δ(U,V)`` —
     hence ``H(U, fV) = fH(U,V)`` (right-Leibniz (7.2) cited)."""
     engine = severa_engine(alg, registry)
@@ -635,6 +721,10 @@ def prove_delta_tensorial_second_slot(
     )
 
 
+@prover(unverified=(
+    "cites the left-Leibniz theorem rule, whose record (prove_left_leibniz_bourbaki) is a narrative "
+    "chain resting on undeclared (6.11) instances"
+))
 def prove_delta_first_slot_anomaly(
     alg: Algebroid,
     U: Expr,
@@ -642,18 +732,18 @@ def prove_delta_first_slot_anomaly(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2 / (9.21) second law:
     ``Δ(f·U, V) = f·Δ(U,V) + χ(l_{df} F(U,V))`` with
     ``F(U,V) = g(φU, φV)`` — hence
     ``H(fU, V) = fH(U,V) + l_{df}F(U,V)`` (left-Leibniz cited;
     ``𝕃 = χl``)."""
     engine = severa_engine(alg, registry)
-    F = BMetric(PhiSec(U), PhiSec(V))
+    F = BMetric(alg, PhiSec(alg, U), PhiSec(alg, V))
     diff = Sum(
         delta(alg, Product(f, U), V),
         Neg(Product(f, delta(alg, U, V))),
-        Neg(ChiSec(BSymbol(f, F))),
+        Neg(ChiSec(alg, BSymbol(f, F))),
     )
     return _zero_theorem(
         f"severa_delta_first_anomaly_{alg.name}",
@@ -673,6 +763,7 @@ def prove_delta_first_slot_anomaly(
     )
 
 
+@prover()
 def prove_delta_lands_in_chi(
     alg: Algebroid,
     U: Expr,
@@ -680,7 +771,7 @@ def prove_delta_lands_in_chi(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2: ``ρ(Δ(U,V)) = 0`` — ``im Δ ⊂ im χ``, so
     ``χH = Δ`` well-defines the twist ``H`` (probed on ``h``)."""
     engine = severa_engine(
@@ -704,6 +795,7 @@ def prove_delta_lands_in_chi(
     )
 
 
+@prover()
 def prove_h_antisymmetric_for_isotropic_phi(
     alg: Algebroid,
     U: Expr,
@@ -711,7 +803,7 @@ def prove_h_antisymmetric_for_isotropic_phi(
     *,
     registry: Optional[PropertyRegistry] = None,
     isotropic_phi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Cor 9.1: ``Δ(U,V) + Δ(V,U) = χ(d F(U,V))`` — for a
     g-ISOTROPIC splitting ``φ`` (``F = 0``, declared) the twist is
     ANTISYMMETRIC: ``H`` is a Z-valued 2-form. Without the
@@ -723,14 +815,14 @@ def prove_h_antisymmetric_for_isotropic_phi(
         leibniz_rules=False,
         isotropic_phi=isotropic_phi,
     )
-    F = BMetric(PhiSec(U), PhiSec(V))
+    F = BMetric(alg, PhiSec(alg, U), PhiSec(alg, V))
     diff = (
         Sum(delta(alg, U, V), delta(alg, V, U))
         if isotropic_phi
         else Sum(
             delta(alg, U, V),
             delta(alg, V, U),
-            Neg(ChiSec(BD(F))),
+            Neg(ChiSec(alg, BD(F))),
         )
     )
     label = (

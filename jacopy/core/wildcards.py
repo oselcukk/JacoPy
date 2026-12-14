@@ -288,7 +288,7 @@ def _match_indexed_sum(pattern, target, bindings, registry) -> bool:
     """Σ_d body: only a SAME-NAMED concrete dummy and an equal range
     match (module docstring); then the bodies match structurally. A
     wildcard dummy is unsupported and never matches."""
-    from jacopy.core.indexed_sum import _range_key
+    from jacopy.core.binding import range_key as _range_key
 
     if isinstance(pattern.dummy, (Wildcard, SeqWildcard)):
         return False
@@ -438,7 +438,8 @@ def node_payload(expr: Expr) -> Any:
     hook = getattr(type(expr), "_payload_key", None)
     if hook is not None:
         return hook(expr)
-    from jacopy.core.indexed_sum import IndexedSum, _range_key
+    from jacopy.core.binding import range_key as _range_key
+    from jacopy.core.indexed_sum import IndexedSum
 
     if isinstance(expr, IndexedSum):
         return (expr.dummy, _range_key(expr.range_))
@@ -593,7 +594,14 @@ def _bind_wildcard(
     if wild.type_filter is not None:
         if registry is None:
             return False
-        if not registry.has(target, wild.type_filter):
+        from jacopy.core.properties import Graded  # noqa: WPS433
+
+        if wild.type_filter is Graded:
+            from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+            if declared_graded(target, registry) is None:
+                return False
+        elif not registry.has(target, wild.type_filter):
             return False
     return _bind_single(wild.name, target, bindings)
 
@@ -694,8 +702,7 @@ def _subst(pattern: Expr, bindings: Bindings) -> Expr:
     return rebuilt
 
 
-class PayloadSubstitutionError(ValueError):
-    """A payload wildcard cannot be filled (unbound, or no handler)."""
+from jacopy.errors import PayloadSubstitutionError  # noqa: E402 - the error hierarchy is the single source
 
 
 

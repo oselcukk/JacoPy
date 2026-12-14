@@ -7,79 +7,49 @@ combined coefficient: ``x + x → 2*x``, ``2*x + 3*x → 5*x``,
 :func:`jacopy.algorithms.canonicalize.canonicalize` does, the rest
 (numeric folding in Products, Power rules, sorting) lives elsewhere.
 
-The shared helpers ``_coeff_and_core`` and ``_combine_coeff`` are
-reused from :mod:`canonicalize`: duplicating them would mean
-maintaining two parallel implementations of a subtle sign/coefficient
-split.
+The collection itself is :func:`jacopy.algorithms.canonicalize.like_terms_sum`
+(one implementation: a zero multiple ``0·x`` is kept for the typed zero
+judgment, ``x − x`` vanishes for a defined ``x`` only).
 """
 
 from __future__ import annotations
 
-from fractions import Fraction
-from typing import Dict, List
-
-from jacopy.algorithms.base import Algorithm
-from jacopy.algorithms.canonicalize import (
-    _coeff_and_core,
-    _combine_coeff,
-    _from_fraction,
-)
-from jacopy.core.expr import Expr, One, Sum, Zero
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
+from jacopy.algorithms.canonicalize import like_terms_sum
+from jacopy.core.expr import Expr, Sum
+from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def collect_terms(expr: Expr) -> Expr:
     """Collect structurally-equal terms in every :class:`Sum` subtree.
 
-    Traverses bottom-up. Non-Sum nodes are reassembled with collected
-    children. Idempotent.
+    Traverses bottom-up through EVERY edge, the ``rewritable_slots`` as the
+    children (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item 6:
+    ``ι_((a + a)·X)`` is ``ι_(2·a·X)``). Non-Sum nodes are reassembled with
+    collected edges. Idempotent. A caller's subclass of a concrete library
+    class is not read or collected as the library class (it is rebuilt with
+    its collected children; THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`).
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(collect_terms(c) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(collect_terms(e) if isinstance(e, Expr) else e for e in old)
 
-    if isinstance(expr, Sum):
-        return _collect_sum(new_children)
-    return expr._rebuild(new_children)
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if library_instance(expr, Sum) and library_rewrite_allowed(expr, new_edges):
+        return _collect_sum(new_edges)
+    return rebuild(expr, new_edges)
 
 
 def _collect_sum(children) -> Expr:
-    # Flatten one level so like terms across nested Sums still merge.
-    flat: List[Expr] = []
-    for c in children:
-        if isinstance(c, Sum):
-            flat.extend(c.children)
-        else:
-            flat.append(c)
-
-    groups: Dict[Expr, Fraction] = {}
-    order: List[Expr] = []
-    for t in flat:
-        coeff, core = _coeff_and_core(t)
-        if core in groups:
-            groups[core] = groups[core] + coeff
-        else:
-            groups[core] = coeff
-            order.append(core)
-
-    const = groups.pop(One, Fraction(0))
-
-    terms: List[Expr] = []
-    for core in order:
-        if core == One:
-            continue
-        coeff = groups[core]
-        if coeff == 0:
-            continue
-        terms.append(_combine_coeff(coeff, core))
-    if const != 0:
-        terms.append(_from_fraction(const))
-
-    if not terms:
-        return Zero
-    if len(terms) == 1:
-        return terms[0]
-    return Sum(*terms)
+    # THE like-term collection (canonicalize's, without the structural sort)
+    return like_terms_sum(children, sort=False)
 
 
 class CollectTerms(Algorithm):
@@ -89,8 +59,8 @@ class CollectTerms(Algorithm):
         # A Sum is a candidate whenever it has at least two children;
         # the pass is cheap enough that we don't pre-scan for actual
         # duplicates.
-        for node in expr.walk():
-            if isinstance(node, Sum) and len(node.children) >= 2:
+        for node in iter_pass_nodes(expr):
+            if library_instance(node, Sum) and len(node.children) >= 2:
                 return True
         return False
 

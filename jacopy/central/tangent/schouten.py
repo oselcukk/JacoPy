@@ -39,19 +39,18 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.algebra.derivation import Act, degree_of
-from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.brackets.base import BracketApply, GradedBracket
-from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.multivector import PVector
-from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class SchoutenBracket(GradedBracket):
@@ -116,14 +115,18 @@ class SchoutenBracket(GradedBracket):
     def grading_degree(
         self, x: Expr, registry: Optional[PropertyRegistry] = None
     ) -> Degree:
-        """The multivector degree ``m(x)`` (raises when undeterminable)."""
+        """The multivector degree ``m(x)``, symbolic for a p-vector of
+        symbolic degree (raises when undeterminable)."""
         m = multivector_degree(x, registry)
-        if m is None:
+        if m is not None:
+            return Degree.const(m)
+        sym = _symbolic_multivector_degree(x, registry)
+        if sym is None:
             raise ValueError(
                 f"SN bracket: multivector degree of {x!r} is not "
                 "determinable"
             )
-        return Degree.const(m)
+        return sym
 
     @property
     def operand_shift(self) -> Degree:
@@ -142,11 +145,49 @@ class SchoutenBracket(GradedBracket):
 SN = SchoutenBracket()
 
 
+def is_library_schouten(bracket) -> bool:
+    """THE test that ``bracket`` is the library's Schouten-Nijenhuis
+    bracket: its exact library class. A caller's subclass is the caller's
+    bracket, defined by the caller's own ``expand`` (unfolded as a caller
+    requirement by the verifier), never by the library's SN formula
+    (K-SAG F25G4 S-2): THE library-object question
+    (:func:`jacopy.core.trust.library_node`) asked of an SN bracket. The
+    oracle restates it independently (exact type)."""
+    from jacopy.core.trust import library_node
+
+    return isinstance(bracket, SchoutenBracket) and library_node(bracket)
+
+
 def sn_bracket(a: Expr, b: Expr) -> BracketApply:
     """``[a, b]_SN`` — an inert node; expansion is definitional."""
     if not isinstance(a, Expr) or not isinstance(b, Expr):
         raise TypeError("sn_bracket expects Expr arguments")
     return BracketApply(SN, a, b)
+
+
+def _symbolic_multivector_degree(expr: Expr, registry: Optional[PropertyRegistry] = None) -> Optional[Degree]:
+    """:func:`multivector_degree` allowing a :class:`PVector`'s SYMBOLIC
+    degree (``Neg`` passes through, a :class:`Wedge` adds); ``None``
+    when undeterminable. Only signs are read from it (the graded
+    antisymmetry); the expansion keeps the concrete degree."""
+    m = multivector_degree(expr, registry)
+    if m is not None:
+        return Degree.const(m)
+    if isinstance(expr, Neg):
+        return _symbolic_multivector_degree(expr.arg, registry)
+    if isinstance(expr, PVector):
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        return own_degree(expr, mode="raw")
+    if isinstance(expr, Wedge):
+        total = Degree.const(0)
+        for c in expr.children:
+            d = _symbolic_multivector_degree(c, registry)
+            if d is None:
+                return None
+            total = total + d
+        return total
+    return None
 
 
 def multivector_degree(
@@ -155,17 +196,17 @@ def multivector_degree(
     """The multivector degree ``m`` (functions 0, vectors 1, wedges
     additive), or ``None`` when undeterminable.
 
-    Structural: vector fields and their brackets are 1-vectors,
-    :class:`PVector` carries its own degree, a :class:`Wedge` sums its
-    children, a certain scalar function is 0. Anything else — symbolic
-    degrees included — is ``None`` (the SN expansion then stays inert).
+    A :class:`Wedge` sums its children and an SN bracket reports
+    ``|a| + |b| − 1``; every other value is read from THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`): a vector field of M is a
+    1-vector, a multivector of TM of a concrete degree has it, a function
+    is 0. A section of another bundle (``VectorField(bundle=E)``) is no
+    multivector of M (K-SAG F25-5, F25G4 K3d: this was a second, bundle-blind
+    degree source). Anything else — symbolic degrees included — is
+    ``None`` (the SN expansion then stays inert).
     """
     if isinstance(expr, Neg):
         return multivector_degree(expr.arg, registry)
-    if isinstance(expr, (VectorField, LieBracketVF)):
-        return 1
-    if isinstance(expr, PVector):
-        return expr.degree.as_int()
     if isinstance(expr, Wedge):
         total = 0
         for c in expr.children:
@@ -184,6 +225,19 @@ def multivector_degree(
         return ma + mb - 1
     if is_scalar_function(expr, registry):
         return 0
+    split = scalar_split(expr, registry, passes=(), anywhere=True, single_core=True)  # a degree reading
+    if split is not None:
+        # f·P (f a function — a 0-vector — and P one multivector): |f·P| = |P|
+        return multivector_degree(split[1], registry)
+    from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433
+    from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+    k = kind_of(expr, registry)
+    if k.kind == "vector":
+        return 1 if slot_fit(k, "tangent") == "ok" else None
+    if k.kind == "multivector" and k.concrete_degree is not None and k.bundle is not None \
+            and is_tangent_bundle(k.bundle):
+        return k.concrete_degree
     return None
 
 
@@ -202,9 +256,16 @@ class SNExpansionDefinition(Definition):
     # ---- Definition API ----------------------------------------------- #
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BracketApply)
-            and isinstance(expr.bracket, SchoutenBracket)
+            and is_library_schouten(expr.bracket)
             and _sn_expand(expr.a, expr.b, self._registry) is not None
         )
 
@@ -217,12 +278,56 @@ class SNExpansionDefinition(Definition):
 def _sn_expand(
     a: Expr, b: Expr, registry: Optional[PropertyRegistry]
 ) -> Optional[Expr]:
-    """The shared recursive expansion (base cases + wedge Leibniz)."""
+    """The shared recursive expansion (ℝ-bilinearity, base cases,
+    wedge Leibniz). The bracket is ℝ-bilinear: a negation or a sum in
+    either slot is expanded through (T2a M2: ``[X, −(Y∧Z)]`` was inert);
+    a function coefficient ``f·Q`` is the wedge ``f ∧ Q`` with the
+    0-vector ``f``, so the wedge-Leibniz cases apply with ``m(f) = 0``:
+    ``[Z, f·Q] = [Z,f]·Q + f·[Z,Q]`` and
+    ``[f·P, Z] = f·[P,Z] + (−1)^{s(Z)·m(P)} [f,Z]·P``."""
+    for slot, x in ((0, a), (1, b)):
+        if isinstance(x, Neg):
+            inner = _sn_expand(x.arg, b, registry) if slot == 0 else _sn_expand(a, x.arg, registry)
+            return None if inner is None else Neg(inner)
+    for slot, x in ((0, a), (1, b)):
+        if isinstance(x, Sum):
+            parts = [_sn_expand(c, b, registry) if slot == 0 else _sn_expand(a, c, registry) for c in x.children]
+            return None if any(t is None for t in parts) else Sum(*parts)
     if True:
         m_a = multivector_degree(a, registry)
         m_b = multivector_degree(b, registry)
         if m_a is None or m_b is None:
             return None
+
+        # A function coefficient (a 0-vector wedge factor), either slot. The Leibniz term ``f·[Z, Q]``
+        # passes ``f`` past the other operand: THE order judgment's question for a passed factor
+        # (order_passable; K-SAG F26-KO r5 item 1) — a factor it refuses leaves the bracket inert
+        from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+
+        split_b = scalar_split(b, registry, passes=(), anywhere=True, single_core=True)  # the pass: order_passable
+        if split_b is not None and m_b >= 1 and not order_passable(split_b[0], registry).admits:
+            return None
+        if split_b is not None and m_b >= 1:
+            f, Q = split_b
+            zf = _sn_expand(a, f, registry)  # [Z, f]: a function or an (m_a − 1)-vector
+            zq = _sn_expand(a, Q, registry)
+            if zf is None or zq is None:
+                return None
+            return Sum(_times(zf, Q, registry), Product(f, zq))
+        split_a = scalar_split(a, registry, passes=(), anywhere=True, single_core=True)  # the pass: order_passable
+        if split_a is not None and m_a >= 1 and not order_passable(split_a[0], registry).admits:
+            return None
+        if split_a is not None and m_a >= 1:
+            f, P = split_a
+            pz = _sn_expand(P, b, registry)
+            fz = _sn_expand(f, b, registry)  # [f, Z]
+            m_P = multivector_degree(P, registry)
+            if pz is None or fz is None or m_P is None:
+                return None
+            term2 = _times(fz, P, registry)
+            if ((m_b - 1) * m_P) % 2:
+                term2 = Neg(term2)
+            return Sum(Product(f, pz), term2)
 
         # Base cases.
         if not isinstance(a, Wedge) and not isinstance(b, Wedge):
@@ -249,6 +354,10 @@ def _sn_expand(
             m_Y = multivector_degree(Y, registry)
             if m_Y is None:
                 return None
+            # the bracket with Z passes Y (``[X, Z] ∧ Y``): THE order judgment's question for the passed
+            # factor, the sign is the degree law's only where it admits (MERGE-F26-OC fix round 2, item 4)
+            if not order_passable(Y, registry).admits:
+                return None
             s_Z = m_b - 1
             inner1 = _sn_expand(Y, b, registry)
             inner2 = _sn_expand(X, b, registry)
@@ -269,6 +378,10 @@ def _sn_expand(
             m_X = multivector_degree(X, registry)
             if m_X is None:
                 return None
+            # the bracket with Z passes X (``X ∧ [Z, Y]``): THE order judgment's question for the passed
+            # factor (MERGE-F26-OC fix round 2, item 4)
+            if not order_passable(X, registry).admits:
+                return None
             s_Z = m_a - 1
             inner1 = _sn_expand(a, X, registry)
             inner2 = _sn_expand(a, Y, registry)
@@ -283,6 +396,14 @@ def _sn_expand(
         return None
 
 
+def _times(x: Expr, Q: Expr, registry) -> Expr:
+    """``x ∧ Q`` for the bracket value ``x``: a product when ``x`` is a
+    function (a 0-vector), a wedge otherwise."""
+    if multivector_degree(x, registry) == 0:
+        return Product(x, Q)
+    return Wedge.make(x, Q)
+
+
 # --------------------------------------------------------------------- #
 # Theorems                                                               #
 # --------------------------------------------------------------------- #
@@ -294,33 +415,32 @@ def _engine(registry):
     return tangent_engine(registry=registry)
 
 
+@prover()
 def prove_reduces_to_lie(
     X: Expr, Y: Expr, f: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, Y]_SN (f) = [X, Y]_Lie (f)`` — on 1-vectors SN is the Lie
     bracket (the TM reduction, on a generic function)."""
     lhs = Act(sn_bracket(X, Y), f)
     rhs = Act(lie_bracket(X, Y), f)
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_vector_function(
     X: Expr, f: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, f]_SN = X(f)`` and (by the same expansion) the shifted
     antisymmetry ``[f, X]_SN = −X(f)``: proved as
     ``[X, f]_SN + [f, X]_SN = 0``."""
     lhs = Sum(sn_bracket(X, f), sn_bracket(f, X))
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_wedge_leibniz(
     X: Expr, Y: Expr, Z: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, Y ∧ Z]_SN = [X, Y] ∧ Z + Y ∧ [X, Z]`` — the Leibniz
     property of a vector field over the wedge (no signs: ``s(X)=0``)."""
     lhs = sn_bracket(X, Wedge(Y, Z))
@@ -328,14 +448,13 @@ def prove_sn_wedge_leibniz(
         Wedge(lie_bracket(X, Y), Z),
         Wedge(Y, lie_bracket(X, Z)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_graded_antisymmetry(
     X: Expr, Y: Expr, Z: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X∧Y, Z]_SN = −(−1)^{s(X∧Y)s(Z)} [Z, X∧Y]_SN = −[Z, X∧Y]_SN``
     (here ``s(X∧Y) = 1``, ``s(Z) = 0``).
 
@@ -345,25 +464,31 @@ def prove_sn_graded_antisymmetry(
     """
     lhs = sn_bracket(Wedge(X, Y), Z)
     rhs = Neg(sn_bracket(Z, Wedge(X, Y)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
 class SNOrientationDefinition(Definition):
     """Canonical slot order for the SN bracket, with the GRADED sign:
 
         [a, b]_SN → −(−1)^{(p−1)(q−1)} [b, a]_SN
-                                    when repr(a) > repr(b),
+                                    when b precedes a structurally,
 
     for determinable multivector degrees ``p, q``. The sign is the
     graded antisymmetry of the Schouten-Nijenhuis bracket — VERIFIED
     mechanically on decomposables at (1,1), (2,1), (2,2), (3,2),
     (3,3) before this rule was admitted (the rule is the
     normal-form orientation of that theorem, the BracketOrientation
-    pattern of the Lie bracket). Fires at most once per node (the rewrite is
-    order-canonical); inert on equal slots and undeterminable
-    degrees."""
+    pattern of the Lie bracket). The rule is the bracket's declared slot
+    symmetry applied (:meth:`BracketApply.slot_symmetry` through
+    :func:`~jacopy.algorithms.symmetry_canon.canonicalize_by_symmetry`,
+    one source): on EQUAL slots it gives ``0`` when the graded sign is
+    ``−1`` (``[P, P]_SN = 0`` for odd ``p``), and a symbolic degree of
+    known parity decides the sign. Fires at most once per node (the
+    rewrite is order-canonical); inert when the degrees do not decide
+    the sign."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     anchor = BracketApply
 
@@ -374,29 +499,25 @@ class SNOrientationDefinition(Definition):
             "(canonical order)"
         )
 
+    def _canonical(self, expr: Expr) -> Expr:
+        from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
+
+        return canonicalize_by_symmetry(expr, self._registry)
+
     def matches(self, expr: Expr) -> bool:
-        if not (
-            isinstance(expr, BracketApply) and expr.bracket is SN
-        ):
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        if not (isinstance(expr, BracketApply) and expr.bracket is SN):
             return False
-        a, b = expr.a, expr.b
-        if a == b:
-            return False
-        if a._repr_inner() <= b._repr_inner():
-            return False
-        return (
-            multivector_degree(a, self._registry) is not None
-            and multivector_degree(b, self._registry) is not None
-        )
+        return self._canonical(expr) is not expr
 
     def rewrite(self, expr: Expr) -> Expr:
-        a, b = expr.a, expr.b
-        p = multivector_degree(a, self._registry)
-        q = multivector_degree(b, self._registry)
-        swapped = BracketApply(SN, b, a)
-        if (p - 1) * (q - 1) % 2 == 0:
-            return Neg(swapped)
-        return swapped
+        return self._canonical(expr)
 
 
 class LieOnMultivectorDefinition(Definition):
@@ -415,7 +536,14 @@ class LieOnMultivectorDefinition(Definition):
             "(degree ≥ 2)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.algebra.derivation import Act as _Act
         from jacopy.central.calculus.bracket_calculus import (
             LieDerivative,

@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -43,6 +43,13 @@ jobs:
           cd "$RUNNER_TEMP/run"
           python -c "import jacopy, os; p = os.path.dirname(jacopy.__file__); assert 'site-packages' in p, p; print('jacopy', jacopy.__version__, 'from', p)"
       - name: Fast test suite
+        env:
+          # tests/slow_tier.txt runs on every push; the duration ratchet of tests/conftest.py judges the
+          # rest (node slow_tier_ratchet). No JACOPY_RUN_SLOW and no --oracle here (tests/test_slow_tier.py).
+          JACOPY_RUN_SLOW_TIER: "1"
+          # The session-wide runtime degree tripwire (tests/_degree_tripwire.py) is opt-in locally;
+          # CI arms it on every supported Python.
+          JACOPY_DEGREE_TRIPWIRE: "1"
         run: |
           cd "$RUNNER_TEMP/run"
           python -m pytest tests -q -p no:cacheprovider
@@ -67,6 +74,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[test,oracle]"
       - name: Fast test suite, oracle strict
+        env:
+          JACOPY_RUN_SLOW_TIER: "1"  # tests/slow_tier.txt runs on every push (tests/test_slow_tier.py)
         run: python -m pytest tests -q -p no:cacheprovider --oracle=strict --oracle-report oracle-report.json
       - name: Upload the oracle report
         if: always()

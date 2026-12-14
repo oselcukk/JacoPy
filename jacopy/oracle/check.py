@@ -28,6 +28,12 @@ Model selection:
 """
 
 from __future__ import annotations
+from jacopy.core.interrupt import caller_interrupt  # the caller's interrupt (no engine import)
+from jacopy.core.trust import BundleMap
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, library_declarations as _t_library_declarations
+from jacopy.core.trust import is_tangent_bundle
 
 import hashlib
 import itertools
@@ -48,11 +54,11 @@ from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.core.expr import Expr, Neg, Product, Sum, Symbol
 from jacopy.core.wedge import Wedge
-from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
+from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, PoissonStructure, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
-from jacopy.packages.poisson.nambu import NambuSharpVF
+from jacopy.packages.poisson.nambu import NambuPoissonStructure, NambuSharpVF
 
-from jacopy.central.algebroid.context import CoboundaryForm
+from jacopy.central.algebroid.context import Algebroid, CoboundaryForm
 from jacopy.oracle import realize as RZ
 from jacopy.oracle import select as SEL
 from jacopy.oracle.models.algebroid import POOL, AlgebroidModel, build_structure
@@ -90,7 +96,9 @@ def _subexprs(e):
     for attr in ("pi", "form", "vector", "multivector"):
         try:
             s = getattr(e, attr, None)
-        except Exception:  # noqa: BLE001 — a property may refuse
+        except Exception as exc:  # noqa: BLE001 — a property may refuse
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
             s = None
         if isinstance(s, Expr):
             yield s
@@ -118,9 +126,9 @@ def scan(*exprs):
             continue
         seen.add(key)
         if isinstance(e, (ExteriorDerivative, LieDerivative)):
-            n = RZ.calculus_structure(e.calculus_name)
-            if n is not None:
-                names.add(n)
+            pi = _calculus_bivector(e)
+            if pi is not None:
+                names.add(pi._repr_inner())
         if isinstance(e, _STRUCTURE_USERS):
             pi = getattr(e, "pi", None)
             if isinstance(pi, PVector):
@@ -133,6 +141,52 @@ def scan(*exprs):
         stack.extend(_subexprs(e))
     lowering = max(_lowering(x) for x in exprs)
     return names, nambu, dvars, atoms, lowering, count
+
+
+def _calculus_bivector(op):
+    """The bivector of the structure a tilde / Lichnerowicz calculus operator
+    belongs to, read from the operator's own ``structure`` field (never from
+    the calculus name); ``None`` otherwise."""
+    if RZ.calculus_structure(op.calculus_name) is None:
+        return None
+    pi = getattr(getattr(op, "structure", None), "pi", None)
+    return pi if isinstance(pi, PVector) else None
+
+
+def structure_bivector_keys(exprs, owners) -> dict:
+    """``{bivector name: its identity (realize.atom_key)}`` for every structure
+    bivector the equation refers to (a Poisson node, a tilde / Lichnerowicz
+    calculus) and every owner's bivector. The Poisson families are planned
+    per NAME, so a name must denote ONE bivector: two different bivectors
+    under one name (another bundle, another class) are UNSUPPORTED — never
+    one model value for both (K-SAG F25-I)."""
+    seen: dict = {}
+
+    def note(pi):
+        if isinstance(pi, PVector) and pi.degree.as_int() == 2:
+            seen.setdefault(pi._repr_inner(), set()).add(RZ.atom_key(pi))
+
+    if owners is not None:
+        for o in (owners.values() if isinstance(owners, dict) else owners):
+            note(getattr(o, "pi", None))
+    stack, visited, count = list(exprs), set(), 0
+    while stack and count <= MAX_NODES:
+        e = stack.pop()
+        count += 1
+        if id(e) in visited:
+            continue
+        visited.add(id(e))
+        if isinstance(e, (ExteriorDerivative, LieDerivative)):
+            note(_calculus_bivector(e))
+        if isinstance(e, _STRUCTURE_USERS):
+            note(getattr(e, "pi", None))
+        stack.extend(_subexprs(e))
+    out = {}
+    for name, keys in seen.items():
+        if len(keys) > 1:
+            raise Unsupported("structure[same name, different bivectors]", (), name)
+        out[name] = next(iter(keys))
+    return out
 
 
 def _lowering(expr) -> int:
@@ -156,7 +210,45 @@ def _lowering(expr) -> int:
 #: owner whose names occur in the equation constrains the atoms in ways
 #: the random model does not reproduce (e.g. a symplectic ω with π = ω⁻¹)
 #: → UNSUPPORTED instead of a false DISAGREE.
-_MODELED_OWNERS = ("PoissonStructure", "NambuPoissonStructure", "Algebroid")
+_MODELED_OWNERS = (PoissonStructure, NambuPoissonStructure, Algebroid)  # the library classes (by object, never by name)
+
+
+def _owner_identity(o):
+    """``(display name, class, bundle, anchor, multivector)`` of an owner,
+    read by the ORACLE itself from the owner's own fields (independence: no
+    library identity predicate); ``None`` for an owner with neither a
+    multivector nor a name and bundle."""
+    pi = getattr(o, "pi", None)
+    if isinstance(pi, PVector):
+        return pi._repr_inner(), type(o), None, None, pi
+    nm = getattr(o, "name", None)
+    if isinstance(nm, str) and hasattr(o, "bundle"):
+        return nm, type(o), o.bundle, getattr(o, "anchor_name", None), None
+    return None
+
+
+def _same_named_owners(owners) -> Optional[str]:
+    """The name two DIFFERENT structures share among the owners (another
+    class, bundle, anchor or multivector under one name), or ``None``. The
+    model is built per name, so such owners cannot both be modeled:
+    whichever is read first would decide the verdict (K-SAG F25-I, M-1)."""
+    from jacopy.core.trust import same_bundle
+
+    seen = {}
+    for o in owners:
+        got = _owner_identity(o)
+        if got is None:
+            continue
+        name, cls, bundle, anchor, pi = got
+        prev = seen.setdefault(name, got)
+        if prev is got:
+            continue
+        _, pcls, pbundle, panchor, ppi = prev
+        if cls is not pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
+            return name
+        if (bundle is None) != (pbundle is None) or (bundle is not None and not same_bundle(bundle, pbundle)):
+            return name
+    return None
 
 
 def _owner_obstruction(owners, atoms, nambu):
@@ -165,6 +257,8 @@ def _owner_obstruction(owners, atoms, nambu):
         return "NambuPoisson[owners unknown]" if nambu else None
     if isinstance(owners, dict):
         owners = list(owners.values())
+    if _same_named_owners(owners) is not None:
+        return "owners[same name, different structures]"
     for o in owners:
         cls = type(o).__name__
         ids = set()
@@ -177,11 +271,11 @@ def _owner_obstruction(owners, atoms, nambu):
             ids.add(nm)
         if not (ids & atoms):
             continue
-        if cls not in _MODELED_OWNERS:
-            return f"owner[{cls}]"
-        if cls == "NambuPoissonStructure":
+        if type(o) not in _MODELED_OWNERS:
+            return f"owner[{cls}]"  # a modeled owner is one of the LIBRARY classes themselves (never a same-named class)
+        if type(o) is NambuPoissonStructure:
             deg = o.pi.degree.as_int()
-            if deg != 2 and "fundamental-identity" in (getattr(o, "declarations", None) or ()):
+            if deg != 2 and "fundamental-identity" in (_t_library_declarations(o) or ()):
                 return "NambuPoisson[fundamental-identity]"
     return None
 
@@ -200,7 +294,7 @@ def _structure_info(owners):
         deg = getattr(pi, "degree", None)
         if deg is None or deg.as_int() != 2:
             continue
-        decl = getattr(o, "declarations", None) or ()
+        decl = _t_library_declarations(o) or ()
         name = pi._repr_inner()
         out[name] = out.get(name, False) or any(k in decl for k in POISSON_KEYS)
     return out
@@ -212,7 +306,7 @@ def poisson_requires(requires=None, chain=None):
 
     def owner_name(o):
         pi = getattr(o, "pi", None)
-        decl = getattr(o, "declarations", None) or ()
+        decl = _t_library_declarations(o) or ()
         if pi is not None and hasattr(pi, "_repr_inner") and any(k in decl for k in POISSON_KEYS):
             return pi._repr_inner()
         return None
@@ -220,11 +314,11 @@ def poisson_requires(requires=None, chain=None):
     if requires is not None:
         used = set()
         for a in requires:
-            k = getattr(a, "kind", None)
-            if k in ("legacy", "textual"):
-                return None
-            if k == "declared":
-                n = owner_name(getattr(a, "owner", None))
+            k = _t_record_kind(a)
+            if k is None or k in ("legacy", "textual", "caller"):
+                return None  # not a library requirement record / unverified: the record cannot tell
+            if k in ("declared", "hypothesis"):
+                n = owner_name(_t_owner_of(a))
                 if n:
                     used.add(n)
         return used
@@ -234,12 +328,12 @@ def poisson_requires(requires=None, chain=None):
 
     def visit(steps):
         for s in steps:
-            role = getattr(s, "role", None)
+            role = _t_step_role(s)
             tag = getattr(s, "provenance_tag", None)
             if role == "assumption":
-                if getattr(s, "key", None) is None:
-                    return False
-                n = owner_name(getattr(s, "owner", None))
+                if _t_key_of(s) is None or _t_step_label(s) not in ("declared", "hypothesis"):
+                    return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
+                n = owner_name(_t_owner_of(s))
                 if n:
                     used.add(n)
             elif role == "unverified-citation":
@@ -250,13 +344,13 @@ def poisson_requires(requires=None, chain=None):
                     if getattr(cited, "legacy", True):
                         return False
                     for a in getattr(cited, "requires", ()):
-                        if getattr(a, "kind", None) in ("legacy", "textual"):
+                        if _t_record_kind(a) in ("legacy", "textual", "caller"):
                             return False
-                        if getattr(a, "kind", None) == "declared":
-                            n = owner_name(getattr(a, "owner", None))
+                        if _t_record_kind(a) in ("declared", "hypothesis"):
+                            n = owner_name(_t_owner_of(a))
                             if n:
                                 used.add(n)
-                elif getattr(s, "key", None) is None and not getattr(s, "children", ()):
+                elif _t_key_of(s) is None and not getattr(s, "children", ()):
                     return False
             elif tag == "axiom" and role != "definition":
                 return False
@@ -271,8 +365,8 @@ def poisson_requires(requires=None, chain=None):
 def _poisson_bivector_owner(o) -> bool:
     pi = getattr(o, "pi", None)
     deg = getattr(pi, "degree", None)
-    decl = getattr(o, "declarations", None) or ()
-    return (type(o).__name__ in ("PoissonStructure", "NambuPoissonStructure") and deg is not None
+    decl = _t_library_declarations(o) or ()
+    return (type(o) in (PoissonStructure, NambuPoissonStructure) and deg is not None
             and deg.as_int() == 2 and any(k in decl for k in POISSON_KEYS))
 
 
@@ -282,21 +376,25 @@ def unmodeled_assumption(requires=None, chain=None):
     UNSUPPORTED kind — a D-model must satisfy every used axiom, else a
     DISAGREE would be the model's fault. ``None`` when all are modeled."""
 
-    def judge(owner, rule):
+    def judge(owner, key, rule=""):
         if owner is not None and _poisson_bivector_owner(owner):
             return None
         if owner is not None and SEL.is_algebroid(owner):
             # the hierarchy axioms are modeled (select.py); any other
             # algebroid-owned assumption (package rules citing
             # bourbaki/courant theorems, projectors) is not
-            ax = SEL.axiom_of_rule(rule or "")
+            ax = SEL.axiom_of_key(key)  # the sealed key, never the display name (review M-4)
             return None if ax is not None else f"assumption[Algebroid:{(rule or '?').split(' (')[0][:40]}]"
         return f"assumption[{type(owner).__name__ if owner is not None else 'unowned'}]"
 
     if requires is not None:
         for a in requires:
-            if getattr(a, "kind", None) == "declared":
-                k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
+            if _t_record_kind(a) is None:
+                return "assumption[unrecognized record]"  # not a library requirement record (jacopy.core.trust)
+            if _t_record_kind(a) == "caller":
+                return "assumption[caller]"  # the caller's own rule: no model satisfies it by construction
+            if _t_record_kind(a) in ("declared", "hypothesis"):
+                k = judge(_t_owner_of(a), _t_key_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         return None
@@ -305,14 +403,18 @@ def unmodeled_assumption(requires=None, chain=None):
     stack = list(getattr(chain, "steps", chain))
     while stack:
         s = stack.pop()
-        if getattr(s, "role", None) == "assumption":
-            k = judge(getattr(s, "owner", None), getattr(s, "rule", ""))
+        if _t_step_role(s) == "assumption":
+            if _t_step_label(s) == "caller":
+                return "assumption[caller]"  # chain path = requires path
+            k = judge(_t_owner_of(s), _t_key_of(s), getattr(s, "rule", ""))
             if k:
                 return k
         cited = getattr(s, "cites", None)
         for a in getattr(cited, "requires", ()) if cited is not None else ():
-            if getattr(a, "kind", None) == "declared":
-                k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
+            if _t_record_kind(a) == "caller":
+                return "assumption[caller]"
+            if _t_record_kind(a) in ("declared", "hypothesis"):
+                k = judge(_t_owner_of(a), _t_key_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         stack.extend(getattr(s, "children", ()))
@@ -435,7 +537,33 @@ def _op_lower(e, ub) -> int:
 
 def _tm_object(e) -> bool:
     b = getattr(e, "bundle", None)
-    return b is None or (getattr(b, "is_tangent", False) and b.dim is None)
+    return b is None or is_tangent_bundle(b)  # TM in every dimension flavour (one bundle)
+
+
+def _fixed_tm_dims(exprs) -> set:
+    """The dimensions the equation's TANGENT bundles fix (a ``TM`` with a
+    declared ``dim``; the plain ``TM`` fixes none). TM in every dimension
+    flavour is ONE bundle (the library's typing, operand.same_bundle), so
+    a fixed dimension ``d`` is the dimension of the manifold: the models
+    are drawn on ``R^d`` exactly. Read from the nodes' own bundle fields
+    (no engine predicate)."""
+    dims, seen, stack = set(), set(), list(exprs)
+    while stack:
+        e = stack.pop()
+        if id(e) in seen or len(seen) > MAX_NODES:
+            continue
+        seen.add(id(e))
+        for holder in (e, getattr(e, "carrier", None), getattr(e, "range_", None)):
+            try:
+                b = getattr(holder, "bundle", None)
+            except Exception as exc:  # noqa: BLE001 — a property may refuse
+                if caller_interrupt(exc):
+                    raise  # the caller's interrupt passes (jacopy.core.interrupt: no engine import in the oracle)
+                b = None
+            if is_tangent_bundle(b) and b.dim is not None:
+                dims.add(b.dim)
+        stack.extend(_subexprs(e))
+    return dims
 
 
 def max_exterior_degree(exprs, assign, tm_only: bool = False) -> int:
@@ -532,24 +660,25 @@ def _make_model(n, seed, s, *, families, assign, label, plan, fams, need):
     """A model of ``R^n`` with the algebroid structures ``fams``
     (``{name: (family, r)}``, structures drawn from the seed pool and
     self-checked) and the plan's other bundles."""
-    structures, bundles, anchors = {}, {}, {}
+    structures, bundles, anchors, declared = {}, BundleMap(), {}, {}  # bundles keyed by library identity
     if plan is not None:
         for name, (fam, r) in fams.items():
             info = plan.algebroids[name]
             structures[name] = build_structure(fam, n, r, seed % POOL)
             bundles[info["bundle"]] = (r, name)
             anchors[name] = info["anchor"]
+            declared[name] = frozenset(info.get("declared", ()))
         for b, name in plan.bundles.items():
             if b not in bundles:
                 bundles[b] = (getattr(b, "dim", None) or max(3, need), None)
     return AlgebroidModel(n, seed, bivectors=families, degrees=assign, label=label, sample=s,
-                          structures=structures, bundles=bundles, anchors=anchors)
+                          structures=structures, bundles=bundles, anchors=anchors, declared=declared)
 
 
 def _index_dims(plan, model):
     dims = {}
     for lab, b in (plan.free_labels if plan is not None else {}).items():
-        if b is None or (getattr(b, "is_tangent", False) and b.dim is None):
+        if b is None or is_tangent_bundle(b):
             dims[lab] = model.n
         else:
             dims[lab] = model.rank(b)
@@ -557,7 +686,7 @@ def _index_dims(plan, model):
 
 
 def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, deadline, goal, label="",
-         plan=None, override=None):
+         plan=None, override=None, fixed_n=None):
     """Evaluate in every (degree assignment × model spec × free-index
     assignment). Returns ``(witnesses, models, value_reading_holds,
     operator_reading_holds)``; raises Unsupported/Budget. Where a model
@@ -579,6 +708,10 @@ def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, d
         if plan is not None:
             # E-degrees bound the rank r (select.py), not n = dim M
             n = max(3, max_exterior_degree((lhs, rhs), assign, tm_only=True) + 1)
+        if fixed_n is not None:
+            # dim M is declared: the manifold IS R^d (a form above degree d
+            # vanishes there, truly)
+            n = fixed_n
         if plan is not None and plan.algebroids:
             specs = plan.model_specs(n, need, samples, override)
         else:
@@ -589,7 +722,8 @@ def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, d
             model = _make_model(nm, seed, s, families=families, assign=assign, label=label, plan=plan,
                                 fams=fams, need=need)
             dims = _index_dims(plan, model)
-            for ia in SEL.index_assignments(plan.free_labels if plan is not None else {}, dims, seed):
+            for ia in SEL.index_assignments(plan.free_labels if plan is not None else {}, dims, seed,
+                                            plan.label_bases if plan is not None else None):
                 eq, lv, rv, amb = _evaluate(lhs, rhs, model, registry, "value", deadline, ia)
                 desc = model.describe() + (f" indices {ia}" if ia else "")
                 models.append(desc)
@@ -622,7 +756,10 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
     t0 = time.monotonic()
     deadline = t0 + timeout
     goal = f"{lhs._repr_inner()} = {rhs._repr_inner()}"
-    base = dict(lhs=lhs._repr_inner(), rhs=rhs._repr_inner(), seed=seed, source=source, nodeid=nodeid)
+    hyps = SEL.algebroid_hypotheses(requires, chain)
+    base = dict(lhs=lhs._repr_inner(), rhs=rhs._repr_inner(), seed=seed, source=source, nodeid=nodeid,
+                # an AGREE under hypotheses is conditional on them (review K-67)
+                assumed_hypotheses=sorted(f"{ax} ({name})" for name, axs in hyps.items() for ax in axs))
     if lhs == rhs:
         return OracleReport(AGREE, detail="trivial (syntactically identical)", elapsed=time.monotonic() - t0, **base)
     names, nambu, dvars, atoms, lowering, count = scan(lhs, rhs)
@@ -648,17 +785,38 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
                             elapsed=time.monotonic() - t0, **base)
     if not plan.active:
         plan = None
+    fixed = _fixed_tm_dims((lhs, rhs))
+    fixed_n = next(iter(fixed)) if len(fixed) == 1 else None
+    reason = None
+    if len(fixed) > 1:
+        reason = ("TM[two fixed dimensions]", f"dim M declared as {sorted(fixed)}")
+    elif fixed_n is not None and not (1 <= fixed_n <= MAX_DIM):
+        reason = ("dimension", f"dim M = {fixed_n} outside 1..{MAX_DIM}")
+    elif fixed_n is not None and plan is not None and plan.algebroids:
+        # an algebroid family may need dim M > d (ranks n+1, 2n): not modelled
+        reason = ("TM[fixed dim with algebroids]", f"dim M = {fixed_n}")
+    if reason is not None:
+        return OracleReport(UNSUPPORTED, unsupported_type=reason[0], unsupported_path=(), detail=reason[1],
+                            elapsed=time.monotonic() - t0, **base)
     declared = {n for n, ok in (info or {}).items() if ok}
+    try:
+        pi_keys = structure_bivector_keys((lhs, rhs), owners)
+    except Unsupported as exc:
+        return OracleReport(UNSUPPORTED, unsupported_type=exc.kind, unsupported_path=exc.path, detail=exc.detail,
+                            elapsed=time.monotonic() - t0, **base)
+    # the model's families are keyed by the bivector's IDENTITY (its atom key),
+    # one per name (structure_bivector_keys)
     families = {}
     for n in names | declared:
-        families[n] = "poisson" if n in declared else "generic"
+        if n in pi_keys:
+            families[pi_keys[n]] = "poisson" if n in declared else "generic"
     assign_txt = []
     if dvars:
         rng = degree_range(lowering)
         k = len(rng) ** len(dvars)
         assign_txt = [f"{v}∈{{{rng[0]}..{rng[-1]}}}" for v in sorted(dvars)] + [f"full product, {k} assignment(s)"]
     run = dict(registry=registry, families=families, samples=samples, dvars=dvars, lowering=lowering, goal=goal,
-               plan=plan)
+               plan=plan, fixed_n=fixed_n)
     try:
         witnesses, models, v_all, o_all = _run(lhs, rhs, base_seed=seed, deadline=deadline, **run)
     except Unsupported as exc:
@@ -716,7 +874,9 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
             if n in used:
                 continue
             fam = dict(families)
-            fam[n] = "counter"
+            if n not in pi_keys:
+                continue  # a name with no structure bivector to draw (no model value to vary)
+            fam[pi_keys[n]] = "counter"
             try:
                 w3, m3, v3, o3 = _run(lhs, rhs, base_seed=seed + 7, deadline=deadline,
                                       label="counter-model", **dict(run, families=fam, samples=1))

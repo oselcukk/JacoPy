@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, List, Optional, Tuple
 
 from jacopy.core.expr import Expr
+from jacopy.core.order import structural_key
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import ExpansionEngine
 
@@ -155,7 +156,10 @@ def diagnose(
     seen: set = set()
     for rule in _RULES:
         for hint in rule(residual, registry, engine):
-            key = (hint.category, repr(hint.location))
+            # the location's structural identity (an Expr), not its text:
+            # two different stalls that print alike are two hints
+            loc = hint.location
+            key = (hint.category, structural_key(loc) if isinstance(loc, Expr) else repr(loc))
             if key in seen:
                 continue
             seen.add(key)

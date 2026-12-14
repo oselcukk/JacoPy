@@ -7,7 +7,11 @@ anchor morphism; on 1-forms the Lie theorem). Here the failures are
 QUANTIFIED: each broken Cartan relation equals an exact combination
 of the
 predator ``𝒫_ρ(u,v) = [ρu, ρv]_Lie − ρ([u,v])`` and the Jacobiator
-``𝒥(u,v,w)`` — the two diagnosis nodes of the algebroid layer become the
+``𝒥(u,v,w)`` (**sign:** this ``𝒫`` follows the source's convention, according
+to the source's definition as recorded here; it is the NEGATIVE of the
+library's :class:`~jacopy.central.algebroid.operators.Predator` node
+``P_ρ(u,v) = ρ([u,v]) − [ρu, ρv]_Lie``, and every builder below states
+``𝒫`` as ``−P_ρ``, see :func:`_P`) — the two diagnosis nodes of the algebroid layer become the
 CURVATURE of the calculus. On functions (A.7):
 
     ℒ_u ℒ_v f − ℒ_v ℒ_u f − ℒ_{[u,v]} f = 𝒫(u,v)(f),
@@ -64,7 +68,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import ProofResult, prover
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects.interior import Interior
 from jacopy.central.algebroid.calculus import _engine, d_E, lie_E
@@ -84,13 +88,15 @@ def _iota(u: Expr, x: Expr) -> Expr:
 
 
 def _prove(alg, node, registry, engine, max_steps):
-    return ExpandAndSimplify().prove(
+    """THE proof entry on ``node = 0`` (a ProofResult; the kernel decides)."""
+    from jacopy.proof.result import prove as _kernel_prove
+
+    return _kernel_prove(
         node,
         Integer(0),
         registry=registry,
-        engine=engine
-        if engine is not None
-        else _engine(alg, registry),
+        engine=engine if engine is not None else _engine(alg, registry),
+        method=ExpandAndSimplify(),
         max_steps=max_steps,
     )
 
@@ -100,6 +106,7 @@ def _prove(alg, node, registry, engine, max_steps):
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_defect_lie_lie_on_functions(
     alg: Algebroid,
     u: Expr,
@@ -109,7 +116,7 @@ def prove_defect_lie_lie_on_functions(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 4096,
-) -> ProofChain:
+) -> ProofResult:
     """(A.7)-1: the ``[ℒ,ℒ]`` commutator defect on functions IS the
     predator."""
     node = Sum(
@@ -121,6 +128,7 @@ def prove_defect_lie_lie_on_functions(
     return _prove(alg, node, registry, engine, max_steps)
 
 
+@prover()
 def prove_defect_d_squared_on_functions(
     alg: Algebroid,
     u: Expr,
@@ -130,7 +138,7 @@ def prove_defect_d_squared_on_functions(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 4096,
-) -> ProofChain:
+) -> ProofResult:
     """(A.7)-2: ``(d_E d_E f)(u,v) = 𝒫(u,v)(f)`` — the quantitative
     version of the ``d² = 0 ⟺ morphism`` theorem."""
     node = Sum(
@@ -145,6 +153,7 @@ def prove_defect_d_squared_on_functions(
     return _prove(alg, node, registry, engine, max_steps)
 
 
+@prover()
 def prove_defect_lie_d_on_functions(
     alg: Algebroid,
     u: Expr,
@@ -154,7 +163,7 @@ def prove_defect_lie_d_on_functions(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 4096,
-) -> ProofChain:
+) -> ProofResult:
     """(A.7)-3: ``(ℒ_u d_E f)(v) − (d_E ℒ_u f)(v) = 𝒫(u,v)(f)``."""
     node = Sum(
         Pairing(Act(lie_E(alg, u), d_E(alg, f)), v),
@@ -169,6 +178,7 @@ def prove_defect_lie_d_on_functions(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_defect_lie_lie_on_one_forms(
     alg: Algebroid,
     mu: Expr,
@@ -179,7 +189,7 @@ def prove_defect_lie_lie_on_one_forms(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.5)-1: on a 1-form, the ``[ℒ,ℒ]`` defect gains the
     Jacobiator: ``𝒫(u,v)(ι_wμ) − μ(𝒥(u,v,w))``."""
     node = Sum(
@@ -202,6 +212,7 @@ def prove_defect_lie_lie_on_one_forms(
     return _prove(alg, node, registry, engine, max_steps)
 
 
+@prover()
 def prove_defect_d_squared_on_one_forms(
     alg: Algebroid,
     mu: Expr,
@@ -212,7 +223,7 @@ def prove_defect_d_squared_on_one_forms(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.5)-2: ``(d_E d_E μ)(u,v,w)`` equals the alternating
     predator sum minus ``μ(𝒥(u,v,w))``.
 
@@ -241,6 +252,7 @@ def _S(alg: Algebroid, a: Expr, b: Expr) -> Expr:
     return Sum(alg.bracket(a, b), alg.bracket(b, a))
 
 
+@prover()
 def prove_defect_d_squared_on_one_forms_general(
     alg: Algebroid,
     mu: Expr,
@@ -251,7 +263,7 @@ def prove_defect_d_squared_on_one_forms_general(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.5)-2 for ANY ℝ-bilinear bracket (ordered Palais evaluation,
     no declarations):
 
@@ -269,14 +281,11 @@ def prove_defect_d_squared_on_one_forms_general(
     and bundle): declared rules such as ``J → 0`` would otherwise fire
     on one side only. It then holds in every declared context.
 
-    COUPLING (pinned by a test): this relies on
-    ``IntrinsicDDefinition`` recognizing a ``d`` by its CALCULUS NAME
-    only (``Cartan-<alg.name>``). The copy's ``d`` is structurally a
-    different node whenever ``alg`` declares ``antisymmetric`` (the
-    skew flag is part of its key), yet the copy's Palais rule must
-    still unroll ``alg``'s ``d``; the copy's bracket/anchor nodes are
-    identical by name. If ``d`` matching ever becomes key-based, pass
-    an ``engine`` explicitly."""
+    The copy keeps ``alg``'s antisymmetry declaration (when made): a
+    calculus' ``d`` is recognized by its calculus name AND its alternation
+    (:func:`~jacopy.central.calculus.bracket_calculus.belongs_to`), so the
+    copy's Palais rule unrolls ``alg``'s ``d`` only when both are equally
+    skew; the copy's bracket/anchor nodes are identical by name."""
     node = Sum(
         MultiEval(
             d_E(alg, d_E(alg, mu)),
@@ -293,15 +302,17 @@ def prove_defect_d_squared_on_one_forms_general(
         Pairing(mu, _S(alg, v, alg.bracket(u, w))),
     )
     if engine is None:
-        from jacopy.central.algebroid.context import algebroid
+        from jacopy.central.algebroid.context import Algebroid
 
-        bare = algebroid(
-            alg.name, alg.bundle, anchor_name=alg.anchor_name, declare=()
-        )
-        engine = _engine(bare, registry)
+        # the copy keeps alg's ALTERNATION (its d is alg's d: belongs_to tells a
+        # same-named calculus' d apart by its skewness, K-SAG F25G S-20 / A-1);
+        # every other declaration (J → 0, …) is left out
+        keep = ("antisymmetric",) if alg.declares("antisymmetric") else ()
+        engine = _engine(Algebroid.declaring(alg, *keep), registry)
     return _prove(alg, node, registry, engine, max_steps)
 
 
+@prover()
 def prove_defect_lie_d_on_one_forms(
     alg: Algebroid,
     mu: Expr,
@@ -312,7 +323,7 @@ def prove_defect_lie_d_on_one_forms(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.5)-3: ``(ℒ_u d_E μ − d_E ℒ_u μ)(v,w) = 𝒫(u,v)(ι_wμ) −
     𝒫(u,w)(ι_vμ) − μ(𝒥(u,v,w))``."""
     node = Sum(
@@ -342,6 +353,7 @@ def prove_defect_lie_d_on_one_forms(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_defect_calculus_condition_two(
     alg: Algebroid,
     eta: Expr,
@@ -352,7 +364,7 @@ def prove_defect_calculus_condition_two(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.8)-1: ``(ℒ_u d_E ι_w η − d_E ι_{[u,w]} η −
     d_E ι_w ℒ_u η)(v) = 𝒫(u,v)(ι_w η)``."""
     node = Sum(
@@ -378,6 +390,7 @@ def prove_defect_calculus_condition_two(
     return _prove(alg, node, registry, engine, max_steps)
 
 
+@prover()
 def prove_defect_calculus_condition_three(
     alg: Algebroid,
     omega: Expr,
@@ -388,7 +401,7 @@ def prove_defect_calculus_condition_three(
     registry: Optional[PropertyRegistry] = None,
     engine=None,
     max_steps: int = 8192,
-) -> ProofChain:
+) -> ProofResult:
     """(A.8)-2: ``(ℒ_w d_E ι_v ω − d_E ι_w d_E ι_v ω)(u) =
     𝒫(w,u)(ι_v ω)``."""
     node = Sum(

@@ -51,7 +51,7 @@ class TestCoframeRecombination:
             Product(
                 Act(E.anchor(fr.field("s")), f),
                 LocalityOperator(
-                    E.name, fr.dual().field("s"), u, v
+                    E, fr.dual().field("s"), u, v
                 ),
             ),
         )
@@ -92,7 +92,7 @@ class TestModifiedTorsion:
         first, second = prove_modified_torsion_tensorial(
             E, nabla, fr, u, v, f, registry=reg
         )
-        assert first.steps and second.steps
+        assert first.require().steps and second.require().steps
 
     def test_unmodified_pseudo_still_fails(self, setup):
         """The bare T⁰ (no correction) stays non-tensorial even with
@@ -121,7 +121,7 @@ class TestProjectedCurvature:
         P = locality_projector(E)
         chain = prove_projected_curvature_first_slot(
             E, nabla, fr, P, u, v, w, f, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_last_slot_under_morphism(self, setup):
@@ -138,7 +138,7 @@ class TestProjectedCurvature:
         P = locality_projector(E)
         chain = prove_projected_curvature_last_slot(
             E, nabla, fr, P, u, v, w, f, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_last_slot_honest_without_morphism(self, setup):
@@ -147,7 +147,7 @@ class TestProjectedCurvature:
         with pytest.raises(ProofFailure):
             prove_projected_curvature_last_slot(
                 E, nabla, fr, P, u, v, w, f, registry=reg
-            )
+            ).require()
 
     def test_requires_projector_type(self, setup):
         reg, f, E, u, v, w, nabla, fr = setup
@@ -171,7 +171,7 @@ class TestGeneralizedRicciIdentity:
         P = locality_projector(E)
         assert prove_generalized_ricci_identity(
             E, nabla, fr, P, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_anomaly_needed(self, setup):
         """Dropping the (1−𝒫) anomaly must break the identity —

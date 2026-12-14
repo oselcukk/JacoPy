@@ -37,6 +37,11 @@ class EndoVF(Derivation):
     vector field itself: degree-0 derivation, wedge degree 1."""
 
     __slots__ = ("_endo_name", "_arg", "_inverted")
+    linear_edges = ((0, "any"),)
+
+    #: Parametric value: (endomorphism, X, inverted) is the identity, the
+    #: display is spelled from it (K1-16).
+    display_name_is_identity = False
 
     def __init__(
         self, name: str, X: Expr, *, inverted: bool = False
@@ -69,12 +74,16 @@ class EndoVF(Derivation):
     def rewritable_slots(self):
         return (self._arg,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, X: Expr) -> "EndoVF":
-        return EndoVF(self._endo_name, X, inverted=self._inverted)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EndoVF(self._endo_name, X, inverted=self._inverted))
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._endo_name,
             self._arg,
@@ -88,6 +97,7 @@ class EndoForm(Atom):
     Degree follows the argument."""
 
     __slots__ = ("_endo_name", "_arg", "_inverted", "_degree_cache")
+    linear_edges = ((0, "any"),)
 
     def __init__(
         self, name: str, omega: Expr, *, inverted: bool = False
@@ -136,9 +146,11 @@ class EndoForm(Atom):
         return (self._arg,)
 
     def with_slots(self, omega: Expr) -> "EndoForm":
-        return EndoForm(
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EndoForm(
             self._endo_name, omega, inverted=self._inverted
-        )
+        ))
 
     def _key(self) -> Any:
         return (
@@ -170,30 +182,45 @@ class EndoLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _splits(self, arg: Expr) -> bool:
-        from jacopy.central.calculus.scalars import (
-            is_scalar_function,
-        )
+    def _split(self, arg: Expr):
+        from jacopy.central.calculus.scalars import slot_split
 
+        # THE slot pull-out: a zero factor stays, and a product of scalars only has nothing to pull
+        # out of (T2a K7: m(f·g) became f·g·m(()); the map's one slot leads (MERGE-F26-OC fix
+        # round 2, items 1 and 3)
+        return slot_split(arg, self._registry, passes=(), anywhere=True)
+
+    def _splits(self, arg: Expr) -> bool:
         if isinstance(arg, (Sum, Neg)) or arg == Integer(0):
             return True
-        if isinstance(arg, Product) and len(arg.children) >= 2:
-            return any(
-                is_scalar_function(c, self._registry)
-                for c in arg.children
-            )
-        return False
+        return self._split(arg) is not None
 
-    def matches(self, expr: Expr) -> bool:
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration (a sum, a negation and the zero move nothing)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, (EndoVF, EndoForm)):
+            return ()
+        split = self._split(expr.arg)
+        if split is None:
+            return ()
+        scalar, _ = split
+        return slot_pull_requirements(expr.arg, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                      passes=(), registry=self._registry)
+
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(
             expr, (EndoVF, EndoForm)
         ) and self._splits(expr.arg)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import (
-            is_scalar_function,
-        )
-
         arg = expr.arg
         if arg == Integer(0):
             return Integer(0)
@@ -201,18 +228,8 @@ class EndoLinearityDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in arg.children))
         if isinstance(arg, Neg):
             return Neg(expr.with_slots(arg.arg))
-        scalars = [
-            c
-            for c in arg.children
-            if is_scalar_function(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in arg.children
-            if not is_scalar_function(c, self._registry)
-        ]
-        core = rest[0] if len(rest) == 1 else Product(*rest)
-        return Product(*scalars, expr.with_slots(core))
+        scalar, core = self._split(arg)
+        return Product(scalar, expr.with_slots(core))
 
 
 class EndoInverseDefinition(Definition):
@@ -223,7 +240,14 @@ class EndoInverseDefinition(Definition):
     name = "endomorphism inverse: m⁻¹(m(x)) = x = m(m⁻¹(x))"
     anchor = (EndoVF, EndoForm)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, (EndoVF, EndoForm)):
             return False
         inner = expr.arg

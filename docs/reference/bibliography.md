@@ -11,6 +11,8 @@ A field that none of the available sources provides is printed as
 
 Asakawa, T., Muraki, H., Sasa, S., & Watamura, S. (2015). Poisson-generalized geometry and R-flux. *International Journal of Modern Physics A*, *30*, Article 1550097. [issue, DOI not in source] arXiv:1408.2649
 
+Cannas da Silva, A. (2006). *Lectures on symplectic geometry* (Lecture Notes in Mathematics, Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]
+
 Çatal-Özer, A., Dereli, T., & Doğan, K. (2022). *Pre-metric-Bourbaki algebroids: Cartan calculus for M-theory* (arXiv:2210.00548). arXiv. https://doi.org/10.48550/arXiv.2210.00548
 
 Çatal-Özer, A., Doğan, K., & Yetişmişoğlu, C. (2024). Drinfel’d double of bialgebroids for string and M theories: Dual calculus framework. *Journal of High Energy Physics*, *2024*(7), Article 030. https://doi.org/10.1007/JHEP07(2024)030
@@ -23,9 +25,15 @@ Dereli, T., & Doğan, K. (2023). ‘Anti-commutable’ local pre-Leibniz algebro
 
 Grabowski, J., & Marmo, G. (2001). Non-antisymmetric versions of Nambu-Poisson and algebroid brackets. *Journal of Physics A: Mathematical and General*, *34*, 3803–3809. [issue, DOI not in source]
 
-Kosmann-Schwarzbach, Y. (2004). Derived brackets. *Letters in Mathematical Physics*, *69*, 61. [issue, last page, DOI not in source] arXiv:math/0312524
+Kosmann-Schwarzbach, Y. (2004). Derived brackets. *Letters in Mathematical Physics*, *69*, 61–87. [issue not in source] https://doi.org/10.1007/s11005-004-0608-8
+
+Kosmann-Schwarzbach, Y. (2008). Poisson manifolds, Lie algebroids, modular classes: A survey. *SIGMA*, *4*, Article 005. https://doi.org/10.3842/SIGMA.2008.005
 
 Liu, Z.-J., Weinstein, A., & Xu, P. (1997). Manin triples for Lie bialgebroids. *Journal of Differential Geometry*, *45*, 547–574. [issue, DOI not in source] arXiv:dg-ga/9508013
+
+Marle, C.-M. (2008). Calculus on Lie algebroids, Lie groupoids and Poisson manifolds. *Dissertationes Mathematicae*, *457*. [pages, DOI not in source] arXiv:0806.0919
+
+McMillan, A. F. (2011). *On embedding singular Poisson spaces* [Doctoral dissertation, University of California, Berkeley]. arXiv. https://doi.org/10.48550/arXiv.1108.2207
 
 Roytenberg, D. (1999). *Courant algebroids, derived brackets and even symplectic supermanifolds* [Doctoral dissertation, University of California, Berkeley]. arXiv. https://doi.org/10.48550/arXiv.math/9910078
 
@@ -43,6 +51,27 @@ Rathnayake, T., Vig, S., Granger, B. E., Muller, R. P., Bonazzi, F.,
 Gupta, H., Vats, S., Johansson, F., Pedregosa, F., … Scopatz, A.
 (2017). SymPy: Symbolic computing in Python. *PeerJ Computer Science*,
 *3*, e103. https://doi.org/10.7717/peerj-cs.103
+
+## Algorithms
+
+The index canonicalization kernel `jacopy/algorithms/perm_canon.py`
+(slot and dummy symmetries; Schreier–Sims stabilizer chains and the
+Butler–Portugal double-coset representative) was written from these
+works. They are cited in the module docstrings only and are not in the
+reference table of `jacopy/bibliography.py`, so they are not rendered
+under proofs.
+
+Butler, G. (1991). *Fundamental algorithms for permutation groups* (Lecture Notes in Computer Science, Vol. 559). Springer. https://doi.org/10.1007/3-540-54955-2
+
+Manssur, L. R. U., Portugal, R., & Svaiter, B. F. (2002). Group-theoretic approach for symbolic tensor manipulation. *International Journal of Modern Physics C*, *13*(7), 859–879. https://doi.org/10.1142/S0129183102004571
+
+Martín-García, J. M. (2008). xPerm: Fast index canonicalization for tensor computer algebra. *Computer Physics Communications*, *179*(8), 597–603. https://doi.org/10.1016/j.cpc.2008.05.009
+
+SymPy's `sympy.combinatorics.tensor_can` (BSD licence, Copyright (c)
+2006-2023 SymPy Development Team) was read for the conventions and the
+variant of the double-coset algorithm it documents; JacoPy's kernel does
+not import SymPy, and the tests use it only as an independent oracle
+(see the SymPy entry under "Software").
 
 ## Abbreviations used in the code
 
@@ -72,14 +101,26 @@ Docstrings and step sources refer to the works by short aliases:
 * **Asakawa, Muraki, Sasa and Watamura (2015).** The equation and
   section numbers that the code cites from this paper have not been
   verified.
-* **"The E6 paper".** Some code comments (in
+* **Cannas da Silva (2006).** Read in the author's revision of January
+  2006; the year 2006 is that of this revision, not of the printed
+  edition. The printed Lecture Notes in Mathematics edition (its year,
+  ISBN, DOI and page numbers) was not seen, so it is cited by section
+  and definition number only.
+* **Marle (2008).** The journal reference is the author-supplied one on
+  the arXiv abstract page; the page and section numbers cited from it
+  are those of arXiv v3.
+* **McMillan (2011)** is a doctoral dissertation, not a refereed journal
+  article.
+* **Unpublished manuscript.** Some code comments (in
   `central/objects/multivector_interior.py`, `research/block_matrix.py`,
   `packages/drinfeld/examples.py` and
   `packages/generalized/exceptional_double.py`,
-  `exceptional_rotation.py`, `frame_evaluation.py`) and notebooks cite equations
-  (4.10)–(4.15) of a source referred to as "the E6 paper". Its
-  bibliographic data has not yet been identified, so it has no entry
-  above; these equation numbers are not those of Çatal-Özer, Doğan and
+  `exceptional_rotation.py`, `frame_evaluation.py`) and the example
+  notebooks `bracket_twist_walkthrough.ipynb` and
+  `bracket_twist_research_interface.ipynb` cite equations
+  (4.10)–(4.15) of an unpublished manuscript (in preparation), written
+  "manuscript Eq. (…)". It has no entry above, and these equation
+  numbers are unverified; they are not those of Çatal-Özer, Doğan and
   Yetişmişoğlu (2025).
 
 ## Rendering a reference yourself

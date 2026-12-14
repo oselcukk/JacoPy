@@ -55,17 +55,17 @@ class TestStandardDouble:
 
     def test_right_leibniz_form(self, setup):
         reg, f, U, V, _, Y, om, et, _ = setup
-        chain, _ = prove_dorfman_right_leibniz_form(
+        chain = prove_dorfman_right_leibniz_form(
             U, om, V, et, f, [Y], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_symmetric_part_is_exact(self, setup):
         """[e₁,e₂] + [e₂,e₁] = (0, d⟨e₁,e₂⟩₊)."""
         reg, f, U, V, _, Y, om, et, _ = setup
-        chain, _ = prove_dorfman_symmetric_part(
+        chain = prove_dorfman_symmetric_part(
             U, om, V, et, f, [Y], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_leibniz_jacobi_form(self, setup):
@@ -73,9 +73,10 @@ class TestStandardDouble:
         Leibniz-Jacobi, form component (92 steps, cited
         VF-Jacobi)."""
         reg, f, U, V, W, Y, om, et, mu = setup
-        chain, used = prove_dorfman_jacobi_form(
+        _res = prove_dorfman_jacobi_form(
             U, om, V, et, W, mu, f, [Y], registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert used  # VF-Jacobi instances entered as citations
 
@@ -104,27 +105,28 @@ class TestHigherDegreeDouble:
         reg, f, U, V, _, _, _, _, _ = setup
         Y1, Y2 = vector_fields("Z1 Z2")
         om2, et2 = forms("Ω2 H2", degree=2)
-        chain, _ = prove_dorfman_symmetric_part(
+        chain = prove_dorfman_symmetric_part(
             U, om2, V, et2, f, [Y1, Y2], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p2_right_leibniz(self, setup):
         reg, f, U, V, _, _, _, _, _ = setup
         Y1, Y2 = vector_fields("Z1 Z2")
         om2, et2 = forms("Ω2 H2", degree=2)
-        chain, _ = prove_dorfman_right_leibniz_form(
+        chain = prove_dorfman_right_leibniz_form(
             U, om2, V, et2, f, [Y1, Y2], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p2_jacobi(self, setup):
         reg, f, U, V, W, _, _, _, _ = setup
         Y1, Y2 = vector_fields("Z1 Z2")
         om2, et2, mu2 = forms("Ω2 H2 M2", degree=2)
-        chain, used = prove_dorfman_jacobi_form(
+        _res = prove_dorfman_jacobi_form(
             U, om2, V, et2, W, mu2, f, [Y1, Y2], registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
 
 
@@ -139,7 +141,7 @@ class TestPoissonDoubleTheorems:
         P = poisson_structure()
         chain = prove_poisson_double_symmetric_part_form(
             P, U, om, V, et, [Y], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_symmetric_part_vec(self, setup):
@@ -148,7 +150,7 @@ class TestPoissonDoubleTheorems:
         P = poisson_structure()
         chain = prove_poisson_double_symmetric_part_vec(
             P, U, om, V, et, ga, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_right_leibniz_form(self, setup):
@@ -156,7 +158,7 @@ class TestPoissonDoubleTheorems:
         P = poisson_structure()
         chain = prove_poisson_double_right_leibniz_form(
             P, U, om, V, et, f, [Y], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_right_leibniz_vec(self, setup):
@@ -168,7 +170,7 @@ class TestPoissonDoubleTheorems:
         P = poisson_structure()
         chain = prove_poisson_double_right_leibniz_vec(
             P, U, om, V, et, f, ga, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_anchor_is_sum_of_anchors(self, setup):
@@ -213,7 +215,7 @@ class TestNambuDoubleTheorems:
         reg, f, h, U, V, om, et, slots, N = self._setup(2)
         chain = prove_nambu_double_symmetric_part_vec(
             N, U, om, V, et, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p2_symmetric_part_form(self):
@@ -224,7 +226,7 @@ class TestNambuDoubleTheorems:
         reg, f, h, U, V, om, et, slots, N = self._setup(2)
         chain = prove_nambu_double_symmetric_part_form(
             N, U, om, V, et, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p2_right_leibniz_vec(self):
@@ -235,7 +237,7 @@ class TestNambuDoubleTheorems:
         reg, f, h, U, V, om, et, slots, N = self._setup(2)
         chain = prove_nambu_double_right_leibniz_vec(
             N, U, om, V, et, f, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p2_right_leibniz_form(self):
@@ -246,7 +248,7 @@ class TestNambuDoubleTheorems:
         reg, f, h, U, V, om, et, slots, N = self._setup(2)
         chain = prove_nambu_double_right_leibniz_form(
             N, U, om, V, et, f, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_p1_gz_vanishes_by_alternation(self):
@@ -260,5 +262,5 @@ class TestNambuDoubleTheorems:
         reg, f, h, U, V, om, et, slots, N = self._setup(1)
         chain = prove_nambu_double_symmetric_part_form(
             N, U, om, V, et, slots, registry=reg
-        )
+        ).require()
         assert chain.steps

@@ -72,7 +72,7 @@ print(f"closed in {len(chain.steps)} steps")
 ```
 
 ```text
-closed in 6 steps
+closed in 4 steps
 ```
 
 ## Reading the chain
@@ -85,28 +85,22 @@ jacopy.print_chain(chain)
 ```
 
 ```text
-Proof (6 steps)
-├── [bracket orientation: [B, A] = −[A, B], [A, A] = 0] (theorem) [X,(f * Y)]_VF
-│   → -[(f * Y),X]_VF , apply theorem: bracket orientation: [B, A] = −[A, B], 
-│   [A, A] = 0
-├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) 
-│   [X,Y]_VF(g) → X(Y(g)) - Y(X(g)) , apply definition: Lie bracket definition: 
-│   [X, Y](f) = X(Y(f)) - Y(X(f))
-├── [product-rule] (-[(f * Y),X]_VF)(g) - (X(f) * Y(g) + f * (X(Y(g)) - 
-│   Y(X(g)))) → -[(f * Y),X]_VF(g) - (X(f) * Y(g) + f * (X(Y(g)) - Y(X(g)))) , 
-│   graded Leibniz + linearity
-├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) [(f * 
-│   Y),X]_VF(g) → (f * Y)(X(g)) - X((f * Y)(g)) , apply definition: Lie bracket 
+Proof (4 steps)
+├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) [X,(f *
+│   Y)]_VF(g) → X((f * Y)(g)) - (f * Y)(X(g)) , apply definition: Lie bracket
 │   definition: [X, Y](f) = X(Y(f)) - Y(X(f))
-├── [product-rule] -((f * Y)(X(g)) - X((f * Y)(g))) - (X(f) * Y(g) + f * 
-│   (X(Y(g)) - Y(X(g)))) → -(f * Y(X(g)) - (X(f) * Y(g) + f * X(Y(g)))) - (X(f) 
-│   * Y(g) + f * (X(Y(g)) - Y(X(g)))) , graded Leibniz + linearity
-└── [simplify] -(f * Y(X(g)) - (X(f) * Y(g) + f * X(Y(g)))) - (X(f) * Y(g) + f *
+├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition)
+│   [X,Y]_VF(g) → X(Y(g)) - Y(X(g)) , apply definition: Lie bracket definition:
+│   [X, Y](f) = X(Y(f)) - Y(X(f))
+├── [product-rule] (X((f * Y)(g)) - (f * Y)(X(g))) - (X(f) * Y(g) + f * (X(Y(g))
+│   - Y(X(g)))) → ((X(f) * Y(g) + f * X(Y(g))) - f * Y(X(g))) - (X(f) * Y(g) + f
+│   * (X(Y(g)) - Y(X(g)))) , graded Leibniz + linearity
+└── [simplify] ((X(f) * Y(g) + f * X(Y(g))) - f * Y(X(g))) - (X(f) * Y(g) + f *
     (X(Y(g)) - Y(X(g)))) → 0 , canonical-form pipeline
 ```
 
-The proof expands the bracket with its definition $[A,B](h) = A(B(h)) - B(A(h))$,
-distributes the derivatives with the product rule, and the final `simplify` step
+The proof expands the bracket with its definition
+$[A,B](h) = A(B(h)) - B(A(h))$, distributes the derivatives with the product rule, and the final `simplify` step
 cancels the remaining terms. Each step also carries a *role*, which records what
 kind of justification it uses:
 
@@ -116,24 +110,22 @@ for i, step in enumerate(chain.steps, 1):
 ```
 
 ```text
-1 theorem | bracket orientation: [B, A] = −[A, B], [A, A] = 0
+1 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
 2 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
 3 None | product-rule
-4 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
-5 None | product-rule
-6 None | simplify
+4 None | simplify
 ```
 
-A `definition` step unfolds the definition of an operator. A `theorem` step cites
-a result that JacoPy has proved separately (here the antisymmetry
-$[B,A] = -[A,B]$ of the bracket). Steps with no role (`None`) are algebraic
+A `definition` step unfolds the definition of an operator. A `theorem` step (none
+here) cites a result that JacoPy has proved separately, such as the antisymmetry
+$[B,A] = -[A,B]$ of the bracket. Steps with no role (`None`) are algebraic
 bookkeeping: the product rule and canonical simplification.
 
 ## Assumptions
 
-A closed proof is only as general as what it relied on. The driver
-`jacopy.proof.result.prove` normalizes both sides with an engine and returns a
-`ProofResult` that lists these requirements. We add the product rule to the
+A closed proof is only as general as what it relied on. The proof entry
+`jacopy.prove` (here imported from `jacopy.proof.result`) normalizes both sides with an
+engine and returns a `ProofResult` that lists these requirements. We add the product rule to the
 engine as an explicit rewrite rule, because this driver works by rewriting each
 side separately:
 
@@ -146,27 +138,26 @@ def engine():
     e.register(ActExpansionDefinition(reg))
     return e
 
-result = prove(engine(), lhs, rhs, registry=reg)
+result = prove(lhs, rhs, engine=engine(), registry=reg)
 print(result.summary())
 ```
 
 ```text
 CLOSED: [X,(f * Y)]_VF(g) = ((X(f) * Y(g)) + (f * [X,Y]_VF(g)))  — under the assumptions below
   generality: generic-function
-  requires registry: registry declaration: Graded(degree=0) on f
-  requires registry: registry declaration: Graded(degree=0) on g
-  requires registry: registry: relies on undeclared properties (X(f) has no Graded declared; Y(g) has no Graded declared; X(Y(g)) has no Graded declared; … (9 in all))
-  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
+  requires registry: registry declaration: Graded(degree=0) on g (a function; acts by multiplication)
+  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
+  requires registry: registry: relies on undeclared properties (f has no NonCommuting declared (raw declaration); X(Y(g)) has no NonCommuting declared (raw declaration); X has no NonCommuting declared (raw declaration); … (11 in all))
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
   via canonicalization: simplify ×2
-  budget: 9/1024 steps; jacopy 0.1.0
+  budget: 7/1024 steps; jacopy 0.1.0
 ```
 
 The `requires` lines say that the proof used the registry entries "$f$ and $g$
 have degree $0$", that is, that $f$ and $g$ are functions. The last `requires`
-line collects the registry queries that came back "not declared" (for example, no
-grading is declared for $X(f)$, so it is treated as degree $0$). These answers are
+line collects the registry queries that came back "not declared" (for example,
+$f$ is not declared `NonCommuting`, so it commutes with what it multiplies). These answers are
 hypotheses of the proof as well: the result may be reused only where the registry
 gives the same answers. The `via` lines count the rules used.
 
@@ -174,7 +165,8 @@ For comparison, the Jacobi identity
 
 $$[X,[Y,Z]](h) + [Y,[Z,X]](h) + [Z,[X,Y]](h) = 0$$
 
-follows from the definition of the bracket alone and closes *assumption-free*:
+follows from the definition of the bracket alone; the one requirement the result
+lists is that $h$ is a function:
 
 ```python
 (Z,) = jacopy.vector_fields("Z")
@@ -182,17 +174,19 @@ follows from the definition of the bracket alone and closes *assumption-free*:
 br, act = jacopy.lie_bracket, jacopy.Act
 jacobi = act(br(X, br(Y, Z)), h) + act(br(Y, br(Z, X)), h) + act(br(Z, br(X, Y)), h)
 
-print(prove(engine(), jacobi, jacopy.Zero, registry=reg).summary())
+print(prove(jacobi, jacopy.Zero, engine=engine(), registry=reg).summary())
 ```
 
 ```text
-CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — assumption-free
+CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — under the assumptions below
   generality: generic-function
+  requires registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×9
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×6
-  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0 ×2
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
+  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×2
   via canonicalization: simplify
-  budget: 18/1024 steps; jacopy 0.1.0
+  budget: 16/1024 steps; jacopy 0.1.0
 ```
 
 ## LaTeX
@@ -214,7 +208,8 @@ X\!\left(f\right) \, Y\!\left(g\right) + f \, \left[X,\, Y\right]\!\left(g\right
 * Objects are created with factories such as `jacopy.functions` and
   `jacopy.vector_fields`; functions are recorded in a `PropertyRegistry`.
 * `jacopy.show_equal` returns a proof chain whose steps name their rules and roles.
-* `jacopy.proof.result.prove` returns a `ProofResult`: its status (`CLOSED` or
-  `RESIDUAL`) and the assumptions the proof depends on.
+* `jacopy.prove` returns a `ProofResult`: its status (`CLOSED`, `RESIDUAL`, …) and the
+  assumptions the proof depends on; the proof kernel checks the goal and replays the chain
+  before it says `CLOSED`.
 
 Next: [Cartan calculus on TM](cartan-calculus.md).

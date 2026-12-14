@@ -71,9 +71,9 @@ class TestTwistedLinearity:
 
     def test_h_bilinearity(self, p):
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
-        c1, c2 = ro.prove_h_bilinearity(
+        c1, c2 = (r.require() for r in ro.prove_h_bilinearity(
             H, U, V, f, slots, registry=reg
-        )
+        ))
         assert c1.steps and c2.steps
 
 
@@ -85,7 +85,7 @@ class TestHClosure:
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
         chain = ro.prove_h_closure_measures_dh(
             N, H, U, V, W, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_exact_h_satisfies_condition(self, p):
@@ -101,7 +101,7 @@ class TestHClosure:
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
         chain = ro.prove_h_closure_for_exact_h(
             N, B, U, V, W, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
 
@@ -114,9 +114,10 @@ class TestTwistedJacobi:
         instances needed). p = 2 verified offline: 1613 steps/21 s."""
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(1)
         (mu,) = forms("μr", degree=1)
-        chain, used = ro.prove_h_twisted_jacobi_measures_dh(
+        res = ro.prove_h_twisted_jacobi_measures_dh(
             N, H, U, om, V, et, W, mu, f, slots, registry=reg
         )
+        chain, used = res.require(), res.lemmas
         assert chain.steps
 
     @pytest.mark.parametrize("p", [1, 2])
@@ -128,7 +129,7 @@ class TestTwistedJacobi:
         (mu,) = forms("μr", degree=p)
         chain = ro.prove_fi_collapses_twisted_compat(
             N, H, U, et, mu, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     @pytest.mark.parametrize("p", [1, 2])
@@ -169,19 +170,25 @@ class TestMasterEquationDictionary:
         bosonic TW (3.11), which is the bi-degree (1,3) A-sector (audit
         0b00e1b V-M4 / M4-1): under the declared H-twisted FI the
         corrected R-twist R′_H vanishes."""
+        from jacopy.errors import MissingDeclarationError
+
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
-        chain = ro.prove_twisted_fi_kills_r_twist_h(
-            N, H, om, et, h, registry=reg
-        )
+        # the twisted FI is the structure's declaration for THIS twist (J-001)
+        with pytest.raises(MissingDeclarationError):
+            ro.prove_twisted_fi_kills_r_twist_h(N, H, om, et, h, registry=reg)
+        N = N.with_declarations(("twisted-fundamental-identity", H))
+        res = ro.prove_twisted_fi_kills_r_twist_h(N, H, om, et, h, registry=reg)
+        chain = res.require()
         assert chain.steps
+        assert any(a.kind == "declared" and a.name.startswith("declared H-twisted FI") for a in res.requires)
 
     def test_h_correction_is_bilinear(self, p):
         """The H-correction of R′_H is C∞-bilinear — the TW (7.26)
         anomaly is H-independent."""
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
-        c1, c2 = ro.prove_r_twist_h_correction_bilinear(
+        c1, c2 = (r.require() for r in ro.prove_r_twist_h_correction_bilinear(
             N, H, om, et, f, h, registry=reg
-        )
+        ))
         assert c1.steps and c2.steps
 
     def test_jacobiator_a_obstruction_pinned(self, p):
@@ -223,19 +230,25 @@ class TestFreePsiMasterEquations:
 
     def test_r_psi_antisymmetric_and_bilinear(self):
         reg, f, h, om, et, P, PSI = self._hosts()
-        c1, c2, c3 = ro.prove_r_twist_psi_properties(
+        c1, c2, c3 = (r.require() for r in ro.prove_r_twist_psi_properties(
             PSI, om, et, f, h, registry=reg
-        )
+        ))
         assert c1.steps and c2.steps and c3.steps
 
     def test_psi_twisted_fi_consistency(self):
         """TW (3.12) quasi-Poisson face: under the declared ψ-twisted
         FI, the anchor defect IS the free R-twist."""
+        from jacopy.errors import MissingDeclarationError
+
         reg, f, h, om, et, P, PSI = self._hosts()
-        chain = ro.prove_psi_twisted_fi_consistency(
-            P, PSI, om, et, h, registry=reg
-        )
+        # the ψ-twisted FI is the structure's declaration for THIS ψ (J-001)
+        with pytest.raises(MissingDeclarationError):
+            ro.prove_psi_twisted_fi_consistency(P, PSI, om, et, h, registry=reg)
+        P = P.with_declarations(("psi-twisted-fundamental-identity", PSI.pi))
+        res = ro.prove_psi_twisted_fi_consistency(P, PSI, om, et, h, registry=reg)
+        chain = res.require()
         assert chain.steps
+        assert any(a.kind == "declared" and a.name.startswith("declared ψ-twisted FI") for a in res.requires)
 
     def test_sn_compat_node_structural(self):
         """TW (3.15) carrier [π,ψ]_SN exists as a node."""

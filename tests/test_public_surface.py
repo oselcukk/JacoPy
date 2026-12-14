@@ -214,6 +214,7 @@ _TOP_LEVEL = {
         "display_expr", "display_chain", "display_theorem", "print_expr",
         "print_chain", "to_latex", "to_ascii", "theorem_to_latex_document",
     ],
+    "jacopy.bibliography": ["register_reference"],
 }
 
 
@@ -234,7 +235,7 @@ class TestTopLevelSurface:
         from jacopy.core.expr import Zero
         from jacopy.proof.normalize import normalize
         from jacopy.proof.result import ProofResult
-        from jacopy.proof.search import prove
+        from jacopy.proof.result import prove
         from jacopy.proof.theorems import Theorem
         from jacopy.proof.verifier import show_equal
 

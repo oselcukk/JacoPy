@@ -33,20 +33,19 @@ Mechanical theorems (standard double):
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.theorems import Theorem
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.cartan import (
     prove_with_bracket_identities,
 )
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -151,6 +150,7 @@ def _double_engine(registry):
 double_engine = _double_engine
 
 
+@prover()
 def prove_dorfman_right_leibniz_form(
     U: Expr,
     omega: Expr,
@@ -161,7 +161,7 @@ def prove_dorfman_right_leibniz_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """Form component of ``[e₁, f·e₂] = f[e₁,e₂] + (Uf)·e₂``
     (``ρ(U+ω) = U`` — the anchor of the double is the projection),
     evaluated on the given vector slots. Degree-general: a p-form
@@ -184,6 +184,7 @@ def prove_dorfman_right_leibniz_form(
     )
 
 
+@prover()
 def prove_dorfman_symmetric_part(
     U: Expr,
     omega: Expr,
@@ -194,7 +195,7 @@ def prove_dorfman_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """``[e₁,e₂] + [e₂,e₁] = (0, d⟨e₁,e₂⟩₊)`` — form component
     evaluated on the given slots (the vector component is the Lie
     bracket's antisymmetry). Degree-general; verified up to p = 7,
@@ -242,6 +243,7 @@ def bracket_jacobiator(bracket, e1, e2, e3, *, component: int) -> Expr:
     )
 
 
+@prover()
 def prove_dorfman_jacobi_form(
     U: Expr,
     omega: Expr,
@@ -254,7 +256,7 @@ def prove_dorfman_jacobi_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """Form component of the Leibniz-Jacobi identity of the standard
     Dorfman bracket,
 
@@ -313,6 +315,7 @@ def poisson_double_anchor_action(P, U: Expr, omega: Expr, f: Expr) -> Expr:
     return Sum(Act(U, f), Act(SharpVF(P.pi, omega), f))
 
 
+@prover()
 def prove_poisson_double_symmetric_part_form(
     P,
     U: Expr,
@@ -323,7 +326,7 @@ def prove_poisson_double_symmetric_part_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of ``[e₁,e₂] + [e₂,e₁] = 𝒟⟨e₁,e₂⟩₊`` for the
     POISSON double, with ``𝒟 = d + d̃``: the form part of ``𝒟`` is
     the usual ``d`` of the canonical pairing (the Koszul bracket's
@@ -336,15 +339,10 @@ def prove_poisson_double_symmetric_part_form(
         Sum(f12, f21, Neg(d(canonical_pairing(U, omega, V, eta)))),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_poisson_double_engine(P, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_poisson_double_engine(P, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_poisson_double_symmetric_part_vec(
     P,
     U: Expr,
@@ -355,7 +353,7 @@ def prove_poisson_double_symmetric_part_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of the same identity: the vector part of
     ``𝒟⟨e₁,e₂⟩₊`` is ``d̃⟨e₁,e₂⟩₊ = −π♯d⟨e₁,e₂⟩₊``. Tested by
     pairing against the probe 1-form ``γ``."""
@@ -368,15 +366,10 @@ def prove_poisson_double_symmetric_part_vec(
         SharpVF(P.pi, d(canonical_pairing(U, omega, V, eta)))
     )
     node = Pairing(gamma, Sum(v12, v21, Neg(dtilde)))
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_poisson_double_engine(P, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_poisson_double_engine(P, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_poisson_double_right_leibniz_form(
     P,
     U: Expr,
@@ -388,7 +381,7 @@ def prove_poisson_double_right_leibniz_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of ``[e₁, f·e₂] = f[e₁,e₂] + (ρ(e₁)f)·e₂``
     for the POISSON double, ``ρ(U+ω) = U + π♯ω``. Holds for ANY
     bivector π (no declaration)."""
@@ -403,15 +396,10 @@ def prove_poisson_double_right_leibniz_form(
         Product(poisson_double_anchor_action(P, U, omega, f), eta),
     )
     node = _ev(Sum(lhs_form, Neg(rhs_form)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_poisson_double_engine(P, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_poisson_double_engine(P, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_poisson_double_right_leibniz_vec(
     P,
     U: Expr,
@@ -423,7 +411,7 @@ def prove_poisson_double_right_leibniz_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of the same right-Leibniz rule, paired
     against the probe 1-form ``γ`` (needed the interior vector-slot
     linearity: ``ι_{f·V}(dω) = f·ι_V(dω)``)."""
@@ -438,13 +426,7 @@ def prove_poisson_double_right_leibniz_vec(
         Product(poisson_double_anchor_action(P, U, omega, f), V),
     )
     node = Pairing(gamma, Sum(lhs_vec, Neg(rhs_vec)))
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_poisson_double_engine(P, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_poisson_double_engine(P, registry), max_steps=max_steps)
 
 
 def lie_tilde_nambu(N, omega: Expr, W: Expr) -> Expr:
@@ -515,6 +497,7 @@ def nambu_double_anchor_action(N, U: Expr, omega: Expr, f: Expr) -> Expr:
     return Sum(Act(U, f), Act(N.sharp_vf(omega), f))
 
 
+@prover()
 def prove_nambu_double_symmetric_part_vec(
     N,
     U: Expr,
@@ -525,7 +508,7 @@ def prove_nambu_double_symmetric_part_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of ``[e₁,e₂] + [e₂,e₁] = 𝒟⟨e₁,e₂⟩₊`` for the
     Nambu double: ``d̃⟨e₁,e₂⟩₊ = −Πd(ι_Uη + ι_Vω)``. Tested by
     acting on the probe function ``h``. Declaration-free."""
@@ -535,15 +518,10 @@ def prove_nambu_double_symmetric_part_vec(
     v21, _ = nambu_double(N, V, eta, U, omega)
     pairing = Sum(_iota(U, eta), _iota(V, omega))
     node = Act(Sum(v12, v21, N.sharp_vf(d(pairing))), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_nambu_double_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_nambu_double_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_nambu_double_symmetric_part_form(
     N,
     U: Expr,
@@ -554,7 +532,7 @@ def prove_nambu_double_symmetric_part_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of the same identity. For p ≥ 2 the Z-side
     (higher Koszul) bracket is Leibniz, not Lie — its symmetric part
     contributes ``d g_Z(ω,η)`` with ``g_Z(ω,η) = ι_{Πω}η + ι_{Πη}ω``.
@@ -585,15 +563,10 @@ def prove_nambu_double_symmetric_part_form(
     node = _ev(
         Sum(f12, f21, Neg(d(pairing)), Neg(d(g_z))), slots
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_nambu_double_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_nambu_double_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_nambu_double_right_leibniz_vec(
     N,
     U: Expr,
@@ -605,7 +578,7 @@ def prove_nambu_double_right_leibniz_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of ``[e₁, f·e₂] = f[e₁,e₂] + (ρ(e₁)f)·e₂``
     with ``ρ(U+ω) = U + Πω``, acting on the probe function ``h``.
     The mechanical content of DD (D.1)-(D.4): the ``Π(df ∧ ι_Uη)``
@@ -623,15 +596,10 @@ def prove_nambu_double_right_leibniz_vec(
         Product(nambu_double_anchor_action(N, U, omega, f), V),
     )
     node = Act(Sum(lhs_vec, Neg(rhs_vec)), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_nambu_double_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_nambu_double_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_nambu_double_right_leibniz_form(
     N,
     U: Expr,
@@ -643,7 +611,7 @@ def prove_nambu_double_right_leibniz_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of the same right-Leibniz rule, evaluated on
     the given vector slots (p slots for a p-form section).
     Declaration-free."""
@@ -658,10 +626,4 @@ def prove_nambu_double_right_leibniz_form(
         Product(nambu_double_anchor_action(N, U, omega, f), eta),
     )
     node = _ev(Sum(lhs_form, Neg(rhs_form)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_nambu_double_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_nambu_double_engine(N, registry), max_steps=max_steps)

@@ -16,14 +16,19 @@ from jacopy.proof.result import (
     Goal,
     ProofResult,
     Provenance,
+    certify,
     check_goal,
+    goal_gate,
+    prove,
 )
 from jacopy.proof.normalize import (
     NormalForm,
     NormalizationBudgetExceeded,
+    StopReason,
     normalize,
     require_normal_form,
 )
+from jacopy.proof.validity import GenericFunctions
 from jacopy.proof.ownership import (
     AmbiguousOwnerError,
     OwnerScope,
@@ -58,7 +63,7 @@ from jacopy.proof.strategies import (
     Strategy,
     UnrollToFoundations,
 )
-from jacopy.proof.search import SCORERS, SearchStrategy, prove
+from jacopy.proof.search import SCORERS, SearchStrategy
 from jacopy.proof.theorems import (
     GENERALITY_TAGS,
     Theorem,
@@ -78,6 +83,8 @@ from jacopy.proof.verifier import (
 __all__ = [
     "NormalForm",
     "NormalizationBudgetExceeded",
+    "StopReason",
+    "GenericFunctions",
     "normalize",
     "require_normal_form",
     "Assumption",
@@ -85,7 +92,13 @@ __all__ = [
     "Goal",
     "ProofResult",
     "Provenance",
+    "certify",
     "check_goal",
+    "goal_gate",
+    "prove",
+    "SCORERS",
+    "SearchStrategy",
+    "PortfolioStrategy",
     "AmbiguousOwnerError",
     "OwnerScope",
     "chain_owners",

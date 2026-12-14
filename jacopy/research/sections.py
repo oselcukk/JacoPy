@@ -15,6 +15,7 @@ a probe function, a ``k``-form on ``k`` vector slots).
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
@@ -55,7 +56,7 @@ class Slot:
         (:func:`jacopy.central.objects.kind.kind_of`): ``"valid"``
         (kind, degree and — when known — bundle match), ``"invalid"``
         (a known wrong kind, degree, bundle, or a sum of different
-        known types), ``"unknown"`` (an opaque expression — accepted,
+        known types, a symbolic or inhomogeneous degree in a form slot), ``"unknown"`` (an opaque expression — accepted,
         recorded as unverified). Zero inhabits every slot. Never
         guesses: a bivector is not a 2-form, a form on another bundle
         is not a form here."""
@@ -76,23 +77,20 @@ class Slot:
             return "valid" if k.kind == "vector" else "invalid"
         if self.kind == "function":
             return "valid" if k.kind == "function" else "invalid"
-        if k.kind != "form":
-            return "invalid"
-        if k.concrete_degree is None:
-            return "unknown"  # symbolic or unknown degree: not decidable here
-        return "valid" if k.concrete_degree == self.degree else "invalid"
+        from jacopy.central.objects.kind import slot_fit
+
+        # THE slot judgment (K-SAG F25-T4): a symbolic or inhomogeneous degree
+        # in a form slot of a concrete degree is a known mismatch
+        v = slot_fit(k, "form", self.degree)
+        return {"ok": "valid", "unknown": "unknown"}.get(v, "invalid")
 
 
 def _same_bundle(a, b) -> bool:
-    """Bundle identity for typing: the tangent bundle in any of its
-    dimension flavours is one bundle (``TM`` symbolic vs ``TM`` with a
-    declared dimension), two declared dimensions must agree."""
-    if a == b:
-        return True
-    if getattr(a, "is_tangent", False) and getattr(b, "is_tangent", False):
-        da, db = getattr(a, "dim", None), getattr(b, "dim", None)
-        return da is None or db is None or da == db
-    return False
+    """THE typing bundle identity (:func:`jacopy.central.objects.operand.same_bundle`;
+    one source, K-SAG F25-4 T5: this copy compared by an overridable ``==``)."""
+    from jacopy.central.objects.operand import same_bundle
+
+    return same_bundle(a, b)
 
 
 def _sup(n: int) -> str:
@@ -154,6 +152,7 @@ class GeneralizedSection:
     """``U ⊕ ω₂ ⊕ ω₅`` — a section of ``E`` with one ``Expr`` per slot."""
 
     __slots__ = ("_type", "_components", "_unverified")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, type_: SectionType, *components: Expr) -> None:
         if not isinstance(type_, SectionType):

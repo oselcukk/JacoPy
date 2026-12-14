@@ -38,6 +38,7 @@ these are only PSEUDO-tensors —
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional, Tuple
 
@@ -57,6 +58,7 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def e_connection(alg: Algebroid, name: str = "∇") -> Connection:
@@ -65,7 +67,24 @@ def e_connection(alg: Algebroid, name: str = "∇") -> Connection:
     connection (the reduction is literal)."""
     if not isinstance(alg, Algebroid):
         raise TypeError("e_connection expects an Algebroid")
-    return Connection(name, bundle=alg.bundle)
+    # bound to the algebroid (its carrier: name, bundle, ANCHOR): two
+    # algebroids on one bundle have different E-connections — the anchored
+    # Leibniz rule ∇_u f = ρ(u)(f) is the anchor's (K-SAG F25-5 lane R T5-R1,
+    # F25G4 T2b K-N6, KS-4)
+    return Connection(name, bundle=alg.bundle, algebroid=alg)
+
+
+def owns_connection_node(alg: Algebroid, structure, bundle) -> bool:
+    """THE ownership test of the E-connection rules: a connection-bound node
+    (``∇_u``, ``T⁰``, ``R⁰``, ``Q``) whose connection is an E-connection OF
+    ``alg`` — its structure is ``alg``'s carrier (the tangent algebroid: its
+    connection is the ordinary affine one, structure ``None`` on TM). The
+    bundle alone does not decide: two algebroids on one bundle share it."""
+    from jacopy.central.objects.connection import connection_structure, same_connection_structure
+
+    return _same_bundle_id(bundle, alg.bundle) and same_connection_structure(
+        structure, connection_structure(alg, alg.bundle)
+    )
 
 
 class EConnectionScalarActionDefinition(Definition):
@@ -95,11 +114,18 @@ class EConnectionScalarActionDefinition(Definition):
             f"E-connection scalar action ({alg.name}): ∇_u f = ρ(u)(f)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
-            and expr.op.bundle == self._alg.bundle
+            and owns_connection_node(self._alg, expr.op.structure, expr.op.bundle)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -122,10 +148,17 @@ class ETorsionExpansionDefinition(Definition):
             "T⁰(u,v) = ∇_u v − ∇_v u − [u,v]_E"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Torsion)
-            and expr.bundle == self._alg.bundle
+            and owns_connection_node(self._alg, expr.connection_structure, expr.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -134,7 +167,7 @@ class ETorsionExpansionDefinition(Definition):
         def nabla(a: Expr, b: Expr) -> Expr:
             return Act(
                 CovariantOp(
-                    expr.connection_name, a, bundle=expr.bundle
+                    expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure
                 ),
                 b,
             )
@@ -161,10 +194,17 @@ class ECurvatureExpansionDefinition(Definition):
             "R⁰(u,v)w = ∇_u∇_v w − ∇_v∇_u w − ∇_{[u,v]_E} w"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Curvature)
-            and expr.bundle == self._alg.bundle
+            and owns_connection_node(self._alg, expr.connection_structure, expr.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -173,7 +213,7 @@ class ECurvatureExpansionDefinition(Definition):
         def nabla(a: Expr, b: Expr) -> Expr:
             return Act(
                 CovariantOp(
-                    expr.connection_name, a, bundle=expr.bundle
+                    expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure
                 ),
                 b,
             )
@@ -217,6 +257,7 @@ def e_connection_engine(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_e_connection_anchored_leibniz(
     alg: Algebroid,
     conn: Connection,
@@ -225,21 +266,17 @@ def prove_e_connection_anchored_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``∇_u(f·v) = ρ(u)(f)·v + f·∇_u v`` — the anchored Leibniz rule,
     inherited from ``product_rule`` + the anchored scalar action (no
     new axiom)."""
-    return ExpandAndSimplify().prove(
-        conn(u, Product(f, v)),
-        Sum(
+    return _kernel_prove(conn(u, Product(f, v)), Sum(
             Product(Act(alg.anchor(u), f), v),
             Product(f, conn(u, v)),
-        ),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_e_torsion_second_slot_tensorial(
     alg: Algebroid,
     conn: Connection,
@@ -248,18 +285,14 @@ def prove_e_torsion_second_slot_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``T⁽⁰⁾(u, f·v) = f·T⁽⁰⁾(u, v)`` — the second slot IS tensorial
     (the anchored Leibniz cancels against the declared right-Leibniz
     of the bracket)."""
-    return ExpandAndSimplify().prove(
-        torsion(conn, u, Product(f, v)),
-        Product(f, torsion(conn, u, v)),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+    return _kernel_prove(torsion(conn, u, Product(f, v)), Product(f, torsion(conn, u, v)), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_pseudo_torsion_first_slot_defect(
     alg: Algebroid,
     conn: Connection,
@@ -268,22 +301,18 @@ def prove_pseudo_torsion_first_slot_defect(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``T⁽⁰⁾(f·u, v) = f·T⁽⁰⁾(u, v) − L(Df, u, v)`` — the PSEUDO
     tensor's first-slot defect on a local algebroid: the bracket's
     left-Leibniz locality term survives. This is exactly why the
     modified torsion ``ᴸT`` exists."""
-    return ExpandAndSimplify().prove(
-        torsion(conn, Product(f, u), v),
-        Sum(
+    return _kernel_prove(torsion(conn, Product(f, u), v), Sum(
             Product(f, torsion(conn, u, v)),
             Neg(locality_term(alg, f, u, v)),
-        ),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_e_curvature_last_slot_conditional(
     alg: Algebroid,
     conn: Connection,
@@ -293,14 +322,9 @@ def prove_e_curvature_last_slot_conditional(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC (3.19) + Proposition 3.3] ``R⁽⁰⁾(u,v)(f·w) = f·R⁽⁰⁾(u,v)w`` — holds exactly
     when the anchor is a bracket morphism: the obstruction is
     ``(ρ(u)ρ(v) − ρ(v)ρ(u) − ρ([u,v]))(f)·w``. Closes under a
     declared ``anchor-morphism``; fails honestly otherwise."""
-    return ExpandAndSimplify().prove(
-        curvature(conn, u, v, Product(f, w)),
-        Product(f, curvature(conn, u, v, w)),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+    return _kernel_prove(curvature(conn, u, v, Product(f, w)), Product(f, curvature(conn, u, v, w)), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))

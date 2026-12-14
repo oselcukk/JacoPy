@@ -2,12 +2,15 @@
 Public proof API.
 
 High-level entry points that select a :class:`Strategy`, feed it a
-pair of expressions, and return a :class:`ProofChain`: among them
-:func:`prove_jacobi` (with automatic dispatch to
-:class:`DerivedBracketStrategy` for derived brackets),
-:func:`prove_operator_equation` (uses
-:class:`AgreementOnGenerators`), and :func:`unroll_property` (reads
-a :class:`Property`'s provenance and surfaces the axioms it rests on).
+pair of expressions, and hand the proposed chain to THE proof kernel
+(:func:`jacopy.proof.result.certify`): :func:`prove_jacobi` (with
+automatic dispatch to :class:`DerivedBracketStrategy` for derived
+brackets), :func:`prove_equivalence` and :func:`prove_operator_equation`
+(uses :class:`AgreementOnGenerators`) return a
+:class:`~jacopy.proof.result.ProofResult`; :func:`show_equal` is the
+assertion form — the kernel-sealed chain, or :class:`ProofFailure`;
+:func:`unroll_property` reads a :class:`Property`'s provenance and
+surfaces the axioms it rests on (a record, not a proof).
 
 The verifier module is the intended entry point for application
 code, strategies and engines are plumbing that callers rarely name
@@ -23,9 +26,11 @@ from jacopy.brackets.derived import DerivedBracket, VanishingCondition
 from jacopy.core.expr import Expr, Integer
 from jacopy.core.properties import Property, Provenance
 from jacopy.core.registry import PropertyRegistry
-from jacopy.oracle.hook import on_closed, oracle_mode
+from jacopy.core.trust import same_value as _same  # THE Expr identity (never a caller's __eq__; K1 r2 K-1)
+from jacopy.oracle.hook import oracle_mode
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import ExpansionEngine, default_engine
+from jacopy.proof.expansion import ExpansionEngine
+from jacopy.proof.replay import SealedChain
 from jacopy.proof.step import ProofStep, _mint
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -34,6 +39,29 @@ from jacopy.proof.strategies import (
     ProofFailure,
     Strategy,
 )
+
+
+class CertifiedChain(SealedChain):
+    """The chain :func:`show_equal` returns: THE kernel's sealed CLOSED
+    transcript, carrying the conditions the verdict rests on — its
+    ``requires`` (registry declarations, caller assumptions such as the
+    equation a symbolic ``Graded`` declaration states), exactly the
+    :class:`~jacopy.proof.result.ProofResult` ``requires`` of the same
+    certification (K-SAG F26-T T0.0 gate r1, K1 K-6: every verdict path
+    exposes its recorded conditions). Still a :class:`ProofChain`, but
+    sealed (:class:`~jacopy.proof.replay.SealedChain`; K-SAG F26 core round,
+    mk-A1): no step is appended after the verdict, and ``requires`` is
+    read-only."""
+
+    __slots__ = ("_requires",)
+
+    def __init__(self, steps=(), requires=()) -> None:
+        self._requires = tuple(requires)
+        super().__init__(steps)
+
+    @property
+    def requires(self) -> tuple:
+        return self._requires
 
 
 def show_equal(
@@ -45,23 +73,54 @@ def show_equal(
     engine: Optional[ExpansionEngine] = None,
     oracle: Optional[str] = None,
 ) -> ProofChain:
-    """Prove ``lhs == rhs`` and return the transcript.
+    """Assert ``lhs == rhs``: the transcript THE kernel sealed CLOSED
+    (:func:`jacopy.proof.result.certify`), as a :class:`CertifiedChain`
+    carrying the verdict's ``requires``, else :class:`ProofFailure`.
 
-    Default strategy is :class:`ExpandAndSimplify` with the standard
-    expansion engine. Raises
-    :class:`jacopy.proof.strategies.ProofFailure` if the chosen
-    strategy cannot close the gap, the exception message carries the
-    surviving residual. ``oracle`` overrides ``JACOPY_ORACLE`` for this
-    call (model-oracle falsifier on the closure; default off).
-    """
-    strat = strategy if strategy is not None else ExpandAndSimplify()
-    with oracle_mode(oracle):
-        chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
-        # (an inner ExpandAndSimplify closure of the same equation is
-        # deduplicated by the hook)
-        on_closed(lhs, rhs, registry=registry, source=f"show_equal:{type(strat).__name__}",
-                  engine=engine, engine_factory=default_engine, chain=chain)
-    return chain
+    The default strategy is :class:`ExpandAndSimplify` with the standard
+    expansion engine; the strategy only proposes the chain. A goal the
+    gate refuses, a residual, an UNVERIFIED chain (not replayable) and an
+    exception raised by a rule all raise :class:`ProofFailure` (message
+    and ``residual`` say which). ``oracle`` overrides ``JACOPY_ORACLE``
+    for this call (model-oracle falsifier on the closure; default off).
+    :func:`jacopy.proof.prove` is the non-raising form (a
+    :class:`~jacopy.proof.result.ProofResult`)."""
+    from jacopy.proof.result import Goal, certify
+
+    from jacopy.proof.expansion import rule_incidents
+    from jacopy.proof.result import engine_failure, incidents_text, with_incidents
+
+    from jacopy.central.objects.kind import typing_run
+    from jacopy.proof.strategies import check_strategy
+
+    strat = check_strategy(strategy) if strategy is not None else ExpandAndSimplify()
+    with typing_run(), oracle_mode(oracle), rule_incidents() as incidents:
+        try:
+            # a strategy's prove raises only ProofFailure (THE engine
+            # boundary, jacopy.proof.strategies.gated_prove)
+            chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
+        except ProofFailure as exc:
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433
+            from jacopy.proof.result import strategy_cause  # noqa: WPS433
+
+            inner = strategy_cause(exc)
+            if caller_interrupt(inner):
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
+            # a library rule that raised makes prove's verdict ERROR (with_incidents): the same verdict and reason
+            # here (K-SAG F26 package follow-up round 2, item 5)
+            failed = with_incidents(engine_failure(Goal(lhs, rhs), exc), incidents)
+            if failed.status == "ERROR":
+                raise ProofFailure(f"ERROR: {failed.reason}", report=exc.report, residual=exc.residual) from exc
+            text = incidents_text(incidents)
+            if text:
+                raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc
+            raise
+        result = with_incidents(certify(Goal(lhs, rhs), chain, registry=registry, engine=engine, oracle=oracle,
+                                        oracle_kw={"source": f"show_equal:{type(strat).__name__}"}), incidents)
+    if not result.closed:
+        raise ProofFailure(f"{result.status}: {result.reason or 'the chain does not close the goal'}",
+                           residual=result.residual)
+    return CertifiedChain(result.chain.steps, result.requires)
 
 
 def prove_jacobi(
@@ -73,8 +132,10 @@ def prove_jacobi(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove the graded Jacobi identity on ``(a, b, c)`` for ``bracket``.
+) -> "ProofResult":
+    """Prove the graded Jacobi identity on ``(a, b, c)`` for ``bracket``;
+    THE kernel's :class:`~jacopy.proof.result.ProofResult` (goal: the
+    cyclic Jacobi sum ``= 0``).
 
     Dispatches on the bracket type:
 
@@ -89,14 +150,69 @@ def prove_jacobi(
 
     ``strategy`` is only consulted on the generic path; passing one
     together with a :class:`DerivedBracket` has no effect, since the
-    derived-bracket theorem is preferred whenever it applies. Raises
-    :class:`ProofFailure` when neither path closes.
+    derived-bracket theorem is preferred whenever it applies. A path that
+    does not close is a ``RESIDUAL`` (its reason says why); the
+    derived-bracket path's theorem step is a citation the kernel cannot
+    replay, so that path is ``UNVERIFIED``.
     """
+    from jacopy.proof.result import Goal, certify, engine_failure
+    from jacopy.proof.strategies import check_strategy
+
+    if strategy is not None:
+        check_strategy(strategy)
     if isinstance(bracket, DerivedBracket):
-        return DerivedBracketStrategy().prove_jacobi(
-            bracket, a, b, c, registry=registry,
-        )
-    obstruction = bracket.graded_jacobi_obstruction(a, b, c, registry)
+        goal, failure = _jacobi_goal(bracket, a, b, c, registry)
+        if failure is not None:
+            return failure
+        jacobi_sum = goal.lhs
+        try:
+            chain = DerivedBracketStrategy().prove_jacobi(bracket, a, b, c, registry=registry)
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary
+            return engine_failure(goal, exc)
+        return certify(goal, chain, registry=registry, oracle_kw={"source": "prove_jacobi:derived"})
+    goal, failure = _jacobi_goal(bracket, a, b, c, registry)
+    if failure is not None:
+        return failure
+    obstruction = goal.lhs
+    try:
+        return certify(goal, _jacobi_chain(bracket, obstruction, registry, engine, strategy), registry=registry,
+                       engine=engine, oracle_kw={"source": "prove_jacobi"})
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary
+        return engine_failure(goal, exc)
+
+
+def _jacobi_goal(bracket, a, b, c, registry):
+    """THE goal of :func:`prove_jacobi`, built once (K4X-A K-1): ``(Goal(the
+    signed cyclic Jacobi sum, 0), None)``; when the signed sum cannot be built
+    (undeterminable Koszul signs, a bracket that raises), ``(goal,
+    RESIDUAL result)`` whose goal is still the JACOBI statement on ``(a, b,
+    c)`` — the three cyclic terms ``[x, [y, z]]`` with their signs left
+    undetermined, named in the reason — never another identity the caller
+    did not ask about. Any exception is THE engine boundary's to report."""
+    from jacopy.core.expr import Sum
+    from jacopy.proof.result import Goal, engine_failure
+
+    try:
+        return Goal(bracket.graded_jacobi_obstruction(a, b, c, registry), Integer(0)), None
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary (prove's)
+        cyclic = Sum(*(BracketApply(bracket, x, BracketApply(bracket, y, z)) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))))
+        goal = Goal(cyclic, Integer(0))
+        failure = engine_failure(goal, exc)  # re-raises the caller's interrupt
+        import dataclasses
+
+        # the goal could not be STATED (its signs): no proof ran, and the documented answer is a RESIDUAL on the
+        # Jacobi statement naming why — an exception of the library's own code keeps that answer here (the
+        # ERROR status of K-SAG F26 core round, mk-A2, is for an exception raised while a proof RUNS)
+        return goal, dataclasses.replace(
+            failure, status="RESIDUAL", error=None, residual=failure.residual if failure.residual is not None
+            else cyclic,
+            reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
+                   f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
+
+
+def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChain:
+    """The generic Jacobi chain: unfold the bracket nodes, then the
+    strategy's proposal for ``flattened = 0``."""
     # `product_rule` can't reconstruct a :class:`BracketApply` from its
     # children alone (the bracket reference isn't one of them), so any
     # residual bracket node downstream breaks the ExpandAndSimplify
@@ -105,27 +221,79 @@ def prove_jacobi(
     # / :class:`Product` / atom shapes. Once a bracket-aware
     # definition is added to :class:`ExpansionEngine`, this pre-pass can move
     # into the engine and drop from the verifier layer.
+    flattened, unfold = _recorded_unfold(obstruction, registry)
+    chain = ProofChain([unfold] if unfold is not None else [])
+    strat = strategy if strategy is not None else ExpandAndSimplify()
+    from jacopy.proof.result import certified_chain
+
+    # the embedded sub-proof is the kernel's to judge (KS-5), not the strategy's word
+    inner = certified_chain(strat, flattened, Integer(0), registry=registry, engine=engine)
+    chain.extend(inner)
+    return chain
+
+
+def _recorded_unfold(expr: Expr, registry):
+    """THE recorded bracket unfolding (K-SAG F25-4, K4X-A K-3; one helper for
+    :func:`prove_jacobi` and :func:`prove_equivalence`): ``(flattened, step)``
+    — every :class:`BracketApply` in ``expr`` replaced by its definition
+    (:func:`_expand_all_brackets`) as ONE minted ``bracket-expand`` step whose
+    registry facts are the reads the unfolding made; ``step`` is ``None``
+    when nothing unfolds.
+
+    A bracket whose class is the CALLER's (a caller subclass of a library
+    bracket included) unfolds by the caller's own definition: the step
+    records it as a ``caller`` requirement and names the class, exactly as
+    the engine records a caller's rule class (K-SAG F25G4 S-2 / K2 K-4; one
+    caller-code test, :func:`jacopy.proof.declarations.caller_code_classes`).
+    The library's definition never stands in for the caller's."""
     from jacopy.core.registry import track_reads
     from jacopy.proof.registry_facts import facts_from_log
 
+    callers: list = []
     with track_reads() as _log:
-        flattened = _expand_all_brackets(obstruction, registry)
-    chain = ProofChain()
-    if flattened != obstruction:
-        chain.append(
-            _mint(ProofStep(
-                obstruction,
-                flattened,
-                rule="bracket-expand",
-                key=("strategy", "bracket-expand"),
-                registry_facts=facts_from_log(_log),
-                justification="expand bracket nodes by definition",
-            ))
-        )
-    strat = strategy if strategy is not None else ExpandAndSimplify()
-    inner = strat.prove(flattened, Integer(0), registry=registry, engine=engine)
-    chain.extend(inner)
-    return chain
+        flattened = _expand_all_brackets(expr, registry, callers)
+    if _same(flattened, expr):
+        return flattened, None
+    justification = "expand bracket nodes by definition"
+    if callers:
+        justification += f" [caller bracket {', '.join(callers)}]"
+    return flattened, _mint(ProofStep(
+        expr,
+        flattened,
+        rule="bracket-expand",
+        key=("strategy", "bracket-expand"),
+        registry_facts=facts_from_log(_log),
+        justification=justification,
+    ))
+
+
+class _UnfoldBracketsThen(Strategy):
+    """The bracket-equivalence proposal: unfold both sides' brackets as
+    recorded steps (:func:`_recorded_unfold`), then the inner strategy's
+    chain between the unfolded sides — in whichever endpoint form it
+    proposes (``lhs→rhs``: the right side's unfolding read backwards closes
+    it; ``lhs−rhs→0``: both unfoldings rewrite the difference first)."""
+
+    name = "UnfoldBrackets"
+
+    def __init__(self, inner: Strategy) -> None:
+        self._inner = inner
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        from jacopy.core.expr import Neg, Sum
+        from jacopy.proof.result import _is_gate_step, _reversed_step
+
+        lf, unfold_l = _recorded_unfold(lhs, registry)
+        rf, unfold_r = _recorded_unfold(rhs, registry)
+        from jacopy.proof.result import certified_chain
+
+        inner = list(certified_chain(self._inner, lf, rf, registry=registry, engine=engine).steps)
+        work = [s for s in inner if not _is_gate_step(s)]
+        lead = [s for s in (unfold_l, unfold_r) if s is not None]
+        if work and _same(work[0].before, Sum(lf, Neg(rf))) and not _same(lf, rf):
+            return ProofChain(lead + inner)  # the obstruction form
+        tail = [_reversed_step(unfold_r)] if unfold_r is not None else []
+        return ProofChain(([unfold_l] if unfold_l is not None else []) + inner + tail)
 
 
 def prove_equivalence(
@@ -135,8 +303,9 @@ def prove_equivalence(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove two definitions (or statements) are equivalent.
+) -> "ProofResult":
+    """Prove two definitions (or statements) are equivalent; THE kernel's
+    :class:`~jacopy.proof.result.ProofResult`.
 
     The helper dispatches on the type pair so that callers can use a
     single verb regardless of whether they're comparing brackets,
@@ -157,10 +326,15 @@ def prove_equivalence(
       verbs mid-file.
 
     The sub-proof uses :class:`ExpandAndSimplify` by default;
-    ``strategy`` overrides it. Raises :class:`ProofFailure` when the
-    underlying strategy leaves a residual, or :class:`TypeError` on
-    unsupported type combinations.
+    ``strategy`` overrides it (it proposes, the kernel decides). A
+    residual is a ``RESIDUAL`` result; unsupported type combinations
+    raise :class:`TypeError`.
     """
+    from jacopy.proof.result import prove
+    from jacopy.proof.strategies import check_strategy
+
+    if strategy is not None:
+        check_strategy(strategy)
     if isinstance(stmt1, GradedBracket) and isinstance(stmt2, GradedBracket):
         if len(operands) != 2:
             raise TypeError(
@@ -172,18 +346,13 @@ def prove_equivalence(
             raise TypeError(
                 "prove_equivalence bracket operands must be Expr instances"
             )
-        lhs = stmt1.expand(a, b, registry)
-        rhs = stmt2.expand(a, b, registry)
-        # Both sides may still contain nested BracketApply nodes that
-        # product_rule can't rebuild (same limitation as prove_jacobi),
-        # so flatten before handing off.
-        lhs_flat = _expand_all_brackets(lhs, registry)
-        rhs_flat = _expand_all_brackets(rhs, registry)
+        # the goal is the ASKED statement [a, b]_1 = [a, b]_2; the unfolding
+        # (nested BracketApply nodes product_rule can't rebuild, as in
+        # prove_jacobi) is a recorded step whose registry reads are the
+        # result's hypotheses (K4X-A K-3)
         strat = strategy if strategy is not None else ExpandAndSimplify()
-        chain = strat.prove(lhs_flat, rhs_flat, registry=registry, engine=engine)
-        on_closed(lhs, rhs, registry=registry, source="prove_equivalence:brackets", engine=engine,
-                  engine_factory=default_engine, chain=chain)
-        return chain
+        return prove(BracketApply(stmt1, a, b), BracketApply(stmt2, a, b), method=_UnfoldBracketsThen(strat),
+                     registry=registry, engine=engine)
 
     if isinstance(stmt1, VanishingCondition) and isinstance(stmt2, VanishingCondition):
         if operands:
@@ -191,27 +360,15 @@ def prove_equivalence(
                 "prove_equivalence on VanishingConditions takes no operands"
             )
         strat = strategy if strategy is not None else ExpandAndSimplify()
-        chain = strat.prove(
-            stmt1.obstruction,
-            stmt2.obstruction,
-            registry=registry,
-            engine=engine,
-        )
-        on_closed(stmt1.obstruction, stmt2.obstruction, registry=registry,
-                  source="prove_equivalence:vanishing", engine=engine, engine_factory=default_engine, chain=chain)
-        return chain
+        return prove(stmt1.obstruction, stmt2.obstruction, method=strat, registry=registry, engine=engine)
 
     if isinstance(stmt1, Expr) and isinstance(stmt2, Expr):
         if operands:
             raise TypeError(
                 "prove_equivalence on Expr pair takes no additional operands"
             )
-        return show_equal(
-            stmt1, stmt2,
-            registry=registry,
-            strategy=strategy,
-            engine=engine,
-        )
+        strat = strategy if strategy is not None else ExpandAndSimplify()
+        return prove(stmt1, stmt2, method=strat, registry=registry, engine=engine)
 
     raise TypeError(
         f"prove_equivalence: unsupported pair "
@@ -221,42 +378,70 @@ def prove_equivalence(
 
 
 def _expand_all_brackets(
-    expr: Expr, registry: Optional[PropertyRegistry]
+    expr: Expr, registry: Optional[PropertyRegistry], callers: Optional[list] = None
 ) -> Expr:
     """Recursively replace every :class:`BracketApply` with its expansion.
 
     Walks the tree bottom-up; on a :class:`BracketApply` node the
     bracket's own :meth:`~jacopy.brackets.base.GradedBracket.expand`
     produces the defining formula, which is then re-walked so nested
-    bracket nodes inside the expansion get unfolded too. Non-bracket
-    nodes rebuild structurally via :meth:`Expr._rebuild`.
+    bracket nodes inside the expansion get unfolded too. Every other node
+    is walked through EVERY edge, the ``rewritable_slots`` as the children
+    (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item 6: a
+    bracket node in the slot of ``[·,·]_VF`` — what an SN bracket of two
+    vector fields unfolds to — is unfolded as one in a child is), and
+    rebuilt with THE rebuild (:func:`jacopy.core.fields.rebuild`). A caller's
+    bracket that unfolds is noted on the open read log (a ``caller``
+    requirement) and its class name appended to ``callers``.
     """
-    if isinstance(expr, BracketApply):
-        expanded = expr.expand(registry)
-        if expanded != expr:
-            return _expand_all_brackets(expanded, registry)
+    from jacopy.algorithms.base import pass_edges, pass_scope
+    from jacopy.core.fields import rebuild
+
+    if callers is None:
+        callers = []
+    bracket = isinstance(expr, BracketApply)
+    if bracket:
+        expanded = _unfold_once(expr, registry, callers)
+        if not _same(expanded, expr):
+            return _expand_all_brackets(expanded, registry, callers)
         # an INERT bracket (unsupported shape: expand() returns the
         # node itself) — re-walking it would never terminate
-        # (RecursionError). Expand its operands; if they
-        # changed, the rebuilt bracket gets ONE more expansion attempt
-        # (its operands may now have a supported shape). Terminates:
-        # every recursive call is on a strictly expanded operand or on
-        # an expansion result, as in the non-inert case.
-        a = _expand_all_brackets(expr.a, registry)
-        b = _expand_all_brackets(expr.b, registry)
-        if a == expr.a and b == expr.b:
-            return expr
-        rebuilt = BracketApply(expr.bracket, a, b)
-        again = rebuilt.expand(registry)
-        if again != rebuilt:
-            return _expand_all_brackets(again, registry)
-        return rebuilt
-    if expr.is_atom:
+        # (RecursionError). Expand its operands (its edges, as any
+        # node's below); if they changed, the rebuilt bracket gets ONE
+        # more expansion attempt (its operands may now have a supported
+        # shape). Terminates: every recursive call is on a strictly
+        # expanded operand or on an expansion result, as in the
+        # non-inert case.
+    old = pass_edges(expr)
+    if not old:
         return expr
-    new_children = tuple(_expand_all_brackets(c, registry) for c in expr.children)
-    if new_children == tuple(expr.children):
+    with pass_scope(expr):
+        new = tuple(_expand_all_brackets(e, registry, callers) if isinstance(e, Expr) else e for e in old)
+    if all(_same(n, o) for n, o in zip(new, old)):
         return expr
-    return expr._rebuild(new_children)
+    rebuilt = rebuild(expr, new)
+    if bracket:
+        again = _unfold_once(rebuilt, registry, callers)
+        if not _same(again, rebuilt):
+            return _expand_all_brackets(again, registry, callers)
+    return rebuilt
+
+
+def _unfold_once(node: BracketApply, registry, callers: list) -> Expr:
+    """``node`` by its bracket's definition; a caller's bracket that
+    unfolds is noted (a ``caller`` requirement on the read log, its class
+    name in ``callers``)."""
+    from jacopy.core.trust import note_user_declaration
+    from jacopy.proof.declarations import caller_code_classes
+
+    out = node.expand(registry)
+    if not _same(out, node):
+        for name in caller_code_classes((node.bracket,)):
+            note_user_declaration(node.bracket, "defines the expansion of its bracket nodes")
+            if name not in callers:
+                callers.append(name)
+    return out
 
 
 def prove_operator_equation(
@@ -267,24 +452,25 @@ def prove_operator_equation(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     sub_strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove the operator equation ``op1 == op2`` on ``algebra``.
+) -> "ProofResult":
+    """Prove the operator equation ``op1 == op2`` on ``algebra``; THE
+    kernel's :class:`~jacopy.proof.result.ProofResult`.
 
-    A thin wrapper around :class:`AgreementOnGenerators`: two graded
-    derivations that agree on a generating set extend uniquely to
-    equal operators. ``algebra`` must expose a ``generators``
-    property, :class:`~jacopy.calculus.exterior_algebra.ExteriorAlgebra`
-    is the canonical example. ``sub_strategy`` is forwarded to
+    ``prove(op1, op2, method=AgreementOnGenerators(algebra, …))``: two
+    graded derivations that agree on a generating set extend uniquely to
+    equal operators; the goal gate types the APPLIED sides ``op(g)`` on
+    each generator. ``algebra`` must expose a ``generators`` property,
+    :class:`~jacopy.calculus.exterior_algebra.ExteriorAlgebra` is the
+    canonical example. ``sub_strategy`` is forwarded to
     :class:`AgreementOnGenerators` and controls the per-generator
-    element-level proof (defaults to :class:`ExpandAndSimplify`).
-    Raises :class:`ProofFailure` when the degree well-formedness fails
-    or any generator's sub-proof fails.
+    element-level proof (defaults to :class:`ExpandAndSimplify`). A
+    degree mismatch or a failing generator is a ``RESIDUAL`` with its
+    reason.
     """
+    from jacopy.proof.result import prove
+
     strat = AgreementOnGenerators(algebra, sub_strategy=sub_strategy)
-    chain = strat.prove(op1, op2, registry=registry, engine=engine)
-    on_closed(op1, op2, registry=registry, source="prove_operator_equation", engine=engine,
-              engine_factory=default_engine, chain=chain)
-    return chain
+    return prove(op1, op2, method=strat, registry=registry, engine=engine)
 
 
 def unroll_property(prop: Property) -> ProofChain:

@@ -47,6 +47,11 @@ class Metric(Atom):
 
     __slots__ = ("_name", "_bundle")
 
+    #: a metric is a SYMMETRIC bilinear form by definition: its evaluation
+    #: g(X, Y) = g(Y, X) is intrinsic, not a declaration (read through
+    #: :func:`jacopy.core.trust.class_grant` by ``MultiEval.slot_symmetry``)
+    symmetric_values = True
+
     def __init__(self, name: str = "g", *, bundle: Optional[Bundle] = None) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Metric name must be a non-empty str")
@@ -85,9 +90,11 @@ class Metric(Atom):
         return Flat(self)
 
     def inverse(self, name: Optional[str] = None) -> "InverseMetric":
-        """The inverse metric ``g⁻¹`` — a ``(2, 0)`` tensor."""
+        """The inverse metric ``g⁻¹`` — a ``(2, 0)`` tensor; it records
+        ``g`` as its origin (the inverses of two metrics are two tensors,
+        whatever they are called)."""
         inv_name = name if name is not None else f"{self._name}⁻¹"
-        return InverseMetric(inv_name, bundle=self._bundle)
+        return InverseMetric(inv_name, bundle=self._bundle, metric=self)
 
 
 class InverseMetric(Atom):
@@ -95,17 +102,45 @@ class InverseMetric(Atom):
 
     ``g⁻¹(α, β)`` maps two 1-forms to a scalar (symmetric). Produces
     the musical (raising) map ``g^♯``.
+
+    Its identity is its name, its bundle and its ORIGIN ``metric``: the
+    metric it inverts (``g.inverse()``), or ``None`` for an inverse metric
+    declared directly by name, which inverts no metric the library knows.
+    The metric is a reference (the structure the tensor belongs to), never
+    walked nor substituted.
     """
 
-    __slots__ = ("_name", "_bundle")
+    __slots__ = ("_name", "_bundle", "_metric")
 
-    def __init__(self, name: str = "g⁻¹", *, bundle: Optional[Bundle] = None) -> None:
+    #: the inverse of a symmetric form is symmetric: g⁻¹(α, β) = g⁻¹(β, α)
+    symmetric_values = True
+
+    reference_fields = ("_metric",)
+
+    def __init__(self, name: str = "g⁻¹", *, bundle: Optional[Bundle] = None, metric: Optional[Metric] = None) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("InverseMetric name must be a non-empty str")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
+        if metric is not None and not isinstance(metric, Metric):
+            raise TypeError("an inverse metric's origin is a Metric")
+        if bundle is None:
+            bundle = metric.bundle if metric is not None else TM
+        elif metric is not None:
+            from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
+
+            if not same_bundle(bundle, metric.bundle):
+                # the inverse of g ∈ Γ(S²B*) is a section of S²B: a tensor of another bundle is not it
+                raise ValueError(f"InverseMetric {name!r}: the metric {metric.name!r} lives on {metric.bundle!r}, "
+                                 f"not on {bundle!r}")
         self._name = name
-        self._bundle = bundle if bundle is not None else TM
+        self._bundle = bundle
+        self._metric = metric
+
+    def _restored(self) -> None:
+        # the constructor itself judges the saved fields (gate r9 K1 K-3: an inverse metric on another bundle
+        # than its metric's, saved by a version that built it, loaded whole)
+        InverseMetric.__init__(self, self._name, bundle=self._bundle, metric=self._metric)
 
     @property
     def name(self) -> str:
@@ -116,12 +151,17 @@ class InverseMetric(Atom):
         return self._bundle
 
     @property
+    def metric(self) -> Optional[Metric]:
+        """The metric this tensor inverts (``None``: declared by name)."""
+        return self._metric
+
+    @property
     def signature(self) -> Tuple[int, int]:
         """``(2, 0)`` — two contravariant slots."""
         return (2, 0)
 
     def _key(self) -> Any:
-        return ("InverseMetric", self._name, self._bundle)
+        return ("InverseMetric", self._name, self._bundle, self._metric)
 
     def _repr_inner(self) -> str:
         return self._name
@@ -142,7 +182,7 @@ def metric(name: str = "g", *, bundle: Optional[Bundle] = None) -> Metric:
     return Metric(name, bundle=bundle)
 
 
-def hodge(omega: Expr, g: Metric) -> HodgeStar:
+def hodge(omega: Expr, g: Metric, *, registry=None) -> HodgeStar:
     """``⋆_g ω`` — the Hodge dual of ``ω`` w.r.t. ``g``
     (p-form → (n−p)-form).
 
@@ -157,6 +197,8 @@ def hodge(omega: Expr, g: Metric) -> HodgeStar:
     concrete integers, ``0 ≤ p ≤ n`` is enforced (the Hodge star is
     only defined on that range); when either is symbolic or
     undeterminable the check is skipped (symbolic proof mode).
+    ``registry``: where a declared symbol's degree is read (default: the
+    proof context's).
     """
     if not isinstance(omega, Expr):
         raise TypeError("hodge argument must be an Expr")
@@ -186,8 +228,15 @@ def hodge(omega: Expr, g: Metric) -> HodgeStar:
         # Late import: the algebra layer late-imports core.hodge, so an
         # eager top-level import here would tighten the cycle.
         from jacopy.algebra.derivation import degree_of
+        if registry is None:
+            # the registry the degree of a declared symbol lives in: the caller's,
+            # else the proof context's (K-SAG F25-4 T5: it was never passed)
+            from jacopy.proof.registry_facts import current_context
+
+            ctx = current_context()
+            registry = ctx[0] if ctx is not None else None
         try:
-            p = degree_of(omega).as_int()
+            p = degree_of(omega, registry).as_int()
         except ValueError:
             p = None
         if p is not None and not (0 <= p <= dim):

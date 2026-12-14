@@ -160,7 +160,8 @@ class TestLieProductRuleHookEndToEnd:
         lhs = Act(lie_E(A, u), Product(f, v))
         with pytest.raises(ProofFailure):
             _prove(lhs, _rl(A, u, f, v), reg, algebroid_engine(A, registry=reg))
-        _, thm = prove_right_leibniz_from_metric(A, u, v, f, registry=reg)
+        _res = prove_right_leibniz_from_metric(A, u, v, f, registry=reg)
+        thm = _res.theorem
         # requirements-derived, chain unreplayed (audit 0b00e1b-FULL M1-5): explicit
         eng = ExpansionEngine([TheoremDefinition(thm, allow_legacy=True)])
         for d in algebroid_engine(A, registry=reg).definitions:
@@ -241,15 +242,18 @@ def _section_values():
         BSymbolL,
     )
     from jacopy.packages.generalized.courant_axioms import CourantD
-    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec
+    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec, twist_morphism
     from jacopy.packages.metric_affine.torsion_curvature import (
         Curvature,
         Torsion,
     )
 
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
-    A = algebroid("Asv", Bundle("Asv"))
+    A = bourbaki_structure_context("Asv", declare=("exact",))  # WITH its quintet; exact: χ, φ exist (F25G4 L2-5)
+    psi = twist_morphism(A)
     u, v, w = A.sections("u v w")
     X, Y = vector_fields("X Y")
     E = Bundle("Asv")
@@ -267,14 +271,14 @@ def _section_values():
         "BSymbol": BSymbol(f, u),
         "BLieR": BLieR(X, u),
         "BLieZ": BLieZ(X, u),
-        "BMetric": BMetric(u, v),
-        "BDop": BDop(u),
-        "BSymbolL": BSymbolL(f, u),
-        "BLieRE": BLieRE(u, v),
-        "PhiSec": PhiSec(X),
-        "ChiSec": ChiSec(u),
-        "PsiSec": PsiSec(u),
-        "PsiInvSec": PsiInvSec(u),
+        "BMetric": BMetric(A, u, v),
+        "BDop": BDop(A, u),
+        "BSymbolL": BSymbolL(A, f, u),
+        "BLieRE": BLieRE(A, u, v),
+        "PhiSec": PhiSec(A, X),
+        "ChiSec": ChiSec(A, u),
+        "PsiSec": PsiSec(psi, u),
+        "PsiInvSec": PsiInvSec(psi, u),
         "Torsion(E)": Torsion("∇", X, Y, bundle=E),
         "Curvature(E)": Curvature("∇", X, Y, u, bundle=E),
     }
@@ -339,10 +343,15 @@ class TestSectionValuedAtomsAreNotDerivations:
             assert new.leibniz is False and new.section_value, name
         # the TM flag of a mapped section is identity and survives
         # its linearity rule
-        tm = MappedSection("Φ", Product(f, u), tangent=True)
-        assert tm != MappedSection("Φ", Product(f, u))
+        # (K-SAG 2.5 lane K: tangency is read from the MAP, never passed in)
+        from jacopy.central.algebroid.operators import section_map
+        from jacopy.central.objects.bundle import TM
+
+        phi = section_map("Φ", A.bundle, TM)
+        tm = phi(Product(f, u))
+        assert tm.tangent and tm != MappedSection("Φ", Product(f, u))
         out = MappedSectionLinearityDefinition(reg).rewrite(tm)
-        assert out == Product(f, MappedSection("Φ", u, tangent=True))
+        assert out == Product(f, phi(u))
 
     def test_vector_fields_still_split(self):
         reg, f, g, ops = _vector_fields()
@@ -488,7 +497,8 @@ class TestEndoFormRegistryKind:
             Wedge(d(mf), b), Neg(Wedge(mf, d(b)))
         )
         # unchanged: m̃ of a vector field has no form type
-        assert kind_of(EndoForm("m", X), reg).kind == "unknown"
+        # m̃ acts on forms: m̃(X) of a vector is a known error (K-SAG F25-3, tightened from unknown)
+        assert kind_of(EndoForm("m", X), reg).kind == "mismatch"
         assert not is_scalar_function(EndoForm("m", X), reg)
 
 
@@ -606,7 +616,7 @@ class TestDefectOperatorTangency:
             Product(Act(good, f), g), Product(f, Act(good, g))
         )
         img = PredatorExpansionDefinition(A).rewrite(good).children[0]
-        assert img == MappedSection("Ψ", A.bracket(u, v), tangent=True)
+        assert img == section_map("Ψ", A.bundle, TM)(A.bracket(u, v)) and img.tangent
         img_bare = PredatorExpansionDefinition(A).rewrite(bare).children[0]
         assert img_bare == MappedSection("Ψ", A.bracket(u, v))
 
@@ -638,7 +648,8 @@ class TestSectionValuedRoot:
         b = A.bracket(u, v)
         for op in (Neg(b), Sum(b, w), Product(h, b), Commutator(b, w)):
             assert is_section_valued(op)
-            assert kind_of(Act(op, f), reg).kind == "unknown"
+            # a section of E acting on a function: a known error (K-SAG F25G positive typing)
+            assert kind_of(Act(op, f), reg).kind == "mismatch"
             assert not is_scalar_function(Act(op, f), reg)
         # TM controls unchanged
         (Y,) = vector_fields("Y")
@@ -675,7 +686,7 @@ class TestSectionValuedRoot:
         reg, f, g, h, A, u, v, w, X = self._setup()
         assert u.section_value and not X.section_value
         assert product_rule(Act(u, Product(f, g)), reg) == Act(u, Product(f, g))
-        assert kind_of(Act(u, f), reg).kind == "unknown"
+        assert kind_of(Act(u, f), reg).kind == "mismatch"  # known ill-typed (K-SAG F25G), not opaque
         rho = A.anchor(u)
         assert kind_of(Act(rho, f), reg).kind == "function"
         assert product_rule(Act(rho, Product(f, g)), reg) == Sum(
@@ -692,7 +703,9 @@ class TestSectionValuedRoot:
         (al,) = forms("αT", degree=2)
         (aE,) = forms("αE", degree=2, bundle=A.bundle)
         for vec in (A.bracket(u, v), u):
-            assert kind_of(Act(Interior(vec), al), reg).kind == "unknown"
+            # K-SAG F25: a section of A contracting a TM form is a KNOWN
+            # bundle error (both bundles known), not merely unknown
+            assert kind_of(Act(Interior(vec), al), reg).kind == "mismatch"
         assert kind_of(Act(Interior(u), aE), reg) == Kind_form1(A.bundle)
         assert kind_of(Act(Interior(A.bracket(u, v)), aE), reg) == Kind_form1(A.bundle)
         assert kind_of(Act(Interior(X), al), reg).kind == "form"

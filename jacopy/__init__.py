@@ -52,11 +52,11 @@ context), ``normalize`` :func:`jacopy.proof.normalize` (the
 rule-list fixed point is ``jacopy.algorithms.rewrite_to_fixpoint``),
 ``cite`` :func:`jacopy.proof.theorems.cite`, which cites proven
 theorems into an engine (the literature-reference builder is the
-different :func:`jacopy.bibliography.cite`), and ``prove``
-:func:`jacopy.proof.search.prove`, which returns a :class:`ProofChain`
-or raises :class:`ProofFailure` (the driver that returns a
-:class:`ProofResult` with its requirements is the different
-:func:`jacopy.proof.result.prove`, called as ``prove(engine, lhs, rhs)``).
+different :func:`jacopy.bibliography.cite`). ``prove`` is THE proof
+entry :func:`jacopy.proof.result.prove` — ``prove(lhs, rhs, engine=…,
+method="expand" | "search" | Strategy(...), prefer=…, oracle=…)`` —
+which always returns a :class:`ProofResult` (its transcript is
+``result.chain``).
 ``Provenance``, ``antisymmetrize`` and ``prove_jacobi`` are deliberately
 not exported here; each subpackage ``__all__`` now carries an
 unambiguous name for the second object (``PropertyProvenance``,
@@ -161,6 +161,8 @@ _LAZY: dict[str, str] = {
     "to_latex": _DISPLAY,
     "to_ascii": _DISPLAY,
     "theorem_to_latex_document": _DISPLAY,
+    # bibliography: a caller's own works for ``source=`` citations
+    "register_reference": "jacopy.bibliography",
 }
 
 __all__ = [
@@ -196,6 +198,7 @@ def __dir__() -> list[str]:
 
 if TYPE_CHECKING:  # static view of the lazy names (py.typed consumers)
     from jacopy.algebra import Act, Derivation
+    from jacopy.bibliography import register_reference
     from jacopy.central.objects import (
         TM,
         Bundle,

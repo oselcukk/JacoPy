@@ -47,9 +47,11 @@ The R-flux twist of THIS structure is a separate module
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
+from jacopy.core.order import precedes
 from jacopy.core.expr import (
     Expr,
     Integer,
@@ -61,9 +63,9 @@ from jacopy.core.expr import (
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.multi_eval import MultiEval
-from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.expansion import Definition
-from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
 from jacopy.central.tangent.exterior import d
@@ -76,6 +78,7 @@ from jacopy.packages.poisson.nambu import (
     NambuPoissonStructure,
     nambu_structure,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def poisson_base(name: str = "θ") -> NambuPoissonStructure:
@@ -173,6 +176,7 @@ def theta_courant(
     return Sum(vec, Neg(D_vec)), Sum(form, Neg(D_form))
 
 
+@prover()
 def prove_theta_anchor_morphism(
     N: NambuPoissonStructure,
     U: Expr,
@@ -183,7 +187,7 @@ def prove_theta_anchor_morphism(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> ProofChain:
+) -> ProofResult:
     """[C'2] for the Poisson generalized double
     ``(TM)₀ ⊕ (T*M)_θ``: ``ρ([x,y]_{D,θ}) = [ρ(x), ρ(y)]_Lie``
     probed on ``h``. With the (2.6) anchor ``ρ`` reads ONLY the
@@ -213,13 +217,7 @@ def prove_theta_anchor_morphism(
     engine = nambu_tilde_engine(
         N, registry, declare_fi=declare_poisson
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=60000,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=60000)
 
 
 def _normalize(engine, expr: Expr, registry) -> Expr:
@@ -239,40 +237,18 @@ def _zero_theorem(
     notes: str,
     labels,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires()
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_theta_courant_skew(
     N: NambuPoissonStructure,
     U: Expr,
@@ -281,7 +257,7 @@ def prove_theta_courant_skew(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The tilde-Courant bracket is genuinely SKEW:
     ``[x,y]_{C,θ} + [y,x]_{C,θ} = 0`` component-wise — the
     symmetric part of the tilde-Dorfman is exactly ``2·D_θ⟨x,y⟩₊``
@@ -313,6 +289,7 @@ def prove_theta_courant_skew(
     )
 
 
+@prover()
 def prove_theta_right_leibniz(
     N: NambuPoissonStructure,
     U: Expr,
@@ -322,7 +299,7 @@ def prove_theta_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'3] for the (2.6)-(2.7) structure:
 
     ``[x, f·y]_{D,θ} = f·[x,y]_{D,θ} + (ρ(x)f)·y``
@@ -371,6 +348,7 @@ def prove_theta_right_leibniz(
     )
 
 
+@prover()
 def prove_theta_symmetric_part(
     N: NambuPoissonStructure,
     U: Expr,
@@ -379,7 +357,7 @@ def prove_theta_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'4] for the (2.6)-(2.7) structure:
 
     ``[x,y]_{D,θ} + [y,x]_{D,θ} = 2·D_θ⟨x,y⟩₊``
@@ -425,8 +403,8 @@ def prove_theta_symmetric_part(
 
 def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     """The declared-FI instance families that close the Leibniz–Jacobi
-    identity of ``(TM)₀ ⊕ (T*M)_θ`` by the stall-time difference
-    test, for THREE 1-forms, the lift ``vectors`` (the three section
+    identity of ``(TM)₀ ⊕ (T*M)_θ`` by THE zero combination
+    (:mod:`jacopy.proof.zero_span`), for THREE 1-forms, the lift ``vectors`` (the three section
     vectors for the vector component, the evaluation vector for the
     form component) and the probe ``h``:
 
@@ -438,104 +416,98 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     * the vector-field Jacobi identity (a THEOREM) on ``(X, θa, θb)``
       paired with ``c``.
 
-    Returns ``[(name, normalized lhs, proof chain)]`` with provenance
-    tags separating axiom instances from theorem instances."""
+    Returns ``[ZeroCandidate]`` (:mod:`jacopy.proof.zero_span`), one sign
+    per seed, a seed met twice taken once, labels built from ROLES (which
+    lift vector, which ordered pair of forms, which paired form, family,
+    lift), never from names. Every record is DERIVED by the engine
+    (:mod:`jacopy.proof.instances`): the FI families from the declared rule
+    fired at the one bracket ``[θa, θb]`` (absent when ``N`` does not
+    declare the FI on ``engine``), the vector-field Jacobi identity by
+    agreement on a certified generic function; each replays and names what
+    it rests on."""
     import itertools
 
     from jacopy.core.pairing import Pairing
+    from jacopy.central.tangent.lie_bracket import LieBracketZeroDefinition
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.packages.drinfeld.tilde_calculus import (
+        NambuMorphismDeclaration,
         _cite_fi_instances,
+        _fi_rule,
         _p1_deep_instances,
+        fi_composed_face,
+        instance_candidate,
     )
     from jacopy.packages.drinfeld.twist import r_twist
-    from jacopy.packages.poisson.nambu import nambu_koszul_bracket
-    from jacopy.packages.poisson.tilde import normalized_by
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.proof.instances import proved
+    from jacopy.proof.result import certified_chain
+    from jacopy.proof.theorems import TheoremDefinition
+    from jacopy.proof.strategies import AgreementOnGenerators
+    from jacopy.proof.validity import GenericFunctions
 
-    def ME(*a):
-        return MultiEval(
-            N.pi, *a, alternating=True, slot_kind="covector"
-        )
+    seen = set()
+    fi = _fi_rule(engine, N)
+    bracket_zero = [r for r in engine.definitions if isinstance(r, LieBracketZeroDefinition)]
 
-    from jacopy.packages.drinfeld.tilde_calculus import _fi_key
-
-    fi_key = _fi_key(engine, N)
-
-    def inst(tag, S, rule, prov, lifts):
-        chain = ProofChain(
-            [
-                ProofStep(
-                    S,
-                    Integer(0),
-                    rule=rule,
-                    justification="instance + congruence",
-                    provenance_tag=prov,
-                    owner=N,
-                    role=("assumption" if prov == "axiom" else None),
-                    key=(fi_key if prov == "axiom" else None),
-                )
-            ]
-        )
+    def cands(tag, zero, lifts, extra=()):
         out = []
         for ltag, seed in lifts:
-            for sgn, g in (((lambda x: x), "p"), (Neg, "n")):
-                nf = normalized_by(engine, sgn(seed), registry)
-                if nf != Integer(0):
-                    out.append((f"{tag}{ltag}_{g}", nf, chain))
+            cand = instance_candidate(engine, registry, f"{tag}{ltag}", seed, (zero,), extra=extra, seen=seen)
+            if cand is not None:
+                out.append(cand)
         return out
 
     deep = []
-    pairs = list(itertools.permutations(forms3, 2))
-    for X in vectors:
-        for a, b in pairs:
+    pairs = list(itertools.permutations(range(len(forms3)), 2))
+    for xi, X in enumerate(vectors):
+        for ai, bi in pairs:
+            a, b = forms3[ai], forms3[bi]
+            role = f"X{xi}:({ai},{bi}):"
             _cite_fi_instances(engine, N, a, b, X, h, registry)
             for c in forms3:
                 _cite_fi_instances(
                     engine, N, a, b, X, Pairing(c, X), registry
                 )
             deep.extend(
-                _p1_deep_instances(engine, N, a, b, X, h, registry)
+                _p1_deep_instances(engine, N, a, b, X, h, registry, role=role, seen=seen)
             )
-            for c in forms3:
-                theta = d(Pairing(c, X))
-                S = Sum(
-                    ME(theta, nambu_koszul_bracket(N, a, b)),
-                    ME(d(ME(theta, b)), a),
-                    Neg(ME(d(ME(theta, a)), b)),
-                )
-                deep += inst(
-                    "fiexact_pair",
-                    S,
-                    "declared FI on the exact form d⟨c,X⟩ "
-                    "(+ congruence lifts)",
-                    "axiom",
-                    (("", S), ("_d", d(S)), ("_X", Act(X, S))),
-                )
-                R = r_twist(N, a, b)
-                deep += inst(
-                    "rprime_pair",
-                    Pairing(c, lie_bracket(X, R)),
-                    "declared FI: R′(a,b) = [θa,θb] − θ[a,b]_θ = 0, "
-                    "[X,·]-lifted and paired",
-                    "axiom",
-                    (
-                        ("", Pairing(c, lie_bracket(X, R))),
-                        ("_flat", Pairing(c, R)),
-                    ),
-                )
-                Pa, Pb = N.sharp_vf(a), N.sharp_vf(b)
-                JV = Sum(
-                    lie_bracket(X, lie_bracket(Pa, Pb)),
-                    Neg(lie_bracket(lie_bracket(X, Pa), Pb)),
-                    Neg(lie_bracket(Pa, lie_bracket(X, Pb))),
-                )
-                deep += inst(
-                    "vfjacobi_pair",
-                    Pairing(c, JV),
-                    "vector-field Jacobi identity (theorem) on "
-                    "(X, θa, θb), paired",
-                    "theorem",
-                    (("", Pairing(c, JV)),),
-                )
+            Pa, Pb = N.sharp_vf(a), N.sharp_vf(b)
+            R = r_twist(N, a, b)
+            # the declared FI as the vector R′(a,b) = [θa,θb] − θ[a,b]_θ = 0
+            r_zero = None if fi is None else proved(
+                "declared FI: R′(a,b) = [θa,θb] − θ[a,b]_θ = 0", R, Integer(0),
+                [_InstanceOf(fi, lie_bracket(Pa, Pb))], registry=registry, source=NambuMorphismDeclaration.source)
+            # the vector-field Jacobi identity on (X, θa, θb): a theorem, by
+            # agreement on a certified generic function (an object equality)
+            JV = Sum(
+                lie_bracket(X, lie_bracket(Pa, Pb)),
+                Neg(lie_bracket(lie_bracket(X, Pa), Pb)),
+                Neg(lie_bracket(Pa, lie_bracket(X, Pb))),
+            )
+            jv_zero = Theorem(
+                name="vector-field Jacobi identity on (X, θa, θb)", statement="vector-field Jacobi identity = 0",
+                lhs=JV, rhs=Integer(0), generality="instance",
+                proof=certified_chain(AgreementOnGenerators(GenericFunctions(avoid=(JV,), registry=registry)),
+                                      JV, Integer(0), registry=registry, engine=tangent_engine(registry=registry)),
+            ).with_structural_requires(registry)
+            for ci, c in enumerate(forms3):
+                role_c = f"{role}c{ci}:"
+                # FI on the exact form d⟨c,X⟩: the composed-action face on ⟨c,X⟩
+                face = fi_composed_face(engine, N, a, b, Pairing(c, X), registry)
+                if face is not None:
+                    S, zero = face
+                    deep += cands(role_c + "fiexact_pair", zero, (("", S), ("_d", d(S)), ("_X", Act(X, S))))
+                if r_zero is not None:
+                    deep += cands(role_c + "rprime_pair", r_zero,
+                                  (("", Pairing(c, lie_bracket(X, R))), ("_flat", Pairing(c, R))),
+                                  extra=bracket_zero)
+                # paired with c by citation alone (no declaration in that engine: the declared FI
+                # would rewrite [θa,θb] inside JV first)
+                pair_zero = proved("vector-field Jacobi identity on (X, θa, θb), paired", Pairing(c, JV),
+                                   Integer(0), [TheoremDefinition(jv_zero), SlotZeroDefinition()], registry=registry)
+                deep += cands(role_c + "vfjacobi_pair", pair_zero, (("", Pairing(c, JV)),))
     return deep
 
 
@@ -548,6 +520,7 @@ THETA_JACOBI_SOURCE = (
 )
 
 
+@prover()
 def prove_theta_jacobi(
     N: NambuPoissonStructure,
     U: Expr,
@@ -562,7 +535,7 @@ def prove_theta_jacobi(
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
     max_rounds: int = 15,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'1] for the Poisson generalized double ``(TM)₀ ⊕ (T*M)_θ``:
     the Leibniz–Jacobi identity
 
@@ -572,13 +545,20 @@ def prove_theta_jacobi(
     Dorfman-type Jacobi of the tilde calculus ``(ℒ̃, ι̃, d̃)``, i.e. the
     (D.5)–(D.7) family), the FORM component evaluated on ``X`` (the
     Koszul Jacobi identity in the Nambu language) — under the DECLARED
-    Poisson condition, by the stall-time difference test against
-    the instance families of :func:`_theta_jacobi_instances`. Honest
-    fail without the declaration."""
+    Poisson condition, by THE zero combination
+    (:func:`jacopy.proof.zero_span.prove_zero_by_span`: exact ℚ-linear
+    solve, chain replayed by the kernel) of the instance families of
+    :func:`_theta_jacobi_instances`, whose records the engine derives
+    (:mod:`jacopy.proof.instances`; the requirements name the declared
+    fundamental identity) — CLOSED. Honest fail without the
+    declaration. Returns ``(vector_result, form_result)`` (one goal per
+    component; a component no combination closes is its RESIDUAL, the
+    reason naming the candidates). ``max_rounds`` is kept for the
+    signature (the solve has no rounds)."""
     from jacopy.core.pairing import Pairing
-    from jacopy.packages.drinfeld.tilde_calculus import (
-        _stall_difference_prove,
-    )
+    from jacopy.proof.zero_span import prove_zero_by_span
+
+    del max_rounds
 
     _require_poisson(N)
     x, y, z = (U, omega), (V, eta), (W, zeta)
@@ -608,50 +588,45 @@ def prove_theta_jacobi(
             "declared Poisson condition; residual "
             + residual._repr_inner()[:140]
         )
-    steps: List[ProofStep] = []
-    for node, label, lifts in nodes:
+    statement = (
+        "[x,[y,z]] = [[x,y],z] + [y,[x,z]] for the tilde-Dorfman "
+        "bracket of (TM)₀ ⊕ (T*M)_θ ([C'1]; vector component = the "
+        "tilde-calculus Jacobi, form component = the Koszul Jacobi) "
+        "under the declared Poisson condition"
+    )
+    out = []
+    # one goal per component (J-019): the vector component on the probe
+    # ``h`` and the form component on ``X``, each its own record
+    for (node, label, lifts), suffix in zip(nodes, ("", "_form")):
         engine = nambu_tilde_engine(N, registry, declare_fi=True)
         instances = _theta_jacobi_instances(
             engine, N, (omega, eta, zeta), lifts, h, registry
         )
-        chain = _stall_difference_prove(
-            engine, node, instances, registry, max_rounds=max_rounds
-        )
-        head = ProofStep(
-            node,
-            Integer(0),
-            rule=f"Leibniz-Jacobi, {label}: normalize + cite declared-FI "
-            "instances (6.J stall-time difference test)",
-            justification="see sub-steps",
-        )
-        for s in chain.steps:
-            head.add_child(s)
-        steps.append(head)
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="poisson_generalized_leibniz_jacobi",
-        statement=(
-            "[x,[y,z]] = [[x,y],z] + [y,[x,z]] for the tilde-Dorfman "
-            "bracket of (TM)₀ ⊕ (T*M)_θ ([C'1]; vector component = the "
-            "tilde-calculus Jacobi, form component = the Koszul Jacobi) "
-            "under the declared Poisson condition"
-        ),
-        lhs=Act(Jv, h),
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=(
-            "declared Poisson condition (FI instances: composed-action, "
-            "exact-form, R′-lift faces)",
-            "vector-field Jacobi identity (theorem instances)",
-            "tilde-Dorfman + Koszul/tilde calculus definitions",
-        ),
-        notes="directive 14f / Watamura §2.2 — [C'1] closed 2026-09-10",
-        source=THETA_JACOBI_SOURCE,
-    ).with_structural_requires()
-    return chain, theorem
+        result, _solution = prove_zero_by_span(node, instances, engine=engine, registry=registry)
+        if result.status not in ("CLOSED", "UNVERIFIED"):
+            out.append(result)
+            continue
+        chain = result.chain
+        theorem = Theorem(
+            name="poisson_generalized_leibniz_jacobi" + suffix,
+            statement=statement + ("" if not suffix else f" [component 2: {label}]"),
+            lhs=node,
+            rhs=Integer(0),
+            proof=chain,
+            generality="generic-function",
+            from_axioms=(
+                "declared Poisson condition (FI instances: composed-action, "
+                "exact-form, R′-lift faces)",
+                "vector-field Jacobi identity (theorem instances)",
+                "tilde-Dorfman + Koszul/tilde calculus definitions",
+            ),
+            notes="directive 14f / Watamura §2.2 — [C'1] closed 2026-09-10",
+            source=THETA_JACOBI_SOURCE,
+        ).with_structural_requires(registry)
+        out.append(certify(Goal(node, Integer(0)), chain, registry=registry, theorem=theorem))
+    return tuple(out)
 
-
+@prover()
 def prove_theta_d_pairing_value(
     N: NambuPoissonStructure,
     U: Expr,
@@ -659,7 +634,7 @@ def prove_theta_d_pairing_value(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The Uchino Remark 1 normalization of the θ-coboundary:
 
     ``⟨D_θh, x⟩₊ = ½·ρ(x)(h)``
@@ -691,7 +666,7 @@ def prove_theta_d_pairing_value(
             "pairing value normalizes to the anchor action",
         ),
         source=cite("Uchino2002", "Remark 1"),
-    )
+    )[0]
 
 
 
@@ -728,12 +703,19 @@ class ThetaUnfoldDefinition(Definition):
             "θ(a,b) = ⟨b, θ♯a⟩ (both slots non-exact)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.packages.poisson.showcase import is_exact_form
 
         return (
             isinstance(expr, MultiEval)
-            and expr.head == self._N.pi
+            and _same_value(expr.head, self._N.pi)
             and expr.arity == 2
             and not is_exact_form(expr.args[0])
             and not is_exact_form(expr.args[1])
@@ -763,22 +745,32 @@ class SharpPairingExactFoldDefinition(Definition):
             "⟨b, θ♯dh⟩ = θ(dh, b)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
+        from jacopy.packages.poisson.core import pairing_roles
+
+        return isinstance(expr, Pairing) and pairing_roles(expr, self._exact_sharp) is not None  # by ROLE
+
+    def _exact_sharp(self, x) -> bool:
         from jacopy.packages.poisson.showcase import is_exact_form
 
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, self._sharp_cls)
-            and expr.X.pi == self._N.pi
-            and is_exact_form(expr.X.omega)
-        )
+        return isinstance(x, self._sharp_cls) and _same_value(x.pi, self._N.pi) and is_exact_form(x.omega)
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.packages.poisson.core import pairing_roles
+
+        sharp, b, _ = pairing_roles(expr, self._exact_sharp)
         return MultiEval(
             self._N.pi,
-            expr.X.omega,
-            expr.alpha,
+            sharp.omega,
+            b,
             alternating=True,
             slot_kind="covector",
         )
@@ -801,29 +793,37 @@ class SharpPairingSideDefinition(Definition):
             "⟨a, θ♯b⟩ = −⟨b, θ♯a⟩ (sharp on the smaller)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
         from jacopy.packages.poisson.showcase import is_exact_form
 
+        from jacopy.packages.poisson.core import pairing_roles
+
+        roles = pairing_roles(expr, self._sharp) if isinstance(expr, Pairing) else None  # by ROLE
+        if roles is None:
+            return False
+        sharp, a, _ = roles
         return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, self._sharp_cls)
-            and expr.X.pi == self._N.pi
-            and not is_exact_form(expr.X.omega)
-            and not is_exact_form(expr.alpha)
-            and expr.X.omega._repr_inner()
-            > expr.alpha._repr_inner()
+            not is_exact_form(sharp.omega)
+            and not is_exact_form(a)
+            and precedes(a, sharp.omega)  # THE structural order (jacopy.core.order)
         )
+
+    def _sharp(self, x) -> bool:
+        return isinstance(x, self._sharp_cls) and _same_value(x.pi, self._N.pi)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.core.pairing import Pairing
+        from jacopy.packages.poisson.core import pairing_roles
 
-        return Neg(
-            Pairing(
-                expr.X.omega,
-                self._N.sharp_vf(expr.alpha),
-            )
-        )
+        sharp, a, pair = pairing_roles(expr, self._sharp)
+        return Neg(pair(self._N.sharp_vf(a), sharp.omega))
 
 
 def _invariance_engine(N, registry, *, declare_poisson: bool):
@@ -855,6 +855,7 @@ def _invariance_engine(N, registry, *, declare_poisson: bool):
     return engine
 
 
+@prover()
 def prove_theta_invariance(
     N: NambuPoissonStructure,
     U: Expr,
@@ -866,7 +867,7 @@ def prove_theta_invariance(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'5] for the Poisson generalized double:
 
     ``ρ(x)⟨y, z⟩₊ = ⟨x∘_θ y, z⟩₊ + ⟨y, x∘_θ z⟩₊``
@@ -916,4 +917,4 @@ def prove_theta_invariance(
             "directive 14f.i / Watamura §2 — the 14f.i deferral CLOSES"
         ),
         labels=("invariance defect normalizes to 0",),
-    )
+    )[0]

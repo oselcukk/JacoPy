@@ -33,11 +33,14 @@ locality correction ``K`` [MC eq (3.36)]:
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
 from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.order import precedes
+from jacopy.core.expr import Expr, FactorContext, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
@@ -55,6 +58,8 @@ from jacopy.packages.metric_affine.modified import (
     _engine,
     modified_torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def e_nonmetricity(
@@ -79,9 +84,9 @@ def koszul_correction(
 ) -> Expr:
     """``K(∇,g,L)(u,v,w)`` [MC eq (3.36)]."""
     return Sum(
-        Neg(alg.metric(_locality_sum(alg, conn, fr, v, w, "s"), u)),
-        Neg(alg.metric(_locality_sum(alg, conn, fr, u, w, "s"), v)),
-        alg.metric(_locality_sum(alg, conn, fr, u, v, "s"), w),
+        Neg(alg.metric(_locality_sum(alg, conn, fr, v, w), u)),
+        Neg(alg.metric(_locality_sum(alg, conn, fr, u, w), v)),
+        alg.metric(_locality_sum(alg, conn, fr, u, v), w),
     )
 
 
@@ -145,19 +150,26 @@ class EKoszulDeclaration(Definition):
 
         if not (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         ):
             return None
         for slot, other in ((expr.u, expr.v), (expr.v, expr.u)):
             if (
                 isinstance(slot, Act)
                 and isinstance(slot.op, CovariantOp)
-                and slot.op.connection_name == self._conn.name
+                and self._conn.owns(slot.op)  # THE connection identity test (name + bundle)
             ):
                 return slot.op.vector, slot.arg, other
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -202,7 +214,7 @@ class AdmissibilityMetricPairCollection(Definition):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
     ) -> None:
         self._alg = alg
         self.owner = alg
@@ -215,7 +227,10 @@ class AdmissibilityMetricPairCollection(Definition):
         )
 
     def _bracket_metric(self, term: Expr):
-        """``(sign, cofactors, a, b, x)`` for ``±c·g([a,b], x)``."""
+        """``(sign, context, a, b, x)`` for ``±c·g([a,b], x)·d``;
+        ``context`` is the ORDERED rest of the product around the metric
+        (:class:`~jacopy.core.expr.FactorContext`: a reordering of graded
+        cofactors may carry a Koszul sign — K-SAG F25-R, T2a S3)."""
         from jacopy.central.algebroid.context import (
             AlgebroidBracket,
             EMetric,
@@ -235,25 +250,19 @@ class AdmissibilityMetricPairCollection(Definition):
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == self._alg.name
+            and owned_by(self._alg, c)
         ]
         if len(metrics) != 1:
             return None
         k, m = metrics[0]
-        cofactors = tuple(
-            c for j, c in enumerate(factors) if j != k
-        )
+        context = FactorContext.around(factors, k)
         for slot, other in ((m.u, m.v), (m.v, m.u)):
             if (
                 isinstance(slot, AlgebroidBracket)
-                and slot.algebroid_name == self._alg.name
+                and owned_by(self._alg, slot)
             ):
-                return sign, cofactors, slot.u, slot.v, other
+                return sign, context, slot.u, slot.v, other
         return None
-
-    @staticmethod
-    def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -267,8 +276,7 @@ class AdmissibilityMetricPairCollection(Definition):
                     continue
                 if (
                     si[0] == sj[0]
-                    and self._cofactor_key(si[1])
-                    == self._cofactor_key(sj[1])
+                    and si[1] == sj[1]  # the same ORDERED context
                     and si[2] == sj[3]
                     and si[3] == sj[2]
                     and si[4] == sj[4]
@@ -276,15 +284,22 @@ class AdmissibilityMetricPairCollection(Definition):
                     return (i, j), si
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Sum)
             and self._find_pair(expr) is not None
         )
 
     def rewrite(self, expr: Expr) -> Expr:
-        (i, j), (sign, cofactors, a, b, x) = self._find_pair(expr)
-        if a._repr_inner() > b._repr_inner():
+        (i, j), (sign, context, a, b, x) = self._find_pair(expr)
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         g = self._alg.metric
         collected: Expr = Sum(
@@ -301,8 +316,7 @@ class AdmissibilityMetricPairCollection(Definition):
                 x,
             ),
         )
-        if cofactors:
-            collected = Product(*cofactors, collected)
+        collected = context.fill(collected)  # at the metric's position
         if sign < 0:
             collected = Neg(collected)
         rest = [
@@ -313,6 +327,7 @@ class AdmissibilityMetricPairCollection(Definition):
         return Sum(*rest, collected)
 
 
+@prover()
 def prove_e_generalized_koszul(
     alg: Algebroid,
     conn: Connection,
@@ -322,7 +337,7 @@ def prove_e_generalized_koszul(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The E-generalized Koszul identity (see module docstring) —
     ARBITRARY connection, no declarations; the Q- and ᴸT-blocks
     carry the whole defect."""
@@ -337,14 +352,10 @@ def prove_e_generalized_koszul(
         Neg(g(modified_torsion(alg, conn, fr, u, w), v)),
         Neg(g(modified_torsion(alg, conn, fr, v, w), u)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry))
 
 
+@prover()
 def prove_e_koszul_formula(
     alg: Algebroid,
     conn: Connection,
@@ -354,7 +365,7 @@ def prove_e_koszul_formula(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The clean modified Koszul formula [MC Prop 3.7-3.8 /
     Def 3.14] under the DECLARED ``ᴸT = 0`` + ``Q = 0``:
 
@@ -368,14 +379,10 @@ def prove_e_koszul_formula(
     engine = _engine(alg, fr, registry)
     engine.register(ModifiedTorsionFreeDeclaration(alg, conn, fr))
     engine.register(MetricCompatibilityCollection(alg, conn))
-    return ExpandAndSimplify().prove(
-        _koszul_lhs(alg, conn, fr, u, v, w),
-        _koszul_rhs_clean(alg, u, v, w),
-        registry=registry,
-        engine=engine,
-    )
+    return _kernel_prove(_koszul_lhs(alg, conn, fr, u, v, w), _koszul_rhs_clean(alg, u, v, w), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_e_koszul_admissible_implies_compatible(
     alg: Algebroid,
     conn: Connection,
@@ -385,7 +392,7 @@ def prove_e_koszul_admissible_implies_compatible(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.12, ⟸ half 1]: a connection that is E-Koszul
     (declared) and admissible (declared, metric-wrapped) is
     metric-compatible — ``Q(∇,g)(u,v,w) = 0``. Fully mechanical, NO
@@ -397,14 +404,13 @@ def prove_e_koszul_admissible_implies_compatible(
     engine.register(
         AdmissibilityMetricPairCollection(alg, conn, fr)
     )
-    return ExpandAndSimplify().prove(
-        e_nonmetricity(alg, conn, u, v, w),
-        Integer(0),
-        registry=registry,
-        engine=engine,
-    )
+    return _kernel_prove(e_nonmetricity(alg, conn, u, v, w), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "the conclusion ᴸT(u,v) = 0 is the narrative non-degeneracy step (g(ᴸT(u,v), w) = 0 on the generic "
+    "section w); the engine derives only the paired equation"
+))
 def prove_e_koszul_admissible_implies_torsion_free(
     alg: Algebroid,
     conn: Connection,
@@ -414,22 +420,30 @@ def prove_e_koszul_admissible_implies_torsion_free(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.12, ⟸ half 2]: an E-Koszul admissible connection
     is modified-torsion-free. Mechanical part:
     ``g(ᴸT(u,v), w) = 0`` for the generic section ``w`` (the
     antisymmetrized Koszul combination + the metric-wrapped
     admissibility collection); the conclusion ``ᴸT(u,v) = 0`` is the
-    explicitly-labeled non-degeneracy step ([B (4.11)] pattern)."""
+    explicitly-labeled non-degeneracy step ([B (4.11)] pattern).
+
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``ᴸT(u,v) = 0`` (UNVERIFIED: the non-degeneracy step is narrative); a
+    paired leg that does not close makes the verdict on that goal
+    (:func:`jacopy.proof.legs.leg_failed`)."""
+    from jacopy.proof.result import Goal, certify
+
     engine = _engine(alg, fr, registry)
     engine.register(EKoszulDeclaration(alg, conn, fr))
     engine.register(
         AdmissibilityMetricPairCollection(alg, conn, fr)
     )
     paired = alg.metric(modified_torsion(alg, conn, fr, u, v), w)
-    leg = ExpandAndSimplify().prove(
-        paired, Integer(0), registry=registry, engine=engine
-    )
+    res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
+    if not reached(res):
+        return leg_failed(Goal(modified_torsion(alg, conn, fr, u, v), Integer(0)), "paired g(ᴸT(u,v), w) = 0", res)
+    leg = res.chain
     step1 = ProofStep(
         paired,
         Integer(0),
@@ -446,9 +460,11 @@ def prove_e_koszul_admissible_implies_torsion_free(
             "g(ᴸT(u,v), w) = 0 for generic w forces ᴸT(u,v) = 0"
         ),
     )
-    return ProofChain([step1, step2])
+    return certify(Goal(modified_torsion(alg, conn, fr, u, v), Integer(0)), ProofChain([step1, step2]),
+                   registry=registry, oracle_kw={"source": "prove_e_koszul_admissible_implies_torsion_free"})
 
 
+@prover()
 def prove_metric_lie_derivative_identity(
     alg: Algebroid,
     conn: Connection,
@@ -458,7 +474,7 @@ def prove_metric_lie_derivative_identity(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.14]: for an E-Levi-Civita connection (declared
     ``ᴸT = 0`` + ``Q = 0``), the modified-bracket Lie derivative of
     the E-metric is the symmetrized covariant derivative:
@@ -480,11 +496,10 @@ def prove_metric_lie_derivative_identity(
     engine = _engine(alg, fr, registry)
     engine.register(ModifiedTorsionFreeDeclaration(alg, conn, fr))
     engine.register(MetricCompatibilityCollection(alg, conn))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_koszul_reference_decomposition(
     alg: Algebroid,
     conn: Connection,
@@ -495,7 +510,7 @@ def prove_koszul_reference_decomposition(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.13, identity form]: the deviation of an ARBITRARY
     connection ``∇`` from an E-Koszul reference ``∇̄`` (declared) is
     pure defect data:
@@ -525,9 +540,7 @@ def prove_koszul_reference_decomposition(
     )
     engine = _engine(alg, fr, registry)
     engine.register(EKoszulDeclaration(alg, ref, fr))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
 class NullLocalityDefinition(Definition):
@@ -547,18 +560,29 @@ class NullLocalityDefinition(Definition):
         self.owner = alg
         self.name = f"null locality ({alg.name}): L = 0"
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.algebroid.context import LocalityOperator
 
         return (
             isinstance(expr, LocalityOperator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)
 
 
+@prover(unverified=(
+    "the conclusion ∇¹_u v = ∇²_u v is the narrative non-degeneracy step (g(∇¹_u v − ∇²_u v, w) = 0 on "
+    "the generic section w); the engine derives only the paired equation"
+))
 def prove_e_koszul_unique_under_null_locality(
     alg: Algebroid,
     conn1: Connection,
@@ -569,14 +593,20 @@ def prove_e_koszul_unique_under_null_locality(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC Thm 3.2, abstract half]: with a NULL locality operator the
     E-Koszul connection is UNIQUE — two Koszul-declared connections
     satisfy ``g(∇¹_u v − ∇²_u v, w) = 0`` mechanically (the
     K-corrections vanish with ``L = 0``, both sides collapse to the
     same Koszul right-hand side), and non-degeneracy (the explicitly
     labeled stripping step) gives ``∇¹_u v = ∇²_u v``. The component
-    decomposition MC (3.44) is the deferred component-level half."""
+    decomposition MC (3.44) is the deferred component-level half.
+
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``∇¹_u v = ∇²_u v`` (UNVERIFIED: the non-degeneracy step is
+    narrative); a paired leg that does not close makes the verdict on that
+    goal (:func:`jacopy.proof.legs.leg_failed`)."""
+    from jacopy.proof.result import Goal, certify
     from jacopy.proof.step import ProofStep
 
     g = alg.metric
@@ -587,9 +617,10 @@ def prove_e_koszul_unique_under_null_locality(
     paired = Sum(
         g(conn1(u, v), w), Neg(g(conn2(u, v), w))
     )
-    leg = ExpandAndSimplify().prove(
-        paired, Integer(0), registry=registry, engine=engine
-    )
+    res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
+    if not reached(res):
+        return leg_failed(Goal(conn1(u, v), conn2(u, v)), "paired g(∇u v − ∇'u v, w) = 0", res)
+    leg = res.chain
     step1 = ProofStep(
         paired,
         Integer(0),
@@ -604,9 +635,11 @@ def prove_e_koszul_unique_under_null_locality(
         rule="non-degeneracy of g (agreement on generic section w)",
         justification="∇¹_u v = ∇²_u v — the E-Koszul connection is unique",
     )
-    return ProofChain([step1, step2])
+    return certify(Goal(conn1(u, v), conn2(u, v)), ProofChain([step1, step2]),
+                   registry=registry, oracle_kw={"source": "prove_e_koszul_unique_under_null_locality"})
 
 
+@prover()
 def prove_projectors_agree_on_coboundary_values(
     alg: Algebroid,
     fr: Frame,
@@ -615,7 +648,7 @@ def prove_projectors_agree_on_coboundary_values(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC Prop 4.2, mechanizable fragment]: ANY two locality
     projectors agree on coboundary locality values —
     ``𝒫₁(L(Df,u,v)) − 𝒫₂(L(Df,u,v)) = 0`` (both absorption rules
@@ -626,12 +659,10 @@ def prove_projectors_agree_on_coboundary_values(
 
     P1 = locality_projector(alg, "P1")
     P2 = locality_projector(alg, "P2")
-    L_node = LocalityOperator(alg.name, alg.D(f), u, v)
+    L_node = LocalityOperator(alg, alg.D(f), u, v)
     lhs = Sum(P1(L_node), Neg(P2(L_node)))
     engine = _engine(alg, fr, registry, projectors=(P1, P2))
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
 # ------------------------------------------------------------------- #
@@ -690,6 +721,7 @@ def fundamental_theorem_components(
     return lhs, rhs
 
 
+@prover()
 def prove_fundamental_theorem_components(
     alg: Algebroid,
     conn: Connection,
@@ -700,7 +732,7 @@ def prove_fundamental_theorem_components(
     d="d",
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC Thm 3.2, component half — eq (3.44)] on a local
     almost-Leibniz algebroid with a NULL locality operator: the
     components of an ARBITRARY E-connection ``∇`` decompose as the
@@ -712,63 +744,31 @@ def prove_fundamental_theorem_components(
         g(∇_{X_b}X_c, X_d) = g(K∇_{X_b}X_c, X_d)
             + ½[−Q_{bcd} − Q_{cbd} + Q_{dbc} + ⁰T_{dbc} − ⁰T_{cbd} − ⁰T_{bcd}].
 
-    Two engine steps: (1) the decomposition itself (the frame instance
-    of the Schouten trick — the E-generalized Koszul identity of ``∇``
-    minus the clean Koszul formula of ``K∇``, ``K = 0`` because
-    ``L = 0``); (2) the explicit E-Koszul components (3.37) at
-    ``L = 0``, ``g(K∇_{X_b}X_c, X_d) = ½[ρ(X_b)g_{cd} + ρ(X_c)g_{bd} −
-    ρ(X_d)g_{bc} + g([X_b,X_c],X_d) − g([X_b,X_d],X_c) −
+    The goal is (3.44) itself, ``K∇`` named on the right-hand side, and
+    the engine derives both of its ingredients: (1) the explicit E-Koszul
+    components (3.37) at ``L = 0``, ``g(K∇_{X_b}X_c, X_d) = ½[ρ(X_b)g_{cd}
+    + ρ(X_c)g_{bd} − ρ(X_d)g_{bc} + g([X_b,X_c],X_d) − g([X_b,X_d],X_c) −
     g([X_c,X_d],X_b)]`` (the paper's ``γ`` terms are the lowered
-    E-anholonomy ``g([X_b,X_c],X_d)``).
+    E-anholonomy ``g([X_b,X_c],X_d)``), by the DECLARED E-Koszul rule of
+    ``K∇`` (:class:`EKoszulDeclaration`) with the locality operator
+    vanishing (:class:`NullLocalityDefinition`); (2) the decomposition
+    itself (the frame instance of the Schouten trick), which then holds
+    for every ``∇`` and every bracket by metric symmetry and
+    bilinearity. The two declarations are the result's hypotheses
+    (``requires``): the claim is "if ``K∇`` is E-Koszul and ``L = 0``".
 
     Honest scope: the raised-index (3.44) differs by the contraction
     with ``g^{ad}``; the inverse-metric contraction rule of
     :mod:`jacopy.packages.metric_affine.metric` lives on the
     ``MetricValue`` node family, not on the algebroid's ``EMetric``,
-    so the raising is not mechanized here (E4 adapter item)."""
+    so the raising is not mechanized here (E4 adapter item).
+
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``g(∇_{X_b}X_c, X_d) = [(3.44) right-hand side]``: one recorded
+    normalization of both sides with the engine that carries the two
+    declarations (no hand-written step, no substitution in the goal)."""
     lhs, rhs = fundamental_theorem_components(alg, conn, kconn, fr, b, c, d)
     engine = _engine(alg, fr, registry)
     engine.register(NullLocalityDefinition(alg))
     engine.register(EKoszulDeclaration(alg, kconn, fr))
-    leg1 = ExpandAndSimplify().prove(lhs, rhs, registry=registry, engine=engine)
-    Xb, Xc, Xd = fr.field(b), fr.field(c), fr.field(d)
-    k_lhs = alg.metric(kconn(Xb, Xc), Xd)
-    k_rhs = Product(Rational(1, 2), _koszul_rhs_clean(alg, Xb, Xc, Xd))
-    leg2 = ExpandAndSimplify().prove(k_lhs, k_rhs, registry=registry, engine=engine)
-    step1 = ProofStep(
-        lhs,
-        rhs,
-        rule="MC (3.44), lowered index: Γ(∇)_{dbc} = Γ(K∇)_{dbc} + ½[Q-block + ⁰T-block]",
-        justification="frame instance of the Schouten trick (L = 0 ⟹ K = 0); engine normal form",
-    )
-    for s in leg1:
-        step1.add_child(s)
-    # the second step rewrites the Koszul components INSIDE the whole
-    # right-hand side, so the chain stays connected (step1.after ==
-    # step2.before) and its final expression keeps the Q/⁰T corrections
-    # (two disconnected identities would otherwise read as one)
-    rhs_expanded = rhs.substitute_atom(k_lhs, k_rhs) if hasattr(rhs, "substitute_atom") else _replace(rhs, k_lhs, k_rhs)
-    if rhs_expanded == rhs:
-        rhs_expanded = _replace(rhs, k_lhs, k_rhs)
-    step2 = ProofStep(
-        rhs,
-        rhs_expanded,
-        rule="E-Koszul components at L = 0, MC (3.37), substituted: Γ(K∇)_{dbc} = ½[ρ(X)g + lowered γ terms]",
-        justification="declared E-Koszul connection; engine normal form of the component",
-    )
-    for s in leg2:
-        step2.add_child(s)
-    return ProofChain([step1, step2])
-
-
-def _replace(expr: Expr, target: Expr, value: Expr) -> Expr:
-    """Structural replacement of ``target`` by ``value`` (children walk)."""
-    if expr == target:
-        return value
-    kids = getattr(expr, "children", ())
-    if not kids:
-        return expr
-    new_kids = tuple(_replace(k, target, value) for k in kids)
-    if new_kids == tuple(kids):
-        return expr
-    return expr._rebuild(new_kids)
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)

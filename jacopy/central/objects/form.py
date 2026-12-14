@@ -87,6 +87,19 @@ class Form(Atom):
     def bundle(self) -> Bundle:
         return self._bundle
 
+    def with_name(self, name: str) -> "Form":
+        """The same form under another name (binding contract,
+        :func:`jacopy.core.binding.renamed_atom`). Defined for exactly
+        this class: a subclass whose name carries structure must give
+        its own."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        if type(self) is not Form:
+            from jacopy.errors import JacoPyTypeError
+
+            raise JacoPyTypeError(f"{type(self).__name__} does not define with_name")
+        return rebuilt_as(self, Form(name, degree=self._degree, bundle=self._bundle))
+
     def _key(self) -> Any:
         return (self._name, self._degree, self._bundle)
 
@@ -145,6 +158,13 @@ def forms(
     ``forms("ω η", degree=1)`` returns two 1-forms. Even for a single
     name the return value is a tuple: ``(ω,) = forms("ω", degree=1)``.
     No registry is needed.
+
+    ``bundle=B`` makes forms ON ``B``: sections of ``Λ^p B*``, evaluated
+    on sections of ``B`` (default ``TM``: ordinary forms). It does not
+    make ``B``-VALUED forms: a form with values in ``E`` (an element of
+    ``Ω(M; E)``) is the product of an ordinary form and a section,
+    ``a * u`` (``(u,) = E.sections("u")``), whose value ``u`` is carried
+    through every evaluation and interior product.
     """
     if not isinstance(names, str):
         raise TypeError("names must be a whitespace-separated str")

@@ -37,13 +37,17 @@ class LieBracketVF(Derivation):
     """``[X, Y]_VF``, vector-field Lie bracket as a Derivation atom.
 
     A degree-0 named derivation parametric in the two vector fields.
-    Equality / hash are structural over ``(name, degree, X, Y)`` so
+    Equality / hash are structural over ``(degree, X, Y)`` (the
+    display name is presentation only and survives every rebuild) so
     two brackets built from the same arguments compare equal even
     when separately constructed; brackets over different fields
     remain distinct.
     """
 
     __slots__ = ("_X", "_Y")
+
+    #: Parametric operator: ``(X, Y)`` is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
 
     def __init__(
         self,
@@ -56,12 +60,8 @@ class LieBracketVF(Derivation):
             raise TypeError("LieBracketVF first argument must be an Expr")
         if not isinstance(Y, Expr):
             raise TypeError("LieBracketVF second argument must be an Expr")
-        display = (
-            name
-            if name is not None
-            else f"[{X._repr_inner()},{Y._repr_inner()}]_VF"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("[,]_VF", degree=0)
+        self._init_display(name, f"[{X._repr_inner()},{Y._repr_inner()}]_VF")
         self._X = X
         self._Y = Y
 
@@ -86,8 +86,10 @@ class LieBracketVF(Derivation):
             if is_section_valued(op):
                 return True
             k = kind_of(op, None)
-            if k.known and k.kind != "vector":
-                return True
+            if k.kind == "multivector" and k.concrete_degree == 1:
+                continue  # a 1-vector is a vector
+            if k.known and k.kind not in ("vector", "zero"):
+                return True  # (the zero is the zero vector field: [V, 0] = 0 is a bracket of vector fields)
         return False
 
     @property
@@ -98,17 +100,31 @@ class LieBracketVF(Derivation):
 
         return Degree.const(1)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     @property
     def rewritable_slots(self):
         """Engine slot protocol: rules may fire inside the bracket's
         operand slots (see ExpansionEngine.expand_once)."""
         return (self._X, self._Y)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`):
+        the Lie bracket of vector fields is alternating."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        return SymmetryView(SlotSymmetry("alternating", 2), (self._X, self._Y), lambda items: self.with_slots(*items))
+
     def with_slots(self, X: Expr, Y: Expr) -> "LieBracketVF":
-        return LieBracketVF(X, Y)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        from jacopy.core.fields import rebuilt_display_name
+
+        return rebuilt_as(self, LieBracketVF(X, Y, name=rebuilt_display_name(self, (X, Y))))
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._X, self._Y)
+        return (self._degree, self._X, self._Y)
 
 
 def lie_bracket_vf(

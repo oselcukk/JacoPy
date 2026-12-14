@@ -53,6 +53,10 @@ caller and cited via :func:`jacopy.proof.theorems.cite`.
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+from jacopy.core.trust import structure_declarations as _t_structure_declarations
+from jacopy.core.trust import is_tangent_bundle
+
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
@@ -62,14 +66,16 @@ from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.proof.theorems import Theorem, TheoremBook, cite
 from jacopy.bibliography import cite as bib_cite
-from jacopy.central.algebroid.context import Algebroid, algebroid
+from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.operators import jacobiator
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
 
 
 # --------------------------------------------------------------------- #
@@ -86,20 +92,14 @@ def _normalize(
     :class:`ExpandAndSimplify` reduction loop (expand + product-rule
     fix-point, then canonical simplification, repeated): an adapter
     over :func:`jacopy.proof.normalize.normalize` with
-    this prover's defaults (8 outer rounds, 64 inner, 1024 steps);
-    an inner loop that does not settle raises :class:`ProofFailure`
-    as before, a step-budget exhaustion raises ``RuntimeError`` as
-    ``engine.expand`` did."""
+    this prover's defaults (8 outer rounds, 64 inner, 1024 steps) and
+    the one convergence policy: a result that is not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded` (a
+    :class:`ProofFailure` and a ``RuntimeError``)."""
     from jacopy.proof.normalize import normalize
 
     nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=1024, record=True)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    if nf.stopped_by == "rounds" and nf.detail.startswith("inner loop"):
-        raise ProofFailure(
-            "anchor-morphism derivation: expansion did not converge "
-            f"on {expr._repr_inner()}"
-        )
+    nf.require("anchor-morphism derivation")
     return nf.expr, list(nf.chain)
 
 
@@ -113,6 +113,49 @@ def _strip_sign(term: Expr) -> Tuple[int, Expr]:
         sign = -sign
         term = term.arg
     return sign, term
+
+
+def _solve_identity_for(
+    target: Expr,
+    identity: Expr,
+    engine: ExpansionEngine,
+    registry: Optional[PropertyRegistry],
+    *,
+    what: str,
+) -> Tuple[Expr, List[ProofStep], Optional[Expr]]:
+    """Solve the vanishing ``identity`` (``Σ ±terms = 0``) for
+    ``target``, ORDER-INDEPENDENTLY: the target is first brought to the
+    engine's normal form (the same canonical slot order and sign the
+    identity's terms carry, :mod:`jacopy.core.order`), and the solve
+    runs on that form. Returns ``(target_nf, steps, solved)`` —
+    ``steps`` is the recorded ``target → target_nf`` step (empty when
+    the target is already normal), ``solved`` the value of the target
+    (``None`` when the identity does not contain it). The caller's
+    statement keeps the ORIGINAL target."""
+    target_nf, nf_steps = _normalize(target, engine, registry)
+    t_sign, t_core = _strip_sign(target_nf)
+    recorded: List[ProofStep] = []
+    if target_nf != target:
+        step = ProofStep(
+            target,
+            target_nf,
+            rule=f"normalize the target {what} (canonical slot order)",
+            justification="engine normal form of the target",
+        )
+        for s in nf_steps:
+            step.add_child(s)
+        recorded.append(step)
+    terms = list(_terms(identity))
+    for i, term in enumerate(terms):
+        sign, core = _strip_sign(term)
+        if core == t_core:
+            rest = terms[:i] + terms[i + 1 :]
+            rest_sum: Expr = (
+                Integer(0) if not rest else (rest[0] if len(rest) == 1 else Sum(*rest))
+            )
+            core_value = Neg(rest_sum) if sign > 0 else rest_sum
+            return target_nf, recorded, simplify(core_value if t_sign > 0 else Neg(core_value), registry)
+    return target_nf, recorded, None
 
 
 def _coefficient_of_generic_section(
@@ -151,15 +194,18 @@ def _coefficient_of_generic_section(
     return tuple(coeffs)
 
 
-def _fresh_section(alg: Algebroid, *taken: Expr) -> Expr:
-    """A generic auxiliary section whose name collides with none of
-    ``taken``."""
-    used = {t._repr_inner() for t in taken}
-    for name in ("w", "z", "s", "r", "q", "t"):
-        if name not in used:
-            (sec,) = alg.sections(name)
-            return sec
-    (sec,) = alg.sections("w_aux")  # pragma: no cover - 6 collisions
+def _fresh_section(alg: Algebroid, *taken: Expr, registry=None) -> Expr:
+    """A generic auxiliary section whose name occurs nowhere in ``taken``
+    (every name reachable through their identity, not their printed
+    form) and is nobody's in ``registry`` (no declaration involves it, and
+    no class or predicate declaration answers for the section): THE
+    fresh-name service :func:`jacopy.core.fresh.fresh_unclaimed_name`
+    (K-SAG F25G4 T1 K-2)."""
+    from jacopy.core.fresh import fresh_unclaimed_name
+
+    name = fresh_unclaimed_name("w", avoid=taken, registry=registry, pool=("z", "s", "r", "q", "t"),
+                                make=lambda n: alg.sections(n)[0])
+    (sec,) = alg.sections(name)
     return sec
 
 
@@ -167,12 +213,7 @@ def _without_jacobi(alg: Algebroid) -> Algebroid:
     """The same algebroid context minus the ``jacobi`` declaration —
     used for the expansion legs, where the Jacobiator must unfold
     definitionally instead of vanishing outright."""
-    return algebroid(
-        alg.name,
-        alg.bundle,
-        anchor_name=alg.anchor_name,
-        declare=tuple(sorted(alg.declarations - {"jacobi"})),
-    )
+    return Algebroid.declaring(alg, *sorted(_t_structure_declarations(alg) - {"jacobi"}))
 
 
 # --------------------------------------------------------------------- #
@@ -180,6 +221,9 @@ def _without_jacobi(alg: Algebroid) -> Algebroid:
 # --------------------------------------------------------------------- #
 
 
+@prover(unverified=(
+    "the two legs (J(u,v,f·w) by the declared Leibniz-Jacobi, and its definitional expansion) are combined by hand steps, and V·w = 0 for the generic section w is concluded by a hand non-degeneracy step"
+))
 def prove_anchor_morphism(
     alg: Algebroid,
     u: Expr,
@@ -188,7 +232,7 @@ def prove_anchor_morphism(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Prove ``ρ([u, v]) = [ρ(u), ρ(v)]`` from right-Leibniz + Jacobi.
 
     ``f`` must be a generic scalar function (registered degree 0);
@@ -205,7 +249,7 @@ def prove_anchor_morphism(
     """
     if not isinstance(alg, Algebroid):
         raise TypeError("prove_anchor_morphism expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the anchor is the identity and the "
             "morphism property is definitional, not a theorem"
@@ -226,7 +270,7 @@ def prove_anchor_morphism(
         )
 
     if w is None:
-        w = _fresh_section(alg, u, v)
+        w = _fresh_section(alg, u, v, f, registry=registry)
 
     full = algebroid_engine(alg, registry=registry)
     noJ = algebroid_engine(_without_jacobi(alg), registry=registry)
@@ -307,21 +351,9 @@ def prove_anchor_morphism(
 
     # Solve A = 0 for the ρ([u,v])(f) term.
     target = Act(alg.anchor(alg.bracket(u, v)), f)
-    solved: Optional[Expr] = None
-    a_terms = list(_terms(A))
-    for i, term in enumerate(a_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = a_terms[:i] + a_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, A, noJ, registry, what="ρ([u,v])(f)"
+    )
     if solved is None:
         raise ProofFailure(
             "anchor-morphism derivation: the coefficient identity "
@@ -329,7 +361,7 @@ def prove_anchor_morphism(
             f"{target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve A = 0 for ρ([u,v])(f)",
         justification="rearrange the vanishing coefficient identity",
@@ -342,8 +374,8 @@ def prove_anchor_morphism(
     )
 
     comm_engine = algebroid_engine(_without_jacobi(alg), registry=registry)
-    comm_engine.register(LieBracketActionDefinition())
-    comm_chain = ExpandAndSimplify().prove(
+    comm_engine.register(LieBracketActionDefinition(registry))
+    comm_chain = certified_chain(ExpandAndSimplify(), 
         Act(commutator, f), solved, registry=registry, engine=comm_engine
     )
     step_commutator = ProofStep(
@@ -374,6 +406,7 @@ def prove_anchor_morphism(
             step_fj,
             step_collect,
             step_cancel_w,
+            *target_steps,
             step_solve,
             step_commutator,
             step_cancel_f,
@@ -406,8 +439,9 @@ name=f"anchor_morphism_{alg.name}_{u_name}_{v_name}",
             "Section 4, remark after Definition 4.1",
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
-    return chain, theorem
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
 def _metric_coefficient_of(
@@ -431,7 +465,7 @@ def _metric_coefficient_of(
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == alg.name
+            and owned_by(alg, c)
             and (c.u == w or c.v == w)
         ]
         if len(hits) != 1:
@@ -457,6 +491,9 @@ def _metric_coefficient_of(
     return tuple(contributions)
 
 
+@prover(unverified=(
+    "the metric legs are combined by hand and the bracket identity is concluded by a hand non-degeneracy step on a generic probe section"
+))
 def prove_right_leibniz_from_metric(
     alg: Algebroid,
     u: Expr,
@@ -465,7 +502,7 @@ def prove_right_leibniz_from_metric(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[B (4.11), first identity] Prove
     ``[u, f·v] = ρ(u)(f)·v + f·[u,v]`` from metric invariance (C1)
     and the E-metric's definitional non-degeneracy.
@@ -494,7 +531,7 @@ def prove_right_leibniz_from_metric(
         raise TypeError(
             "prove_right_leibniz_from_metric expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the right-Leibniz rule is the "
             "Lie bracket's definitional property, not a metric theorem"
@@ -513,30 +550,28 @@ def prove_right_leibniz_from_metric(
         )
 
     if w is None:
-        w = _fresh_section(alg, u, v, f)
+        w = _fresh_section(alg, u, v, f, registry=registry)
     engine = algebroid_engine(alg, registry=registry)
 
     start = Act(alg.anchor(u), alg.metric(Product(f, v), w))
 
     # Leg A: C1 applied manually at the composite site, then normalize.
-    c1 = MetricInvarianceDeclaration(alg)
-    if not c1.matches(start):
-        raise ProofFailure(  # pragma: no cover - shape is fixed above
-            "metric-family derivation: C1 does not apply to "
+    c1 = MetricInvarianceDeclaration(alg, registry)
+    from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
+
+    # applied at the composite site THROUGH the firing gate (licence
+    # label computed by the gate, step minted), never hand-built; the rule
+    # types its site in the proof's registry (positive typing, F25G). The
+    # gate is the only judge of whether it fires (a site holding a caller's
+    # subclass of a library node is refused there: MERGE-F25-6)
+    with registry_context(registry):
+        step_c1 = ExpansionEngine([c1], registry=registry).fire_at_root(c1, start)
+    if step_c1 is None:
+        raise ProofFailure(
+            "metric-family derivation: C1 does not fire at "
             f"{start._repr_inner()}"
         )
-    after_c1 = c1.rewrite(start)
-    step_c1 = ProofStep(
-        start,
-        after_c1,
-        rule=c1.name,
-        justification="declared axiom applied at the composite site",
-        provenance_tag="axiom",
-        owner=c1.owner,
-        role=c1.role,
-        key=c1.key,
-        source=c1.source,
-    )
+    after_c1 = step_c1.after
     n_a, steps_a = _normalize(after_c1, engine, registry)
     step_leg_a = ProofStep(
         after_c1,
@@ -595,21 +630,9 @@ def prove_right_leibniz_from_metric(
 
     # Solve X = 0 for the [u, f·v] term.
     target = alg.bracket(u, Product(f, v))
-    solved: Optional[Expr] = None
-    x_terms = list(_terms(X))
-    for i, term in enumerate(x_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = x_terms[:i] + x_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, X, engine, registry, what="[u, f·v]"
+    )
     if solved is None:
         raise ProofFailure(
             "metric-family derivation: the section identity "
@@ -617,7 +640,7 @@ def prove_right_leibniz_from_metric(
             f"term {target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve X = 0 for [u, f·v]",
         justification="rearrange the vanishing section identity",
@@ -625,7 +648,7 @@ def prove_right_leibniz_from_metric(
 
     # Recognize the right-Leibniz form mechanically.
     rhs = Sum(Product(Act(alg.anchor(u), f), v), Product(f, alg.bracket(u, v)))
-    recog = ExpandAndSimplify().prove(
+    recog = certified_chain(ExpandAndSimplify(), 
         solved, rhs, registry=registry, engine=algebroid_engine(alg, registry=registry)
     )
     step_recog = ProofStep(
@@ -644,6 +667,7 @@ def prove_right_leibniz_from_metric(
             step_leg_b,
             step_diff,
             step_nondeg,
+            *target_steps,
             step_solve,
             step_recog,
         ]
@@ -678,10 +702,14 @@ name=f"right_leibniz_{alg.name}_{u_name}_{v_name}_{f_name}",
             "CatalOzerDereliDogan2022", "Eq. (4.11), first identity"
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
-    return chain, theorem
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "the symmetric-part and right-Leibniz legs are combined by hand and concluded by a hand non-degeneracy step on a generic probe section"
+))
 def prove_left_leibniz_from_metric(
     alg: Algebroid,
     u: Expr,
@@ -690,7 +718,7 @@ def prove_left_leibniz_from_metric(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[B (4.11), second identity] Prove
     ``[f·u, v] = f·[u,v] − ρ(v)(f)·u + g(u,v)·g⁻¹(Df)`` on a metric
     algebroid — the left-Leibniz rule with the CONCRETE locality term
@@ -711,7 +739,7 @@ def prove_left_leibniz_from_metric(
         raise TypeError(
             "prove_left_leibniz_from_metric expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the left-Leibniz rule is "
             "definitional (antisymmetry + right-Leibniz), not a "
@@ -737,7 +765,7 @@ def prove_left_leibniz_from_metric(
         Neg(alg.bracket(v, fu)),
         alg.sharp(alg.D(alg.metric(fu, v))),
     )
-    chain_c2 = ExpandAndSimplify().prove(
+    chain_c2 = certified_chain(ExpandAndSimplify(), 
         alg.bracket(fu, v),
         c2_rhs,
         registry=registry,
@@ -755,7 +783,7 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         from_axioms=(f"symmetric part ({alg.name})",),
         source=SymmetricPartDeclaration.source,
     )
-    t_c2 = t_c2.with_structural_requires()  # structural requirements
+    t_c2 = t_c2.with_structural_requires(registry)  # structural requirements
     step_c2 = ProofStep(
         t_c2.lhs,
         t_c2.rhs,
@@ -767,9 +795,20 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         step_c2.add_child(s)
 
     # (2) the first identity for [v, f·u] — derived, then cited.
-    chain_rl, t_rl = prove_right_leibniz_from_metric(
-        alg, v, u, f, w=w, registry=registry
+    lhs = alg.bracket(fu, v)
+    rhs = Sum(
+        Product(f, alg.bracket(u, v)),
+        Neg(Product(Act(alg.anchor(v), f), u)),
+        Product(alg.metric(u, v), alg.sharp(alg.D(f))),
     )
+    _rl = prove_right_leibniz_from_metric(alg, v, u, f, w=w, registry=registry)
+    if _rl.status not in ("CLOSED", "UNVERIFIED") or _rl.theorem is None:
+        # the cited first identity does not reach its goal: the verdict on
+        # THIS goal (K-SAG F25-4 lane R; never a silent read of no theorem)
+        from jacopy.proof.legs import leg_failed
+
+        return leg_failed(Goal(lhs, rhs), "first identity (right Leibniz) for [v, f·u]", _rl, owner=alg)
+    chain_rl, t_rl = _rl.chain, _rl.theorem
     step_rl = ProofStep(
         t_rl.lhs,
         t_rl.rhs,
@@ -787,13 +826,7 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
     book.add(t_rl)
     engine = algebroid_engine(alg, registry=registry)
     cite(engine, book, t_c2.name, t_rl.name, allow_legacy=True)
-    lhs = alg.bracket(fu, v)
-    rhs = Sum(
-        Product(f, alg.bracket(u, v)),
-        Neg(Product(Act(alg.anchor(v), f), u)),
-        Product(alg.metric(u, v), alg.sharp(alg.D(f))),
-    )
-    chain_final = ExpandAndSimplify().prove(
+    chain_final = certified_chain(ExpandAndSimplify(), 
         lhs, rhs, registry=registry, engine=engine
     )
     step_final = ProofStep(
@@ -843,10 +876,14 @@ name=f"left_leibniz_{alg.name}_{f_name}_{u_name}_{v_name}",
             bib_cite("DereliDogan2020", "Proposition 4.1"),
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
-    return chain, theorem
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "the locality and anchor legs are combined by hand steps (agreement on a generic probe), not derived by the engine"
+))
 def prove_locality_anchor_annihilation(
     alg: Algebroid,
     u: Expr,
@@ -855,7 +892,7 @@ def prove_locality_anchor_annihilation(
     *,
     h: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[MC Section 3, remark before Definition 3.10] Prove ``ρ(L(Df, u, v)) = 0`` on a local pre-Leibniz
     algebroid — the locality values at coboundary forms lie in the
     anchor's kernel (the consistency fact behind the locality
@@ -885,7 +922,7 @@ def prove_locality_anchor_annihilation(
         raise TypeError(
             "prove_locality_anchor_annihilation expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "the tangent algebroid has no locality operator"
         )
@@ -901,36 +938,42 @@ def prove_locality_anchor_annihilation(
         )
 
     if h is None:
+        # a FRESH auxiliary function: never one of the caller's symbols
+        # (used in the claim or declared in the registry) — an equal
+        # re-declaration is a no-op, so a fixed name would alias them
+        # (J-013 / K3-1)
         from jacopy.central.objects import functions
+        from jacopy.core.fresh import fresh_unclaimed_name
 
-        (h,) = functions("h", registry=registry)
+        from jacopy.core.expr import Symbol
+
+        # make=: the atom the name becomes, so a class / predicate declaration answering for
+        # it is avoided too (K-SAG F26 C, K4 K-2 / T1 K-3, R-23)
+        (h,) = functions(fresh_unclaimed_name("h", avoid=(u, v, f), registry=registry, make=Symbol), registry=registry)
 
     def _engine():
         eng = algebroid_engine(alg, registry=registry)
-        eng.register(LieBracketActionDefinition())
+        eng.register(LieBracketActionDefinition(registry))
         return eng
 
     start = alg.anchor(alg.bracket(Product(f, u), v))
 
     # Leg A: anchor morphism applied manually at the composite site.
-    am = AnchorMorphismDeclaration(alg)
-    if not am.matches(start):
-        raise ProofFailure(  # pragma: no cover - guarded above
+    am = AnchorMorphismDeclaration(alg, registry)
+    from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
+
+    # applied at the composite site THROUGH the firing gate (licence
+    # label computed by the gate, step minted), never hand-built; the rule
+    # types its site in the proof's registry (positive typing, F25G). The
+    # gate is the only judge of whether it fires (MERGE-F25-6)
+    with registry_context(registry):
+        step_am = ExpansionEngine([am], registry=registry).fire_at_root(am, start)
+    if step_am is None:
+        raise ProofFailure(
             "locality-annihilation derivation: the anchor-morphism "
-            f"rule does not apply to {start._repr_inner()}"
+            f"rule does not fire at {start._repr_inner()}"
         )
-    after_am = am.rewrite(start)
-    step_am = ProofStep(
-        start,
-        after_am,
-        rule=am.name,
-        justification="declared axiom applied at the composite site",
-        provenance_tag="axiom",
-        owner=am.owner,
-        role=am.role,
-        key=am.key,
-        source=am.source,
-    )
+    after_am = step_am.after
     n_a, steps_a = _normalize(Act(after_am, h), _engine(), registry)
     step_leg_a = ProofStep(
         Act(after_am, h),
@@ -971,7 +1014,7 @@ def prove_locality_anchor_annihilation(
 
     # The difference must be exactly ∓ρ(L(Df,u,v))(h).
     lhs_node = alg.anchor(
-        LocalityOperator(alg.name, alg.D(f), u, v)
+        LocalityOperator(alg, alg.D(f), u, v)
     )
     expected = Act(lhs_node, h)
     sign, core = _strip_sign(diff)
@@ -1041,10 +1084,14 @@ name=(
             "DereliDogan2020", "Section 3, remark before Definition 3.10"
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
-    return chain, theorem
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "cites the anchor-morphism record (a narrative chain, allow_legacy) to kill the predator"
+))
 def prove_anchor_predator_vanishes(
     alg: Algebroid,
     u: Expr,
@@ -1053,7 +1100,7 @@ def prove_anchor_predator_vanishes(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``P_ρ(u, v) = 0`` on a Leibniz algebroid — the defect-operator
     face of the flagship theorem.
 
@@ -1066,16 +1113,16 @@ def prove_anchor_predator_vanishes(
 
     from jacopy.central.algebroid.operators import anchor_predator
 
-    _, theorem = prove_anchor_morphism(
-        alg, u, v, f, w=w, registry=registry
-    )
+    cited = prove_anchor_morphism(alg, u, v, f, w=w, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited anchor morphism does not reach its goal: the verdict on
+        # THIS goal (K-SAG F25-4 lane R)
+        from jacopy.proof.legs import leg_failed
+
+        return leg_failed(Goal(anchor_predator(alg, u, v), _Int(0)), "cited anchor morphism", cited, owner=alg)
+    theorem = cited.theorem
     book = TheoremBook()
     book.add(theorem)
     engine = algebroid_engine(alg, registry=registry)
     cite(engine, book, theorem.name, allow_legacy=True)
-    return ExpandAndSimplify().prove(
-        anchor_predator(alg, u, v),
-        _Int(0),
-        registry=registry,
-        engine=engine,
-    )
+    return _kernel_prove(anchor_predator(alg, u, v), _Int(0), method=ExpandAndSimplify(), registry=registry, engine=engine)

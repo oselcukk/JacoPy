@@ -41,7 +41,8 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
+from jacopy.core.order import precedes
+from jacopy.core.expr import Expr, FactorContext, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import Definition
 from jacopy.central.calculus.scalars import is_scalar_function
@@ -51,19 +52,26 @@ from jacopy.central.algebroid.context import (
     AnchoredVF,
     EMetric,
     locality_term,
+    owned_by,
 )
 from jacopy.central.algebroid.operators import Jacobiator
 
 
-def _scalar_split(expr: Expr, registry) -> Optional[tuple]:
-    """``(f, rest)`` when ``expr = f · rest`` with a certainly-scalar
-    leading factor, else ``None``."""
-    if isinstance(expr, Product) and len(expr.children) >= 2:
-        head = expr.children[0]
-        if is_scalar_function(head, registry):
-            rest = expr.children[1:]
-            return head, (rest[0] if len(rest) == 1 else Product(*rest))
-    return None
+def _scalar_split(expr: Expr, registry, *, passes) -> Optional[tuple]:
+    """``(f, rest)`` when ``expr = f · rest`` with a pullable leading
+    factor (THE scalar_split: a zero stays in the slot), else ``None``;
+    ``passes``: what the pulled factor passes outside ``expr``."""
+    from jacopy.central.calculus.scalars import scalar_split
+
+    return scalar_split(expr, registry, passes=passes)
+
+
+def _typed_site(expr, registry=None) -> bool:
+    """THE positive-typing question (:func:`jacopy.proof.kernel.extensionality.typed_site`)
+    in the rule's registry, else the proof context's."""
+    from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+    return typed_site(expr, registry)
 
 
 class RightLeibnizDeclaration(Definition):
@@ -88,16 +96,30 @@ class RightLeibnizDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
-            and _scalar_split(expr.v, self._registry) is not None
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # its operands SHOWN to be sections of the structure (F25G T2a K1)
+            and self._split(expr.v) is not None
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the leading function, which then passes ``u`` and
+        the bracket (``f·[u, v]``): THE order judgment's question for a passed
+        factor (:func:`~jacopy.central.calculus.scalars.order_passable`; K-SAG
+        F26-KO r5 item 1). The declared axiom speaks of commuting functions:
+        a factor the judgment does not pass is outside its hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        # the slot's pull (the passes of ``f·[u, v]`` are THE order judgment's order_passable here: a
+        # Leibniz rule; nothing else outside the slot is passed by the split)
+        split = _scalar_split(slot, self._registry, passes=())
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, v = _scalar_split(expr.v, self._registry)
+        f, v = self._split(expr.v)
         u = expr.u
         return Sum(
             Product(Act(self._alg.anchor(u), f), v),
-            Product(f, AlgebroidBracket(self._alg.name, u, v)),
+            Product(f, expr.with_slots(u, v)),
         )
 
 
@@ -124,16 +146,29 @@ class LeftLeibnizDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
-            and _scalar_split(expr.u, self._registry) is not None
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
+            and self._split(expr.u) is not None
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the leading function, which then passes the
+        bracket (``f·[u, v]``, ``ρ(v)(f)``): THE order judgment's question for
+        a passed factor (:func:`~jacopy.central.calculus.scalars.order_passable`;
+        K-SAG F26-KO r5 item 1). The declared axiom speaks of commuting
+        functions: a factor the judgment does not pass is outside its
+        hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _scalar_split(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, u = _scalar_split(expr.u, self._registry)
+        f, u = self._split(expr.u)
         v = expr.v
         return Sum(
             Neg(Product(Act(self._alg.anchor(v), f), u)),
-            Product(f, AlgebroidBracket(self._alg.name, u, v)),
+            Product(f, expr.with_slots(u, v)),
             locality_term(self._alg, f, u, v),
         )
 
@@ -151,18 +186,21 @@ class AnchorMorphismDeclaration(Definition):
 
     anchor = AnchoredVF
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = f"anchor morphism ({alg.name}): ρ([u,v]) = [ρ(u), ρ(v)]"
 
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AnchoredVF)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # carrier AND anchor (A-1 gate 2 round 10)
             and isinstance(expr.section, AlgebroidBracket)
-            and expr.section.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.section)
+            and _typed_site(expr, self._registry) and _typed_site(expr.section, self._registry)  # positive typing (F25G T2a K1)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         br = expr.section
@@ -183,16 +221,19 @@ class JacobiDeclaration(Definition):
 
     anchor = Jacobiator
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = f"Leibniz-Jacobi ({alg.name}): J(u,v,w) = 0"
 
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Jacobiator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # J(u, v, w) of SECTIONS (positive typing, F25G T2a K1)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Integer
@@ -215,8 +256,9 @@ class AntisymmetryDeclaration(Definition):
 
     anchor = AlgebroidBracket
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"antisymmetry ({alg.name}): [v,u] = −[u,v], [u,u] = 0"
@@ -230,19 +272,63 @@ class AntisymmetryDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
         ):
             return False
+        if self._composite_left(expr):
+            return True
         if not (self._plain(expr.u) and self._plain(expr.v)):
             return False
-        return expr.u._repr_inner() >= expr.v._repr_inner()
+        if expr.u != expr.v:
+            # two different slots: the canonical order is the structural order
+            return precedes(expr.v, expr.u)
+        return self._canonical(expr) is not None
+
+    def _composite_left(self, expr: Expr) -> bool:
+        """The same axiom at a COMPOSITE left slot: ``[f·u, v] → −[v, f·u]``
+        (a function multiple left, a plain right) — so the right-Leibniz
+        rule opens the swapped bracket and the left Leibniz
+        ``[f·u, v] = f[u,v] − ρ(v)(f)·u`` of a Lie algebroid follows
+        (K-SAG F25G4 K3d M-1; the courant layer's skew swap at a composite
+        slot is the same site). Terminating: the swapped bracket has a
+        plain left slot and a composite right one, where the swap never
+        fires."""
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return (
+            isinstance(expr.u, Product)
+            and self._plain(expr.v)
+            # a shape test: the swap moves no factor (the declared alternation), nothing is pulled
+            and scalar_split(expr.u, self._registry, passes=()) is not None
+        )
+
+    def _canonical(self, expr: Expr):
+        """THE canonical slot order of the declared alternating symmetry
+        (:func:`jacopy.algorithms.symmetry_canon.canonical_slots`): ``None``
+        when already canonical (or the zero is not admitted), else the
+        rewrite. ``[u, u]_E = 0`` only for ``u`` a defined section of this
+        algebroid's bundle (K-SAG F25, T1-S2)."""
+        from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
+        from jacopy.core.symmetry import SlotSymmetry
+
+        r = canonical_slots((expr.u, expr.v), SlotSymmetry("alternating", 2),
+                            item_slot=("section", self._alg.bundle), registry=self._registry)
+        if r is None:
+            return None
+        if r == ZERO:
+            return Integer(0)
+        sign, (u, v) = r
+        if sign == 1:
+            return None
+        # the node's own identity (K-SAG F25 lane K: never rebuilt from the name)
+        return Neg(expr.with_slots(u, v))
 
     def rewrite(self, expr: Expr) -> Expr:
-        if expr.u == expr.v:
-            return Integer(0)
-        return Neg(
-            AlgebroidBracket(self._alg.name, expr.v, expr.u)
-        )
+        if self._composite_left(expr):
+            return Neg(expr.with_slots(expr.v, expr.u))
+        out = self._canonical(expr)
+        return expr if out is None else out
 
 
 class MetricInvarianceDeclaration(Definition):
@@ -254,8 +340,9 @@ class MetricInvarianceDeclaration(Definition):
 
     anchor = Act
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"metric invariance ({alg.name}): "
@@ -266,10 +353,12 @@ class MetricInvarianceDeclaration(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)  # the structure's own anchor (carrier + anchor)
             and isinstance(expr.arg, EMetric)
-            and expr.arg.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.arg)  # its own metric g (carrier, metric name, structure; T2a-S2)
+            and _typed_site(expr, self._registry) and _typed_site(expr.arg, self._registry)  # positive typing (F25G T2a K1)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         u = expr.op.section
@@ -311,19 +400,24 @@ class SymmetricPartDeclaration(Definition):
 
     anchor = Sum
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"symmetric part ({alg.name}): [u,v] + [v,u] = g⁻¹D g(u,v)"
         )
 
     def _signed_bracket(self, term: Expr):
-        """``(sign, cofactors, bracket)`` for ``±(c₁·…·[a,b]_E·…)``
+        """``(sign, context, bracket)`` for ``±(c₁·…·[a,b]_E·…)``
         terms carrying exactly one bracket of this algebroid as a
-        factor (cofactors may be empty), else ``None``. Pairs with
-        identical cofactors collect by ℝ-bilinearity:
-        ``c·[a,b] + c·[b,a] = c·g⁻¹D g(a,b)``."""
+        factor, else ``None``; ``context`` is the ORDERED rest of the
+        product around the bracket (:class:`~jacopy.core.expr.FactorContext`,
+        empty for a bare bracket). Pairs with the same context collect by
+        ℝ-bilinearity: ``c·[a,b]·d + c·[b,a]·d = c·g⁻¹D g(a,b)·d`` — never
+        up to a reordering of the cofactors, which may carry Koszul signs
+        (K-SAG F25-R, T2a S3: ``h·k·[a,b] + k·h·[b,a]`` for odd ``h, k``
+        is ``h·k·([a,b] − [b,a])``)."""
         sign = 1
         core = term
         if isinstance(core, Neg):
@@ -331,31 +425,24 @@ class SymmetricPartDeclaration(Definition):
             core = core.arg
         if (
             isinstance(core, AlgebroidBracket)
-            and core.algebroid_name == self._alg.name
+            and owned_by(self._alg, core)  # THE ownership test (carrier, not name)
         ):
-            return sign, (), core
+            return sign, FactorContext(), core
         if isinstance(core, Product):
             brackets = [
                 (k, c)
                 for k, c in enumerate(core.children)
                 if isinstance(c, AlgebroidBracket)
-                and c.algebroid_name == self._alg.name
+                and owned_by(self._alg, c)
             ]
             if len(brackets) == 1:
                 k, br = brackets[0]
-                cofactors = tuple(
-                    c for m, c in enumerate(core.children) if m != k
-                )
-                return sign, cofactors, br
+                return sign, FactorContext.around(core.children, k), br
         return None
 
-    @staticmethod
-    def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
-
     def _find_collection(self, expr: Sum):
-        """``(indices, sign, cofactors, bracket, half)`` for the first
-        collectable shape: a transposed same-sign same-cofactor pair,
+        """``(indices, sign, context, bracket, half)`` for the first
+        collectable shape: a transposed same-sign same-context pair,
         else an equal-slot summand (``half=True``)."""
         terms = expr.children
         singleton = None
@@ -373,15 +460,21 @@ class SymmetricPartDeclaration(Definition):
                     sign_i == sign_j
                     and br_i.u == br_j.v
                     and br_i.v == br_j.u
-                    and self._cofactor_key(co_i)
-                    == self._cofactor_key(co_j)
+                    and co_i == co_j  # the same ORDERED context
                 ):
                     return (i, j), sign_i, co_i, br_i, False
             if singleton is None and br_i.u == br_i.v:
                 singleton = (i,), sign_i, co_i, br_i, True
         return singleton
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Sum)
             and self._find_collection(expr) is not None
@@ -390,15 +483,15 @@ class SymmetricPartDeclaration(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Rational
 
-        indices, sign, cofactors, br, half = self._find_collection(expr)
+        indices, sign, context, br, half = self._find_collection(expr)
         alg = self._alg
         a, b = br.u, br.v
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         correction: Expr = alg.sharp(alg.D(alg.metric(a, b)))
-        factors = ((Rational(1, 2),) if half else ()) + tuple(cofactors)
-        if factors:
-            correction = Product(*factors, correction)
+        if half:
+            correction = Product(Rational(1, 2), correction)
+        correction = context.fill(correction)  # at the bracket's position
         if sign < 0:
             correction = Neg(correction)
         rest = [
@@ -423,13 +516,13 @@ def declaration_rules(
     if alg.declares("left-leibniz"):
         rules.append(LeftLeibnizDeclaration(alg, registry))
     if alg.declares("anchor-morphism"):
-        rules.append(AnchorMorphismDeclaration(alg))
+        rules.append(AnchorMorphismDeclaration(alg, registry))
     if alg.declares("jacobi"):
-        rules.append(JacobiDeclaration(alg))
+        rules.append(JacobiDeclaration(alg, registry))
     if alg.declares("antisymmetric"):
-        rules.append(AntisymmetryDeclaration(alg))
+        rules.append(AntisymmetryDeclaration(alg, registry))
     if alg.declares("metric-invariance"):
-        rules.append(MetricInvarianceDeclaration(alg))
+        rules.append(MetricInvarianceDeclaration(alg, registry))
     if alg.declares("symmetric-part"):
-        rules.append(SymmetricPartDeclaration(alg))
+        rules.append(SymmetricPartDeclaration(alg, registry))
     return rules

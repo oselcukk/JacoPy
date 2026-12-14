@@ -28,6 +28,7 @@ from jacopy.central.objects.tensor import Tensor
 from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.calculus.bracket_calculus import (
     LieDerivative,
+    belongs_to,
 )
 
 
@@ -36,7 +37,7 @@ def _tensor_head(expr: Expr, op_type) -> Optional[tuple]:
     ``op``-applied registered Tensor with matching arity."""
     if not isinstance(expr, MultiEval):
         return None
-    if expr.alternating or expr.slot_kind != "mixed":
+    if expr.slot_kind != "mixed":
         return None
     head = expr.head
     if not (
@@ -80,16 +81,29 @@ class TensorLieEvalDefinition(Definition):
             calculus = CARTAN_TM
         self._registry = registry
         self._calc = calculus
+        from jacopy.central.calculus.bracket_calculus import _structure_ownership
+
+        owner, identity = _structure_ownership(calculus)
+        if owner is not None:
+            self.owner = owner
+            self.identity = (type(self).__name__, identity)
         self.name = (
             f"tensor Lie evaluation ({calculus.name}): "
             "(ℒ_X T)(a…) = ρ(X)(T(a…)) − Σ T(…, ℒ_X aᵢ, …)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         found = _tensor_head(expr, LieDerivative)
         return (
             found is not None
-            and found[0].calculus_name == self._calc.name
+            and belongs_to(found[0], self._calc)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -140,8 +154,19 @@ class TensorCovariantEvalDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
-        return _tensor_head(expr, CovariantOp) is not None
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.objects.kind import kind_of
+
+        found = _tensor_head(expr, CovariantOp)
+        # the direction is a vector by THE typing (T2a K3: ∇_f T unfolded)
+        return found is not None and kind_of(found[0].vector, self._registry).kind == "vector"
 
     def rewrite(self, expr: Expr) -> Expr:
         op, T = _tensor_head(expr, CovariantOp)

@@ -235,9 +235,13 @@ def test_exceptional_jacobi_five_splits_and_cross_part_closes():
     from jacopy.packages.drinfeld.examples import prove_exceptional_jacobi_five
 
     reg, N3, args, slots5 = _exceptional_triple()
-    chain, assumptions = prove_exceptional_jacobi_five(
+    res, assumptions = prove_exceptional_jacobi_five(
         N3, *args, slots5, registry=reg, cite_dorfman=True
     )
+    # three legs combined by hand (and a hand-cited Dorfman leg): the
+    # chain is a record, not a replayable proof (K-SAG F25 round 2)
+    assert res.status == "UNVERIFIED"
+    chain = res.chain
     rules = [s.rule for s in chain.steps]
     assert any("linear split" in r for r in rules)
     assert any("cross Jacobiator" in r for r in rules)
@@ -256,9 +260,11 @@ def test_top_slot_jacobi_closes_for_even_p(p):
     A, B, C = forms("A B C", degree=2 * p + 1)
     slots = vector_fields(" ".join(f"Y{i}" for i in range(2 * p + 1)))
     N = nambu_structure("Π", p=p)
-    chain, assumptions = prove_top_slot_jacobi(
+    res, assumptions = prove_top_slot_jacobi(
         N, U, a, A, V, b, B, W, c, C, slots, registry=reg, cite_dorfman=True
     )
+    assert res.status == "UNVERIFIED"   # legs combined by hand (K-SAG F25 round 2)
+    chain = res.chain
     assert [s.rule.split(" (")[0] for s in chain.steps[:2]] == [
         "top-slot Jacobiator = Dorfman Jacobiator + cross Jacobiator",
         "cross Jacobiator normalizes to 0",
@@ -282,7 +288,7 @@ def test_top_slot_jacobi_obstructed_for_odd_p(p):
     with pytest.raises(ProofFailure, match="cross Jacobiator") as info:
         prove_top_slot_jacobi(
             N, U, a, A, V, b, B, W, c, C, slots, registry=reg, cite_dorfman=True
-        )
+        )[0].require()
     assert "ι_W" in str(info.value)
 @pytest.mark.skipif(
     not __import__("os").environ.get("JACOPY_RUN_SLOW"),
@@ -292,9 +298,11 @@ def test_exceptional_jacobi_five_closes_in_full():
     from jacopy.packages.drinfeld.examples import prove_exceptional_jacobi_five
 
     reg, N3, args, slots5 = _exceptional_triple()
-    chain, assumptions = prove_exceptional_jacobi_five(
+    res, assumptions = prove_exceptional_jacobi_five(
         N3, *args, slots5, registry=reg
     )
+    assert res.status == "UNVERIFIED"   # legs combined by hand (K-SAG F25 round 2)
+    chain = res.chain
     assert len(chain.steps) > 100          # the Dorfman leg is proven, not cited
     assert "CITED" not in " ".join(assumptions)
 
@@ -562,7 +570,14 @@ def test_probe_must_be_a_declared_scalar_and_default_avoids_form_names():
     suite.symmetric_part(e, e)
     probe = suite._fresh_probe(set())
     assert reg.get(reserved, Graded).degree.as_int() == 2
-    assert reg.get(probe, Graded).degree.as_int() == 0
+    # the default probe is THE judge's fresh generic function (K-SAG F25-5
+    # T5-C1): a function by its type, nothing declared in the caller's registry
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.kernel.extensionality import require_generic_function
+
+    assert kind_of(probe, reg).kind == "function"
+    assert reg.get(probe, Graded) is None
+    require_generic_function(probe, avoid=(), registry=reg)
     assert probe != reserved
 
 

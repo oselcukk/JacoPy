@@ -254,7 +254,7 @@ def magic_chain():
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
     (X,) = vector_fields("X")
-    return prove_cartan_magic_on_functions(X, f, registry=reg)
+    return prove_cartan_magic_on_functions(X, f, registry=reg).require()
 
 
 def test_step_and_chain_latex(magic_chain):
@@ -369,7 +369,7 @@ def test_long_glyph_heavy_theorem_compiles_with_pdflatex():
     (om2,) = forms("ω₂", degree=2)
     (et5,) = forms("η₅", degree=5)
     N3, N6 = nambu_structure("Π₃", p=2), nambu_structure("Π₆", p=5)
-    chain, thm = prove_r25_is_lie_tilde_equivariance_defect(N3, N6, om2, et5, h, registry=reg)
+    thm = prove_r25_is_lie_tilde_equivariance_defect(N3, N6, om2, et5, h, registry=reg).theorem
     run = _pdflatex(theorem_to_latex_document(thm, author="jacopy"))
     assert run.returncode == 0 and run.pdf_exists, run.stdout[-2000:]
 

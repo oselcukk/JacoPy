@@ -89,9 +89,10 @@ class TestTMHigherDegrees:
         node = MultiEval(
             d(d(om)), *slots, alternating=True, slot_kind="vector"
         )
-        chain, used = prove_with_bracket_identities(
+        _res = prove_with_bracket_identities(
             node, Integer(0), f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == comb(p + 2, 3)
 
@@ -131,7 +132,7 @@ class TestAlgebroidHigherDegrees:
         nabla = e_connection(E)
         fr = Frame("e", bundle=E.bundle)
         P = locality_projector(E)
-        D = derived_algebroid(E, projected=True)
+        D = derived_algebroid(E, nabla, projector=P)
         calc = algebroid_calculus(D)
         iota = Interior(u)
         lhs = _ev(Act(lie_derived(D, u), om), slots)
@@ -214,11 +215,11 @@ class TestMultivectorBookkeeping:
 
         reg = PropertyRegistry()
         P = poisson_structure()
-        name = tilde_calculus(P).name
+        calc = tilde_calculus(P)
         m = PVector(f"m{p}", degree=p)
-        assert tilde_multivector_degree(name, m, reg) == p
+        assert tilde_multivector_degree(calc, m, reg) == p
         assert (
-            tilde_multivector_degree(name, d_tilde(P, m), reg)
+            tilde_multivector_degree(calc, d_tilde(P, m), reg)
             == p + 1
         )
 

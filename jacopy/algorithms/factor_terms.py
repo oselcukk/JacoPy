@@ -22,16 +22,18 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 
+from jacopy.algorithms.base import map_edges  # THE descent of the tree passes + THE rebuild (F26-MEK 6)
 from jacopy.core.expr import Expr, Neg, Product, Sum
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def _split_term(term: Expr) -> Tuple[int, Tuple[Expr, ...]]:
     """Decompose ``term`` into ``(sign, factors)``; sign is 0/1 for +/−."""
     sign = 0
-    while isinstance(term, Neg):
+    while library_instance(term, Neg):
         sign ^= 1
         term = term.arg
-    if isinstance(term, Product):
+    if library_instance(term, Product):
         return sign, tuple(term.children)
     return sign, (term,)
 
@@ -50,13 +52,11 @@ def factor_common(expr: Expr) -> Expr:
     Bottom-up over the tree. Terms whose whole body *is* the candidate
     factor (no remaining factors) are left ungrouped — ``f + f·A`` is
     not rewritten to ``f·(1 + A)``, that shape rarely helps and would
-    need a unit literal.
+    need a unit literal. Through every edge, the slots as the children
+    (THE descent of the tree passes, K-SAG F26-MEK item 6).
     """
-    if expr.is_atom:
-        return expr
-    new_children = tuple(factor_common(c) for c in expr.children)
-    rebuilt = expr._rebuild(new_children)
-    if not isinstance(rebuilt, Sum):
+    rebuilt = map_edges(expr, factor_common)
+    if not library_instance(rebuilt, Sum):
         return rebuilt
 
     groups: Dict[Expr, List[Tuple[int, Tuple[Expr, ...]]]] = {}
@@ -90,18 +90,62 @@ def factor_common(expr: Expr) -> Expr:
     return Sum.make(*new_terms)
 
 
+def _passes(factors, evaluation, registry) -> bool:
+    """Every factor written BEHIND ``evaluation`` commutes with it without a
+    sign (THE order judgment, :func:`~jacopy.central.calculus.scalars.order_judgment`)."""
+    from jacopy.central.calculus.scalars import order_judgment
+
+    behind = False
+    for c in factors:
+        if c is evaluation:
+            behind = True
+            continue
+        if behind:
+            verdict, delta = order_judgment(evaluation, c, registry, module=True)
+            if not verdict.admits or delta is None or delta.parity() != 0:
+                return False
+    return True
+
+
+def _enters_slot(coeffs, evaluation, registry) -> bool:
+    """Every coefficient folded into the VECTOR slot of ``evaluation`` passes
+    what is written before that slot: the evaluated head (``f·⟨α, V⟩ =
+    ⟨α, f·V⟩``: ``f`` passes ``α``) and, the collected slot of a
+    :class:`MultiEval` being its last, every earlier argument slot
+    (``f·ω(X, V) = ω(X, f·V)``: ``f`` passes ``ω`` and ``X``). Passing one is
+    a move (THE order judgment, the one helper of the pulling direction:
+    :func:`~jacopy.central.calculus.scalars.slot_pass_admits`; K-SAG F26-KO r3
+    M-2 and r4 M-1, lead decision A: ``f·⟨α_n, X⟩`` is no ``⟨α_n, f·X⟩``,
+    ``f·ω(X_n, V)`` no ``ω(X_n, f·V)``). A pairing's head typed a vector is
+    no evaluated form (nothing is passed)."""
+    from jacopy.central.calculus.scalars import slot_pass_admits, written_before_slot
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.pairing import Pairing
+
+    if library_instance(evaluation, Pairing):
+        if kind_of(evaluation.alpha, registry).kind in ("vector", "multivector"):
+            return True
+        passed = (evaluation.alpha,)
+    else:
+        # a head declared symmetric / alternating is passed alone (K-SAG F26-KO r5 M-1)
+        passed = written_before_slot(evaluation, len(evaluation.args) - 1, registry)
+    return slot_pass_admits(passed, coeffs, registry)
+
+
 def collect_pairings(expr: Expr, registry=None) -> Expr:
     """Collect evaluations sharing a head: ``Σ sᵢ⟨α, Vᵢ⟩ → ⟨α, Σ sᵢVᵢ⟩``
     and ``Σ sᵢ η(Y…, Vᵢ) → η(Y…, Σ sᵢVᵢ)`` (last slot).
 
     Multilinearity of the pairing / evaluation primitives, applied in
-    the collecting direction. This is what turns a residual like
+    the collecting direction, on VECTOR slots (a Pairing's vector, a
+    vector-slot evaluation). This is what turns a residual like
     ``⟨ω,[[X,Y],Z]⟩ − ⟨ω,[[X,Z],Y]⟩ + ⟨ω,[[Y,Z],X]⟩`` into
     ``⟨ω, (Jacobi sum)⟩`` — a shape a cited vector-level bracket
     identity can then rewrite away. MultiEval terms group by
     ``(head, all-but-last args)`` — after the alternating canonical
-    sort, compound (bracket) slots land last, so the varying slot is
-    the last one. Like :func:`factor_common` it runs in simplify's
+    sort (:func:`jacopy.core.order.structural_key`: a leaf before a node
+    with edges), compound (bracket) slots land last, so the varying slot
+    is the last one. Like :func:`factor_common` it runs in simplify's
     *final phase* with a smaller-or-zero acceptance criterion.
 
     A coefficient ``s`` is folded into the slot ONLY when it is a
@@ -118,15 +162,13 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     (``ι_X α``, ``f²`` fold; the degree-0 vector ``Λ♯(dh)`` or ``m̃(X)``
     does not).
     """
-    from jacopy.central.calculus.scalars import is_scalar_function
+    from jacopy.central.calculus.scalars import is_scalar_function, order_movable
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
 
-    if expr.is_atom:
-        return expr
-    new_children = tuple(collect_pairings(c, registry) for c in expr.children)
-    rebuilt = expr._rebuild(new_children)
-    if not isinstance(rebuilt, Sum):
+    # every edge, the slots as the children (THE descent of the tree passes, K-SAG F26-MEK item 6)
+    rebuilt = map_edges(expr, lambda e: collect_pairings(e, registry))
+    if not library_instance(rebuilt, Sum):
         return rebuilt
 
     # Group key -> (rebuilder, [(sign, varying slot)]).
@@ -139,7 +181,7 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     for term in rebuilt.children:
         sign = 0
         core = term
-        while isinstance(core, Neg):
+        while library_instance(core, Neg):
             sign ^= 1
             core = core.arg
         # Scalar COEFFICIENTS fold into the varying slot
@@ -147,31 +189,42 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
         # the docstring promises; the Dorfman right-Leibniz
         # residual needs the coefficient case).
         coeffs: tuple = ()
-        if isinstance(core, _Product) and len(core.children) >= 2:
+        if library_instance(core, _Product) and len(core.children) >= 2:
             evals = [
                 c
                 for c in core.children
-                if isinstance(c, (Pairing, MultiEval))
+                if library_instance(c, (Pairing, MultiEval))
             ]
             rest = [
                 c
                 for c in core.children
-                if not isinstance(c, (Pairing, MultiEval))
+                if not library_instance(c, (Pairing, MultiEval))
             ]
+            # a coefficient enters the slot only when THE order judgment lets it move
+            # (order_movable; K-SAG F25-6 lane O, KP K-r4: a function also declared
+            # NonCommuting is moved from neither side into a slot), and a
+            # coefficient BEHIND the evaluation first passes it (S-r2: f·w(X, nc·Y)·f^(−1))
             if len(evals) == 1 and all(
-                is_scalar_function(c, registry) for c in rest
-            ):
+                is_scalar_function(c, registry) and order_movable(c, registry).admits for c in rest
+            ) and _passes(core.children, evals[0], registry) and _enters_slot(rest, evals[0], registry):
                 coeffs = tuple(rest)
                 core = evals[0]
-        if isinstance(core, Pairing):
+        if library_instance(core, Pairing):
             key = ("pairing", core.alpha)
             varying = core.X
-        elif isinstance(core, MultiEval) and core.arity >= 1:
+        elif library_instance(core, MultiEval) and core.arity >= 1 and core.slot_kind == "vector":
+            # VECTOR slots only: the collected slot is a vector-level
+            # combination a cited bracket identity can rewrite (the
+            # purpose of this pass); collecting a covector / mixed slot
+            # builds a form combination no identity targets, which the
+            # engine's slot linearity immediately splits again — the
+            # collected shape would then hide an exact-form citation
+            # from the engine (K1-10: the structural order may put a
+            # common compound argument first)
             key = (
                 "multieval",
                 core.head,
                 core.args[:-1],
-                core.alternating,
                 core.slot_kind,
             )
             varying = core.args[-1]

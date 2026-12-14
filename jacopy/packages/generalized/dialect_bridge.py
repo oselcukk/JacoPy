@@ -9,8 +9,9 @@ in the Nambu dialect instead of citing the general Koszul Jacobi theorem.
 
 The bridge is one definitional rule,
 :class:`~jacopy.packages.poisson.nambu.NambuToPoissonSharpDefinition`
-(``Π(ω) → π♯(ω)`` on the same bivector), plus the alternating
-canonicalisation inside Poisson sharp slots. With it:
+(``Π(ω) → π♯(ω)`` on the same bivector); the alternating
+canonicalisation inside sharp slots is the ``simplify`` pipeline's
+(every pass descends into slots). With it:
 
 * :func:`prove_koszul_dialects_agree` — the two Koszul brackets are
   the same 1-form (paired against a probe), declaration-free: the
@@ -27,60 +28,18 @@ canonicalisation inside Poisson sharp slots. With it:
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
+
 from jacopy.proof.theorems import Theorem
-
-
-class PoissonSharpSlotAlternatingNormalizeDefinition(Definition):
-    """Alternating canonicalisation INSIDE a Poisson sharp's form
-    slot, ``π♯(…π(η,ω)…) → −π♯(…π(ω,η)…)`` — the ``SharpVF`` twin of
-    :class:`jacopy.packages.generalized.r_twisted.SharpSlotAlternatingNormalizeDefinition`
-    (``simplify`` walks children only; an operator atom's slot is
-    reached through the engine's slot protocol)."""
-
-    anchor = None  # SharpVF (set in __init__)
-
-    def __init__(
-        self, registry: Optional[PropertyRegistry] = None
-    ) -> None:
-        from jacopy.packages.poisson.core import SharpVF
-
-        self._registry = registry
-        self.anchor = SharpVF
-        self.name = (
-            "alternating canonicalisation inside a Poisson sharp slot"
-        )
-
-    def _normalized(self, form: Expr) -> Expr:
-        from jacopy.algorithms.normalize_alternating import (
-            normalize_alternating,
-        )
-
-        return normalize_alternating(form, self._registry)
-
-    def matches(self, expr: Expr) -> bool:
-        from jacopy.packages.poisson.core import SharpVF
-
-        return (
-            isinstance(expr, SharpVF)
-            and self._normalized(expr.alpha) != expr.alpha
-        )
-
-    def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.packages.poisson.core import SharpVF
-
-        norm = self._normalized(expr.alpha)
-        if isinstance(norm, Neg):
-            return Neg(SharpVF(expr.pi, norm.arg))
-        return SharpVF(expr.pi, norm)
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
+from jacopy.packages.generalized._recorded import zero_result
 
 
 def bridge_engine(N, registry: Optional[PropertyRegistry] = None):
@@ -109,9 +68,6 @@ def bridge_engine(N, registry: Optional[PropertyRegistry] = None):
     eng.register(SharpEvaluationDefinition(P))
     eng.register(SharpActionDefinition(P, registry))
     eng.register(SharpVFLinearityDefinition(P, registry))
-    eng.register(
-        PoissonSharpSlotAlternatingNormalizeDefinition(registry)
-    )
     return eng
 
 
@@ -121,13 +77,12 @@ def _normalize(
     """Engine normal form with a LARGE expansion budget — the bridged
     3-form Jacobiator needs a few thousand definitional steps in its
     first pass (size, not a cycle). An adapter over
-    :func:`jacopy.proof.normalize.normalize` (12 rounds, this budget)."""
+    :func:`jacopy.proof.normalize.normalize` (12 rounds, this budget); a
+    result that is not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, expr, registry, rounds=12, max_steps=max_steps)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within {max_steps} steps; {nf.detail}")
-    return nf.expr
+    return normalize(engine, expr, registry, rounds=12, max_steps=max_steps).require("dialect bridge normal form").expr
 
 
 def _poisson_jacobiator(pi, a: Expr, b: Expr, c: Expr, X: Expr) -> Expr:
@@ -150,6 +105,7 @@ def _nambu_jacobiator(N, a: Expr, b: Expr, c: Expr, X: Expr) -> Expr:
     return Sum(J(a, b, c), J(b, c, a), J(c, a, b))
 
 
+@prover()
 def prove_koszul_dialects_agree(
     N,
     omega: Expr,
@@ -157,7 +113,7 @@ def prove_koszul_dialects_agree(
     X: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨[ω,η]_Π, X⟩ = ⟨[ω,η]_π, X⟩`` — the Nambu-dialect Koszul
     bracket (``ℒ_{Πω}η − ι_{Πη}dω``) and the Poisson-dialect atom
     (``ℒ_{π♯ω}η − ℒ_{π♯η}ω − dπ(ω,η)``) are the same 1-form, for ANY
@@ -170,42 +126,24 @@ def prove_koszul_dialects_agree(
         Pairing(nambu_koszul_bracket(N, omega, eta), X),
         Neg(Pairing(KoszulBracket(N.pi, omega, eta), X)),
     )
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "koszul_dialects_agree FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    chain = ProofChain(
-        [
-            ProofStep(
-                diff,
-                Integer(0),
-                rule="Nambu Koszul − Poisson Koszul, paired with X, "
-                "normalises to 0 through the dialect bridge",
-                justification="engine normal form",
-            )
-        ]
-    )
-    theorem = Theorem(
+    # Nambu Koszul − Poisson Koszul, paired with X, normalises to 0
+    # through the dialect bridge: the RECORDED normalization (the large
+    # budget of _normalize)
+    return zero_result(diff, engine, registry, rounds=12, max_steps=60000, theorem=dict(
         name="koszul_dialects_agree",
         statement="[ω,η]_Π (Nambu dialect: ℒ_{Πω}η − ι_{Πη}dω) = "
         "[ω,η]_π (Poisson dialect: ℒ_{π♯ω}η − ℒ_{π♯η}ω − dπ(ω,η)) "
         "for any bivector — the two node families denote one bracket",
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             "dialect bridge Π(ω) = π♯(ω)",
             "Koszul bracket definitions of both packages",
             "Cartan magic formula (engine rule)",
         ),
         notes="declaration-free",
-    ).with_structural_requires()
-    return chain, theorem
+    ))
 
 
+@prover()
 def prove_theta_form_jacobi_by_citation(
     N,
     omega: Expr,
@@ -216,7 +154,7 @@ def prove_theta_form_jacobi_by_citation(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The FORM component of [C'1] for the Watamura double
     ``(TM)₀ ⊕ (T*M)_θ`` — the Koszul Jacobi identity on general
     1-forms — by CITATION:
@@ -239,23 +177,14 @@ def prove_theta_form_jacobi_by_citation(
     engine = bridge_engine(N, registry)
     JN = _nambu_jacobiator(N, omega, eta, zeta, X)
     JP = _poisson_jacobiator(N.pi, omega, eta, zeta, X)
-    diff = Sum(JN, Neg(JP))
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "theta_form_jacobi_by_citation: the two dialects' "
-            "Jacobiators do not agree — residual "
-            + nf._repr_inner()[:160]
-        )
-    steps: List[ProofStep] = [
-        ProofStep(
-            diff,
-            Integer(0),
-            rule="Nambu-dialect Jacobiator − Poisson-dialect Jacobiator "
-            "normalises to 0 (dialect bridge; declaration-free)",
-            justification="engine normal form",
-        )
-    ]
+    # 1. the bridge: JN = JP by THE proof entry (both dialects
+    #    normalised together; declaration-free), the recorded transcript
+    from jacopy.proof.result import Goal
+
+    goal = Goal(JN, Integer(0))
+    leg = _kernel_prove(JN, JP, engine=engine, registry=registry, max_steps=60000)
+    if not reached(leg):
+        return leg_failed(goal, "Nambu-to-Poisson bridge", leg)
     cited = prove_general_koszul_jacobi(
         P,
         omega,
@@ -266,18 +195,15 @@ def prove_theta_form_jacobi_by_citation(
         registry=registry,
         declare_poisson=declare_poisson,
     )
-    steps.append(
-        ProofStep(
-            JP,
-            Integer(0),
-            rule="Koszul Jacobi on general 1-forms under the declared "
-            "Poisson condition (cited: prove_general_koszul_jacobi, "
-            "5.E.2b)",
-            justification="cited",
-            children=list(cited.steps),
-            provenance_tag="theorem",
-        )
-    )
+    if not reached(cited):
+        # the cited theorem does not close: the builder's verdict on ITS goal
+        # (UNVERIFIED included: an unreplayed citation proves nothing here)
+        return leg_failed(goal, "cited general Koszul Jacobi", cited)
+    # the cited theorem's transcript (THE kernel's CLOSED chain)
+    cited_chain = cited.chain
+    # 2. the cited Koszul Jacobi theorem: its own steps continue the
+    #    transcript from JP (a chain proving JP = 0 or JP − 0 → 0)
+    steps: List[ProofStep] = list(leg.chain.steps) + list(cited_chain.steps)
     chain = ProofChain(steps)
     theorem = Theorem(
         name="theta_form_jacobi_by_citation",
@@ -295,5 +221,5 @@ def prove_theta_form_jacobi_by_citation(
             "CITED: prove_general_koszul_jacobi",
         ),
         notes="the citation route the Nambu-dialect [C'1] proof lacked",
-    ).with_structural_requires()
-    return chain, theorem
+    ).with_structural_requires(registry)
+    return certify(Goal(JN, Integer(0)), chain, registry=registry, theorem=theorem)

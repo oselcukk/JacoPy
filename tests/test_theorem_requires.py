@@ -42,9 +42,9 @@ def world():
 
 
 def _jacobi_theorem(E, u, v, w, reg, name="jacobi_E"):
-    res = prove(algebroid_engine(E, registry=reg), Jacobiator("E", u, v, w), registry=reg)
+    res = prove(Jacobiator("E", u, v, w), engine=algebroid_engine(E, registry=reg), registry=reg)
     assert res.closed
-    return Theorem(name=name, statement="J^E = 0", lhs=res.goal.lhs, rhs=res.goal.rhs, proof=res.chain, owner=E).with_structural_requires()
+    return Theorem(name=name, statement="J^E = 0", lhs=res.goal.lhs, rhs=res.goal.rhs, proof=res.chain, owner=E).with_structural_requires(reg)
 
 
 def test_structural_requires_are_derived_not_parsed(world):
@@ -59,7 +59,9 @@ def test_structural_requires_are_derived_not_parsed(world):
     raw = Theorem(name="raw", statement="s", lhs=thm.lhs, rhs=thm.rhs, proof=thm.proof, owner=E_lie)
     assert raw.legacy and not raw.requires and "with_structural_requires" in raw.unverified_reasons()[0]
     # a migrated prover of the algebroid layer records its requirements
-    chain, am = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    _res = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, am = _res.chain, _res.theorem
     assert am.requires_verified and am.requires
     assert {a.owner for a in am.requires if a.kind == "declared"} == {E_lie}
     with pytest.raises(TypeError):
@@ -77,7 +79,7 @@ def test_missing_prerequisite_blocks_the_citation_and_reports(world):
     assert any("jacobi" in r for r in bound.blocked) and any("weaker structure" in r for r in bound.blocked)
     assert any("NOT citable" in line for line in eng_sub.assembly_report)
     assert "E" in eng_sub.owners and eng_sub.owners["E"] is E_sub  # the blocked citation claims no owner
-    assert prove(eng_sub, Jacobiator("E", u, v, w), registry=reg).status == "RESIDUAL"
+    assert prove(Jacobiator("E", u, v, w), engine=eng_sub, registry=reg).status == "RESIDUAL"
     chk = check_citation(thm, eng_sub)
     assert not chk.ok and chk.missing and "not citable" in str(chk)
 
@@ -117,7 +119,9 @@ def test_right_name_on_a_different_structure_is_not_enough(world):
 
 def test_indirect_prerequisites_propagate_through_citations(world):
     reg, f, E_lie, E_sub, E_sup, u, v, w = world
-    chain, thm_a = prove_anchor_morphism(E_lie, u, v, f, registry=reg)   # needs E_lie's axioms (jacobi among them)
+    _res = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm_a = _res.chain, _res.theorem   # needs E_lie's axioms (jacobi among them)
     # thm_b: proved in E_sup by CITING thm_a (E_sup has no anchor-morphism declaration)
     eng = algebroid_engine(E_sup, registry=reg)
     # thm_a's chain is a narrative, not a replayable transcript (audit
@@ -128,8 +132,9 @@ def test_indirect_prerequisites_propagate_through_citations(world):
     eng = algebroid_engine(E_sup, registry=reg)
     eng.register(TheoremDefinition(thm_a, allow_legacy=True))
     assert eng.definitions[-1].citable
-    res = prove(eng, thm_a.lhs, thm_a.rhs, registry=reg)
-    assert res.closed and res.theorems_cited
+    res = prove(thm_a.lhs, thm_a.rhs, engine=eng, registry=reg)
+    # the allow_legacy citation carries thm_a's unreplayed record: UNVERIFIED (K-SAG F25 round 2)
+    assert res.status == "UNVERIFIED" and res.theorems_cited
     thm_b = Theorem(name="b", statement="via a", lhs=thm_a.lhs, rhs=thm_a.rhs, proof=res.chain, owner=E_sup).with_structural_requires()
     assert thm_b.requires_verified and not thm_b.legacy
     # transitive: thm_a's Jacobi requirement is carried over, folded onto the
@@ -160,8 +165,9 @@ def test_legacy_records_are_never_cited_silently(world):
     # explicit opt-in: it fires, and the result carries the marker
     eng2 = ExpansionEngine([TheoremDefinition(legacy, allow_legacy=True)])
     assert "LEGACY" in eng2.definitions[-1].name
-    res = prove(eng2, legacy.lhs, Integer(0), registry=reg)
-    assert res.closed and any(a.legacy and "unverified citation" in a.name for a in res.requires)
+    res = prove(legacy.lhs, Integer(0), engine=eng2, registry=reg)
+    # the explicit opt-in carries the marker AND the verdict: UNVERIFIED, never CLOSED (K-SAG F25 round 2)
+    assert res.status == "UNVERIFIED" and any(a.legacy and "unverified citation" in a.name for a in res.requires)
     assert any("LEGACY citation allowed" in line for line in eng2.assembly_report)
     # … and propagates: a theorem built on it is legacy too
     thm_c = Theorem(name="c", statement="s", lhs=legacy.lhs, rhs=Integer(0), proof=res.chain, owner=E_lie).with_structural_requires()
@@ -171,7 +177,7 @@ def test_legacy_records_are_never_cited_silently(world):
     e_ok, e_no = algebroid_engine(E_lie, registry=reg), algebroid_engine(E_sub, registry=reg)
     e_ok.register(td2)
     e_no.register(td2)
-    assert e_ok.definitions[-1].citable and not e_no.definitions[-1].citable and td2._check is None
+    assert e_ok.definitions[-1].citable and not e_no.definitions[-1].citable and td2._verdict is None
 
 
 def test_theorem_book_refuses_unverified_records_as_theorems(world):
@@ -202,12 +208,12 @@ def test_citation_after_the_assumption_is_removed(world):
     thm = _jacobi_theorem(E_lie, u, v, w, reg)
     eng = algebroid_engine(E_lie, registry=reg)
     eng.register(TheoremDefinition(thm))
-    assert prove(eng, Sum(Jacobiator("E", u, v, w), Jacobiator("E", u, v, w)), registry=reg).closed
+    assert prove(Sum(Jacobiator("E", u, v, w), Jacobiator("E", u, v, w)), engine=eng, registry=reg).closed
     # the "same" structure with the axiom retracted: a fresh engine, a fresh verdict
     E_retracted = _alg("right-leibniz", "antisymmetric")
     eng2 = algebroid_engine(E_retracted, registry=reg)
     eng2.register(TheoremDefinition(thm))
-    res = prove(eng2, Sum(Jacobiator("E", u, v, w), Jacobiator("E", u, v, w)), registry=reg)
+    res = prove(Sum(Jacobiator("E", u, v, w), Jacobiator("E", u, v, w)), engine=eng2, registry=reg)
     assert res.status == "RESIDUAL" and not res.theorems_cited
     # transfer (2c) does not launder requirements either: the target must declare them
     with pytest.raises(AmbiguousOwnerError):

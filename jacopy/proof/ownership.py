@@ -42,15 +42,16 @@ name, bundle and declarations; a Poisson structure by its bivector).
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of, structure_declarations as _t_structure_declarations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_value as _same_value
 
 import dataclasses
 from typing import Dict, Iterable, Optional
 
 
-class AmbiguousOwnerError(ValueError):
-    """Two different structures share one tree-visible name in a place
-    where the tree cannot tell them apart (an engine, a scope, a
-    citation)."""
+from jacopy.errors import AmbiguousOwnerError  # noqa: E402 - the error hierarchy is the single source
 
 
 def owner_name(owner) -> str:
@@ -70,20 +71,24 @@ def owner_of(item):
     """The recorded owner of a rule / theorem / step (``None`` when it
     records none). An object without an ``owner`` attribute is taken
     to BE an owner (a structure passed directly)."""
-    if hasattr(type(item), "owner") or hasattr(item, "owner"):
-        return getattr(item, "owner", None)
+    from jacopy.core.trust import records_owner
+
+    if records_owner(item):
+        return _t_owner_of(item)
     return item
 
 
 def _describe(owner) -> str:
-    decl = getattr(owner, "declarations", None)
+    decl = _t_claimed_declarations(owner)
     if decl is not None:
         return f"{owner!r} with declarations {sorted(decl)}"
     return repr(owner)
 
 
 def _same_owner(a, b) -> bool:
-    return a is b or a == b
+    from jacopy.core.trust import same_structure
+
+    return same_structure(a, b)
 
 
 def is_substructure(owner, of) -> bool:
@@ -95,14 +100,25 @@ def is_substructure(owner, of) -> bool:
     without a declaration record are compatible only when equal."""
     if _same_owner(owner, of):
         return True
-    d1, d2 = getattr(owner, "declarations", None), getattr(of, "declarations", None)
+    d1, d2 = _t_structure_declarations(owner), _t_structure_declarations(of)
     if d1 is None or d2 is None:
         return False
+    from jacopy.central.algebroid.context import structure_carrier
+
+    # an algebroid's identity is its CARRIER (name, bundle, anchor) — THE
+    # identity source (jacopy.central.algebroid.context); the declarations
+    # stay outside it (the subset condition below)
+    c1, c2 = structure_carrier(owner), structure_carrier(of)
+    if c1 is not None or c2 is not None:
+        same_carrier = c1 is not None and c2 is not None and c1 == c2
+    else:
+        same_carrier = owner_name(owner) == owner_name(of) and _same_bundle_id(
+            getattr(owner, "bundle", None), getattr(of, "bundle", None)
+        )
     return (
         type(owner) is type(of)  # a Poisson π and a Nambu Π of the same name are different structures
-        and owner_name(owner) == owner_name(of)
-        and getattr(owner, "bundle", None) == getattr(of, "bundle", None)
-        and getattr(owner, "pi", None) == getattr(of, "pi", None)
+        and same_carrier
+        and _same_value(getattr(owner, "pi", None), getattr(of, "pi", None))
         and set(d1) <= set(d2)
     )
 
@@ -150,7 +166,7 @@ def chain_owners(chain) -> tuple:
 
     def visit(steps):
         for s in steps:
-            o = getattr(s, "owner", None)
+            o = _t_owner_of(s)
             if o is not None and not any(_same_owner(o, x) for x in out):
                 out.append(o)
             visit(getattr(s, "children", ()))
@@ -169,6 +185,7 @@ class OwnerScope:
     """
 
     __slots__ = ("_bound",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self) -> None:
         self._bound: Dict[str, object] = {}
@@ -224,7 +241,7 @@ class OwnerScope:
 
         if not isinstance(theorem, Theorem):
             raise TypeError("transfer expects a Theorem")
-        old = theorem.owner
+        old = _t_owner_of(theorem)
         if old is None:
             raise AmbiguousOwnerError(
                 f"theorem {theorem.name!r} records no owner; an unowned (legacy) "
@@ -236,8 +253,8 @@ class OwnerScope:
                 f"{owner_name(old)!r}; it cannot be transferred to {owner_name(to)!r} "
                 "without changing the expressions (the tree does not change)"
             )
-        old_decl = getattr(old, "declarations", None)
-        new_decl = getattr(to, "declarations", None)
+        old_decl = _t_structure_declarations(old)
+        new_decl = _t_structure_declarations(to)
         if old_decl is None or new_decl is None:
             if _same_owner(old, to):
                 return theorem
@@ -269,7 +286,7 @@ class OwnerScope:
             return moved.with_structural_requires()
         # an underived record keeps its explicit requirements (never
         # dropped), the old owner re-pointed to the new one
-        kept = tuple(dataclasses.replace(a, owner=to) if a.owner is old else a for a in theorem.requires)
+        kept = tuple(dataclasses.replace(a, owner=to) if _t_owner_of(a) is old else a for a in theorem.requires)
         return dataclasses.replace(theorem, owner=to, notes=notes, requires=kept)
 
     def __repr__(self) -> str:

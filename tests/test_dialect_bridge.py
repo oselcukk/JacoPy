@@ -49,8 +49,10 @@ def test_bridge_is_a_p1_statement():
 
 def test_koszul_dialects_agree_for_any_bivector(setup):
     reg, f, X, om, et, ze, N = setup
-    chain, thm = prove_koszul_dialects_agree(N, om, et, X, registry=reg)
-    assert len(chain.steps) == 1
+    res = prove_koszul_dialects_agree(N, om, et, X, registry=reg)
+    # the recorded normalization (no single hand step): CLOSED
+    assert res.status == "CLOSED"
+    thm = res.theorem
     assert "declaration-free" in thm.notes
 
 
@@ -60,9 +62,12 @@ def test_koszul_dialects_agree_for_any_bivector(setup):
 )
 def test_theta_form_jacobi_closes_by_citation(setup):
     reg, f, X, om, et, ze, N = setup
-    chain, thm = prove_theta_form_jacobi_by_citation(
+    res = prove_theta_form_jacobi_by_citation(
         N, om, et, ze, X, f, registry=reg
     )
-    assert len(chain.steps) == 2
-    assert chain.steps[1].children
+    # the bridge (THE proof entry) and the cited theorem's own transcript
+    # replay into JN = 0: CLOSED
+    assert res.status == "CLOSED"
+    thm = res.theorem
+    assert len(res.chain.steps) > 2
     assert any("CITED" in a for a in thm.from_axioms)

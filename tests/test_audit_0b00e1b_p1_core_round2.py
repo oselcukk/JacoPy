@@ -28,6 +28,7 @@ from jacopy.central.tangent import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
 from jacopy.core.properties import (
     AntiCommuting,
+    Closed,
     Graded,
     NonCommuting,
     Scalar,
@@ -35,6 +36,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.expansion import Definition, ExpansionEngine, ExplicitAssumption
 from jacopy.proof.registry_facts import facts_of, registry_context, unmet
 from jacopy.proof.result import Goal, ProofResult, prove
@@ -76,17 +78,16 @@ def _cD_eq_E(coeff_props, gen_props):
     class Alg:
         generators = (x, y)
 
-    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([Gen()]))
+    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([Gen()])).require()
 
 
 @pytest.mark.parametrize(
     "coeff,gens",
     [
-        ([Graded(0), AntiCommuting()], [Graded(0), AntiCommuting()]),   # [a] 2·c·v·x
+        # (the AntiCommuting rows — [a] 2·c·v·x and its one-sided twins — went with the per-object AntiCommuting,
+        # refused on every route since K-SAG F26-T; the NonCommuting rows lock the same refusal)
         ([Graded(0)], [Graded(0), NonCommuting()]),                    # [b] c·x·v − x·c·v
         ([Graded(0), NonCommuting()], [Graded(0)]),
-        ([Graded(0)], [Graded(0), AntiCommuting()]),
-        ([Graded(0), AntiCommuting()], [Graded(0)]),
         ([Graded(1)], [Graded(0)]),                                    # a 1-form is no coefficient
     ],
 )
@@ -98,15 +99,18 @@ def test_1_cD_eq_E_refused_without_commutation(coeff, gens):
 def test_1_cD_eq_E_control_closes():
     assert _cD_eq_E([Graded(0)], [Graded(0)]) is not None          # [c]
     assert _cD_eq_E([Scalar()], [Graded(0), NonCommuting()]) is not None   # a constant always commutes
-    assert _cD_eq_E([Scalar()], [Graded(0), AntiCommuting()]) is not None
 
 
 def test_1_gate5_p8_anticommuting_coefficient_is_refused():
+    # gate5/p8 ran with function symbols declared AntiCommuting; that declaration is refused since K-SAG F26-T
+    # (the per-object AntiCommuting was removed), so the order-declared coefficient here is NonCommuting
     reg = PropertyRegistry()
     f, g, h = Symbol("f"), Symbol("g"), Symbol("h")
+    with pytest.raises(ConflictingDeclarationError, match="AntiCommuting declaration was removed"):
+        reg.declare(f, AntiCommuting())
     for s in (f, g, h):
         reg.declare(s, Graded(0))
-        reg.declare(s, AntiCommuting())
+        reg.declare(s, NonCommuting())
     X, Y = vector_fields("X Y")
     eng = tangent_engine(registry=reg)
     eng.register(ExplicitAssumption(Act(Y, g), Product(f, Act(X, g))))
@@ -135,16 +139,18 @@ def test_1_correct_fD_identities_keep_closing():
     assert AgreementOnGenerators(A()).prove(
         Product(f, Sum(X, Y)), Sum(Product(f, X), Product(f, Y)), registry=reg, engine=eng
     ) is not None
-    r = prove(eng, Act(Product(f, X), Product(g, h)),
-              Product(f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))), registry=reg)
+    r = prove(Act(Product(f, X), Product(g, h)), Product(f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))), engine=eng, registry=reg)
     assert r.status in ("CLOSED", "RESIDUAL")  # the product-rule shape is the same as before this turn
     from jacopy.algorithms.product_rule import product_rule
     assert product_rule(Act(Product(f, X), Product(g, h)), reg) == Product(
         f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))
     )
-    # generators of form kind: a degree-0 function commutes with them
+    # K-SAG A, gate 3 K-2 (one source: the kernel): a VECTOR FIELD acts on
+    # functions, so a 1-form generator lies outside its domain (phase 1 kernel
+    # K-3) — refused for that reason, not for commutation
     (w,) = forms("w", degree=1)
-    assert _is_derivation_expr(Product(f, X), reg, (g, w))
+    assert not _is_derivation_expr(Product(f, X), reg, (g, w))
+    assert _is_derivation_expr(Product(f, X), reg, (g,))
     # a vector-field generator (operator kind): unknown commutation, refused
     assert not _is_derivation_expr(Product(f, X), reg, (g, Y))
 
@@ -182,15 +188,18 @@ def test_2_cD_eq_E_not_citable_where_c_is_noncommuting():
 
     src, tgt = mk(False), mk(True)
     with pytest.raises(ProofFailure):
-        prove_operator_equation(Product(c, D), E, Alg(), registry=tgt, engine=ExpansionEngine([Gen()]))
-    chain = prove_operator_equation(Product(c, D), E, Alg(), registry=src, engine=ExpansionEngine([Gen()]))
+        prove_operator_equation(Product(c, D), E, Alg(), registry=tgt, engine=ExpansionEngine([Gen()])).require()
+    chain = prove_operator_equation(Product(c, D), E, Alg(), registry=src, engine=ExpansionEngine([Gen()])).require()
     thm = Theorem("cD=E", "c·D = E", Product(c, D), E, chain).with_structural_requires()
     names = {str(f) for f in thm.registry_facts}
     assert any(n.startswith("c has no NonCommuting declared") for n in names)
-    assert any(n.startswith("x has no AntiCommuting declared") for n in names)
+    # the generators' order reads are hypotheses too (the absent AntiCommuting read went with the declaration,
+    # K-SAG F26-T: no reader asks it)
+    assert any(n.startswith("x has no NonCommuting declared") for n in names)
+    assert not any("AntiCommuting" in n for n in names)
     eng = ExpansionEngine([Gen(), TheoremDefinition(thm)])
     assert not check_citation(thm, eng, registry=tgt).ok
-    assert prove(eng, Product(c, D), E, registry=tgt).status == "RESIDUAL"
+    assert prove(Product(c, D), E, engine=eng, registry=tgt).status == "RESIDUAL"
     assert check_citation(thm, eng, registry=src).ok
 
 
@@ -224,13 +233,17 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
     is_sym = lambda e: isinstance(e, Symbol)  # noqa: E731
     r = PropertyRegistry()
     w = Symbol("w")
-    r.declare_for_predicate(is_sym, Scalar())
-    r.declare_for_predicate(is_sym, Graded(1))          # not enumerable: query-time reject
+    # (an order declaration is never made by a predicate since E-FIX-3; the
+    # query-time reject is reached by a symbolic degree, not provably zero)
+    with pytest.raises(ConflictingDeclarationError):
+        r.declare_for_predicate(is_sym, Graded(1))
+    r.declare(w, Scalar())
+    r.declare(w, Graded(Degree.var("k")))               # accepted: a query-time reject
     assert not is_real_constant(w, r)
     with r.axioms([Scalar]):
         assert r.get(w, Graded) is None                  # the filter hides it from readers …
         assert not is_real_constant(w, r)                # … but the clash is decided on the raw data
-        assert prove(tangent_engine(registry=r), Act(X, w), Integer(0), registry=r).status == "RESIDUAL"
+        assert prove(Act(X, w), Integer(0), engine=tangent_engine(registry=r), registry=r).status == "RESIDUAL"
     r2 = PropertyRegistry()
     r2.declare_for_class(Symbol, Scalar())
     (f,) = functions("f", registry=r2)
@@ -248,7 +261,10 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
 
 def test_4_predicate_raising_on_a_foreign_node_is_no_match():
     reg = PropertyRegistry()
-    reg.declare(Product(Symbol("a"), Symbol("b")), Graded(0))
+    # (a foreign node with a declaration; Graded on a compound of bare
+    # symbols reads no degree from its type and is refused since E-FIX-3; Scalar on a compound is read by no
+    # judge and is refused since K-SAG F26-T T0.0: an annotation states the declaration)
+    reg.declare(Product(Symbol("a"), Symbol("b")), Closed())
     reg.declare_for_predicate(lambda e: e.name.startswith("k"), Scalar())
     assert len(reg) == 2
     assert is_real_constant(Symbol("k1"), reg)
@@ -263,7 +279,9 @@ def test_4_predicate_raising_on_a_foreign_node_is_no_match():
     reg3.declare_for_predicate(lambda e: e.name.startswith("k"), Scalar())
     assert not is_real_constant(Symbol("k"), reg3) and is_real_constant(Symbol("k2"), reg3)
     reg4 = PropertyRegistry()
-    reg4.declare_for_predicate(lambda e: e.name.startswith("k"), Graded(1))
+    with pytest.raises(ConflictingDeclarationError):     # never by a predicate (E-FIX-3)
+        reg4.declare_for_predicate(lambda e: e.name.startswith("k"), Graded(1))
+    reg4.declare_for_class(Symbol, Graded(1))            # the clash one level more specific
     with pytest.raises(ScalarContractError):
         reg4.declare(Symbol("k"), Scalar())
 
@@ -288,13 +306,16 @@ def test_5_compound_constants():
     for e in (p, Product(c, f), Sum(f, c), Act(Y, c), Act(X, f)):
         assert not is_real_constant(e, reg), e
     eng = tangent_engine(registry=reg)
-    st = lambda l, r: prove(eng, l, r, registry=reg).status  # noqa: E731
+    st = lambda l, r: prove(l, r, engine=eng, registry=reg).status  # noqa: E731
     assert st(Act(X, Product(c, d)), Integer(0)) == "CLOSED"
     assert st(Act(X, Sum(c, Integer(1))), Integer(0)) == "CLOSED"
     assert st(Act(X, Neg(c)), Integer(0)) == "CLOSED"
     assert st(Act(X, Product(Integer(2), c)), Integer(0)) == "CLOSED"
     assert st(Act(X, Act(Y, c)), Integer(0)) == "CLOSED"
-    assert st(Act(X, p), Integer(0)) == "RESIDUAL"
+    # p of SYMBOLIC degree k in a function slot: well typed only when k = 0, so not as written
+    # (K-SAG F25-T4, lead decision 2026-10-29: was RESIDUAL as an unshown slot fit)
+    res = prove(Act(X, p), Integer(0), engine=eng, registry=reg)
+    assert res.status == "INVALID" and "symbolic" in res.reason, res.reason
     for lhs in (Product(f, g), Product(c, f), Sum(f, c), Act(Y, f), Act(Product(c, X), g), f):
         assert st(Act(X, lhs) if not isinstance(lhs, Act) or lhs.op is not Product else lhs, Integer(0)) == "RESIDUAL", lhs
 
@@ -310,7 +331,7 @@ class _Env:
 
 
 _PROPS = {"S": Scalar, "G0": lambda: Graded(0), "G1": lambda: Graded(1), "Gk": lambda: Graded(Degree.var("k")),
-          "NC": NonCommuting, "AC": AntiCommuting}
+          "NC": NonCommuting}  # (no "AC": the per-object AntiCommuting is refused on every route, K-SAG F26-T)
 _LEVELS = ("exact", "class", "predicate")
 
 
@@ -326,7 +347,7 @@ def _combos():
 @pytest.mark.contract_table
 def test_6_oracle_and_engine_constant_predicates_agree():
     pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
-    # ONE test over the whole table (3528 combinations × 2 views); the
+    # ONE test over the whole table (1815 combinations × 2 views); the
     # first mismatch names its combination
     from jacopy.oracle.realize import _declared_constant
 
@@ -349,4 +370,4 @@ def test_6_oracle_and_engine_constant_predicates_agree():
         with reg.axioms([Scalar]):
             assert _declared_constant(w, _Env(reg)) == is_real_constant(w, reg), ("axioms", combo)
         checked += 1
-    assert checked == 3528
+    assert checked == 1815

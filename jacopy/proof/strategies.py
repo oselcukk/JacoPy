@@ -25,55 +25,152 @@ from jacopy.algorithms.product_rule import product_rule
 from jacopy.algorithms.simplify import simplify
 from jacopy.brackets.derived import DerivedBracket
 from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.trust import same_value
+from jacopy.errors import ProofFailure
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
 from jacopy.core.symbolic_degree import Degree
-from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import ExpansionEngine, default_engine
+from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, default_engine
 from jacopy.proof.step import ProofStep, _mint
 
 
-class ProofFailure(Exception):
-    """Raised when a strategy cannot close the gap between two expressions.
+# ProofFailure lives in the error hierarchy (jacopy.errors); re-exported here.
 
-    The exception message includes the surviving residual, which is
-    usually enough to diagnose whether the mismatch is genuine or
-    whether a missing grading declaration / definition prevented the
-    strategy from closing.
 
-    When the raising strategy has a residual on hand, it may attach a
-    :class:`DiagnosticReport` as the ``report`` kwarg, callers can
-    read ``exc.report`` to get structural hints about which rewrite
-    stalled. A ``report`` is optional; legacy call sites still raise
-    with a bare message and ``report`` defaults to ``None``.
-    """
+def gated_prove(method):
+    """THE entry of a strategy's ``prove(self, lhs, rhs, *, registry=…)``:
+    the body runs in its registry context
+    (:func:`~jacopy.proof.registry_facts.in_registry_context`) and only
+    after THE prove gate (:func:`jacopy.proof.result.goal_gate`, shared
+    with :func:`jacopy.proof.result.prove` and the kernel
+    :func:`jacopy.proof.result.certify`; K-SAG F25): an ill-typed goal
+    or one that cannot be typed fails with :class:`ProofFailure` (never
+    closes) before any rewrite runs. An operator equation
+    (:meth:`Strategy.gate_generators`) is typed applied to each
+    generator. Every :class:`Strategy` subclass's ``prove`` is wrapped
+    automatically (:meth:`Strategy.__init_subclass__`) — a caller's own
+    strategy included; applying it twice is a no-op."""
+    import functools
 
-    def __init__(
-        self,
-        message: str,
-        *,
-        report: Optional[Any] = None,
-        residual: Optional[Expr] = None,
-    ) -> None:
-        super().__init__(message)
-        self.report = report
-        #: The surviving obstruction as an Expr (when the raising
-        #: strategy has it) — machine-readable, so repair loops can
-        #: inspect the exact shape instead of parsing the message.
-        self.residual = residual
+    if getattr(method, "__jacopy_gated__", False):
+        return method
 
-    def __str__(self) -> str:
-        base = super().__str__()
-        if self.report is None or not self.report:
-            return base
-        return f"{base}\n\n{self.report.format()}"
+    @functools.wraps(method)
+    def wrapper(self, lhs, rhs, *args, **kwargs):
+        from jacopy.core.registry import track_reads  # noqa: WPS433
+        from jacopy.proof.result import entry_gate, gate_declarations_step  # noqa: WPS433 - result imports this module
+
+        with track_reads() as gate_log:
+            gate = entry_gate(lhs, rhs, kwargs.get("registry"), strategy=self)
+        if gate is not None:
+            status, reason = gate
+            residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
+            raise ProofFailure(f"{status}: {reason}", residual=residual)
+        try:
+            chain = method(self, lhs, rhs, *args, **kwargs)
+        except ProofFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary: a strategy raises only ProofFailure
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt is no failure of the strategy: it reaches the caller as itself
+            if isinstance(exc, TypeError) and not _binds(method, self, lhs, rhs, args, kwargs):
+                raise  # a call that does not match the strategy's signature is the caller's error
+            residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
+            raise ProofFailure(_boundary_verdict(lhs, rhs, exc), residual=residual) from exc
+        if not isinstance(chain, ProofChain):
+            _proposed_no_chain(self, lhs, rhs, chain)
+        # the caller declarations the gate typed by: THE gate step first in the
+        # transcript, where every record built from the chain sees it
+        # (K-SAG F25-R, MERGE25 §8.1)
+        start = chain.initial if len(chain) else lhs
+        step = gate_declarations_step(start, gate_log)
+        if step is None:
+            return chain
+        return ProofChain([step, *chain.steps])
+
+    gated = in_registry_context(wrapper)
+    gated.__jacopy_gated__ = True
+    return gated
+
+
+def check_strategy(obj, what: str = "strategy"):
+    """``obj`` when it is a :class:`Strategy` instance (THE entry contract
+    every prove entry shares with :func:`jacopy.proof.result.prove`'s
+    ``method=``: only a Strategy's ``prove`` is gated automatically), else
+    ``ValueError``."""
+    if not isinstance(obj, Strategy):
+        raise ValueError(f"{what} must be a Strategy instance, got {type(obj).__name__}")
+    return obj
+
+
+def _binds(method, *args) -> bool:
+    """Does ``method(self, lhs, rhs, *args, **kwargs)`` match its signature?"""
+    import inspect
+
+    self, lhs, rhs, a, kw = args
+    try:
+        inspect.signature(method).bind(self, lhs, rhs, *a, **kw)
+    except TypeError:
+        return False
+    return True
+
+
+def _boundary_verdict(lhs, rhs, exc: BaseException) -> str:
+    """The message of the :class:`ProofFailure` the strategy boundary raises for ``exc``: ``prove``'s own verdict
+    on it (:func:`jacopy.proof.result.engine_failure`), as ``"<STATUS>: <reason>"`` — the library's own exception
+    is ``ERROR: the library raised <type>: <message>``, a caller's code and a documented refusal ``RESIDUAL: the
+    engine raised …`` (K-SAG F26 package follow-up round, item 3: ``show_equal`` and a direct ``strategy.prove``
+    call show what ``prove`` shows)."""
+    from jacopy.proof.result import Goal, engine_failure  # noqa: WPS433 - result imports this module
+
+    try:
+        goal = Goal(lhs, rhs)
+    except (TypeError, ValueError):  # sides no goal holds (a direct call's own argument): the exception named
+        return f"RESIDUAL: the engine raised {type(exc).__name__}: {exc}"
+    verdict = engine_failure(goal, exc)
+    return f"{verdict.status}: {verdict.reason}"
+
+
+def _proposed_no_chain(strategy, lhs, rhs, value) -> None:
+    """Raise the strategy boundary's :class:`ProofFailure` for a ``prove`` that returned ``value``, no
+    :class:`ProofChain` — the verdict :func:`jacopy.proof.result.prove` gives (K-SAG F26 package follow-up round,
+    item 3; audit finding cd1-show-equal-none): a caller's strategy proposed no chain (``RESIDUAL``); the library's
+    own strategy is a library bug (``ERROR``, a ``TypeError``)."""
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    text = f"{type(strategy).__name__}.prove must return a ProofChain, got {type(value).__name__}"
+    residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
+    if is_library_class(type(strategy)):
+        bug = TypeError(text)
+        raise ProofFailure(_boundary_verdict(lhs, rhs, bug), residual=residual) from bug
+    raise ProofFailure(f"the caller's strategy proposed no chain: {text}", residual=residual)
 
 
 class Strategy(ABC):
-    """Abstract base for equality proof strategies."""
+    """Abstract base for equality proof strategies.
+
+    A strategy PROPOSES a chain (``prove`` returns a
+    :class:`ProofChain` or raises :class:`ProofFailure`); the verdict is
+    THE kernel's (:func:`jacopy.proof.result.certify`, reached through
+    :func:`jacopy.proof.prove` with ``method=<strategy>``). Every
+    subclass's ``prove`` runs behind THE goal gate (:func:`gated_prove`,
+    applied automatically): no strategy — a caller's own included —
+    proposes a chain for a goal the gate refuses."""
 
     name: str = "strategy"
+
+    def __init_subclass__(cls, **kwargs) -> None:
+        super().__init_subclass__(**kwargs)
+        own = cls.__dict__.get("prove")
+        if own is not None and callable(own) and not getattr(own, "__isabstractmethod__", False):
+            cls.prove = gated_prove(own)
+
+    def gate_generators(self, lhs: Expr, rhs: Expr):
+        """The generators an OPERATOR equation is claimed on (the goal gate
+        types ``lhs(g) = rhs(g)`` for each), or ``None`` for an object
+        equality (the default)."""
+        return None
 
     @abstractmethod
     def prove(
@@ -84,7 +181,7 @@ class Strategy(ABC):
         registry: Optional[PropertyRegistry] = None,
         engine: Optional[ExpansionEngine] = None,
     ) -> ProofChain:
-        """Produce a :class:`ProofChain` witnessing ``lhs == rhs``.
+        """Propose a :class:`ProofChain` witnessing ``lhs == rhs``.
 
         Raises :class:`ProofFailure` if the strategy cannot close the
         gap. Implementations may ignore either ``registry`` or
@@ -112,7 +209,7 @@ class ExpandAndSimplify(Strategy):
 
     name = "ExpandAndSimplify"
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -122,11 +219,11 @@ class ExpandAndSimplify(Strategy):
         engine: Optional[ExpansionEngine] = None,
         max_steps: int = 1024,
     ) -> ProofChain:
-        eng = engine if engine is not None else default_engine()
+        eng = engine if engine is not None else default_engine(registry=registry)
         chain = ProofChain()
 
         # Reflexive shortcut, syntactically identical, nothing to do.
-        if lhs == rhs:
+        if same_value(lhs, rhs):
             chain.append(
                 ProofStep(
                     lhs,
@@ -135,29 +232,29 @@ class ExpandAndSimplify(Strategy):
                     justification="lhs and rhs are syntactically identical",
                 )
             )
-            on_closed(lhs, rhs, registry=registry, source="ExpandAndSimplify:reflexive", engine=eng, chain=chain)
             return chain
 
         obstruction: Expr = Sum(lhs, Neg(rhs))
-        # the common normalization contract with this
-        # strategy's shape (8 outer rounds, 64 inner, early stop at 0);
-        # the historical failure modes are preserved
+        # the common normalization contract with this strategy's shape
+        # (8 outer rounds, 64 inner, early stop at 0) and its one
+        # convergence policy: a budget overrun of any kind raises
+        # NormalizationBudgetExceeded (a ProofFailure)
         from jacopy.proof.normalize import normalize
 
         nf = normalize(
             eng, obstruction, registry, rounds=8, inner_rounds=64, max_steps=max_steps,
-            record=True, stop_when=lambda e: e == Integer(0),
+            record=True, stop_when=lambda e: same_value(e, Integer(0)),
         )
         chain.extend(nf.chain)
-        if nf.stopped_by == "steps":
-            raise RuntimeError(f"ExpansionEngine did not converge within {max_steps} steps; {nf.detail}")
-        if nf.stopped_by == "rounds" and nf.detail.startswith("inner loop"):
-            raise ProofFailure(
-                "ExpandAndSimplify expand/product-rule loop did not "
-                f"converge on {lhs._repr_inner()} == {rhs._repr_inner()}"
+        if not nf.converged:
+            from jacopy.proof.diagnostics import diagnose
+
+            nf.require(
+                f"ExpandAndSimplify on {lhs._repr_inner()[:200]} == {rhs._repr_inner()[:200]}",
+                report=diagnose(nf.expr, registry=registry, engine=eng),
             )
         reduced = nf.expr
-        if reduced != Integer(0):
+        if not same_value(reduced, Integer(0)):
             # Attach a structural diagnostic report so callers (and the
             # agent driving the proof) can see why the pipeline stalled
             # without re-deriving the residual by eye. Imported locally
@@ -186,7 +283,6 @@ class ExpandAndSimplify(Strategy):
                 )
             )
 
-        on_closed(lhs, rhs, registry=registry, source="ExpandAndSimplify", engine=eng, chain=chain)
         return chain
 
 
@@ -225,145 +321,41 @@ def _operator_degree(op: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     return degree_of(op, registry)
 
 
-def _is_symbol_atom(e: Expr) -> bool:
-    """An EXPLICIT type allow-list: ``is_atom`` is not
-    "has no operands" — opaque atoms (``m̃(n)``, ``{n, f}_π``,
-    ``g(u, v)``, musical maps) keep their operands outside ``children``,
-    so a NonCommuting leaf hides in them. Only a true symbol passes:
-    any ``Symbol`` subclass (a Symbol carries no operand), and EXACT
-    ``Form`` / ``PVector`` (EndoForm, Sharp, Flat … subclass or resemble
-    them but carry operands outside ``children``)."""
-    from jacopy.central.objects.form import Form
-    from jacopy.central.objects.multivector import PVector
-    from jacopy.core.expr import Symbol
+def _plain_atom(e: Expr, registry, kinds) -> bool:
+    """The kernel's plain-symbol certificate
+    (:func:`jacopy.proof.kernel.extensionality.plain_symbol`)."""
+    from jacopy.proof.kernel.extensionality import plain_symbol
 
-    return isinstance(e, Symbol) or type(e) in (Form, PVector)
-
-
-def _plain_atom(e: Expr, registry: PropertyRegistry, kinds) -> bool:
-    """A single SYMBOL (:func:`_is_symbol_atom`) of one of ``kinds`` (the
-    one type source) that is PLAIN by its RAW declarations
-    (:func:`~jacopy.core.properties.plain_degree_zero`: no
-    ``NonCommuting`` / ``AntiCommuting``, ``Graded`` absent or the
-    constant ``0`` — for a form generator the degree is read from the
-    kind, not from ``Graded``). Raw reads (a visibility
-    filter never hides a commutation constraint), recorded as
-    hypotheses."""
-    from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, plain_degree_zero
-    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
-
-    if not _is_symbol_atom(e):
-        return False
-    k = kind_of(e, registry)
-    if k.kind not in kinds:
-        return False
-    graded = registry.lookup(e, Graded, record=True).prop
-    if k.kind == "form":
-        graded = None  # a form symbol's degree is its kind; Graded(k) is not a clash here
-    return plain_degree_zero(
-        graded,
-        registry.lookup(e, NonCommuting, record=True).prop,
-        registry.lookup(e, AntiCommuting, record=True).prop,
-    )
-
-
-def _commutes_with_generators(
-    coeff: Expr, generators, registry: Optional[PropertyRegistry]
-) -> bool:
-    """Certificate that the coefficient ``coeff`` commutes with EVERY
-    element of the algebra generated by ``generators`` (so that
-    ``coeff·D`` is a derivation: ``(fD)(ab) = f·D(a)·b + f·a·D(b)``
-    needs ``f·a = a·f``). NARROW by decision (gate 6/7): ``True`` only
-    when ``coeff`` is a single plain SYMBOL of function kind and EVERY
-    generator is a single plain SYMBOL of function / form kind
-    (:func:`_plain_atom`; a degree-0 function commutes with
-    graded-commutative values of any degree). A COMPOUND or OPAQUE
-    coefficient (``f + g``, ``f·g``, ``X(f)``, ``−f``, ``m̃(n)``,
-    ``{n, f}_π`` …) or such a generator is refused — a leaf hidden
-    inside may fail to commute. Known completeness
-    loss: a TRUE identity with a compound coefficient such as
-    ``(c + b)·D = E`` is no longer certified; name the coefficient as
-    one function symbol (``h := c + b``) to use the shortcut. An unknown
-    algebra (``generators`` is ``None``) or a generator that is not a
-    plain symbol (a vector field, a musical map, an Act …) is refused
-    (default-reject)."""
-    if generators is None or registry is None:
-        return False
-    if not _plain_atom(coeff, registry, ("function",)):
-        return False
-    # no "zero" kind here: a symbol atom (Symbol / Form / PVector) is
-    # typed function, form, multivector or unknown — never zero
-    return all(_plain_atom(x, registry, ("function", "form")) for x in generators)
+    return plain_symbol(e, registry, kinds)
 
 
 def _is_derivation_expr(
-    expr: Expr, registry: Optional[PropertyRegistry], generators=None, _functions: int = 1
+    expr: Expr, registry: Optional[PropertyRegistry], generators=None
 ) -> bool:
-    """Conservative certificate that ``expr`` is a DERIVATION:
+    """Is ``expr`` a DERIVATION of the algebra ``generators`` produce?
+    THE kernel decides (gate 3 K-2: one source): a derivation by
+    :func:`~jacopy.proof.kernel.extensionality.derivation_signature`
+    (library table operators, sums of one degree, ℝ-constant multiples,
+    commuting function coefficients to the LEFT, graded commutators), and
+    — when it carries a function coefficient — an algebra none of whose
+    generators is declared non-commuting (an unknown algebra refuses). A
+    composition, a caller's operator class, a coefficient to the right, a
+    coefficient with a non-commuting leaf: refused."""
+    from jacopy.proof.kernel.extensionality import derivation_signature, function_coefficients
+    from jacopy.proof.validity import EmptyDomain, OnDomain, generators_validity
 
-    * a :class:`~jacopy.algebra.derivation.Derivation` atom (the type
-      contract of the operator layer) that does NOT carry the
-      ``leibniz = False`` marker — operators like the multivector
-      interior ``ι_P`` subclass ``Derivation`` for slot plumbing but
-      are COMPOSITIONS of derivations, and declare so via that
-      contract,
-    * a :class:`Sum`/:class:`Neg` of certified derivations (module
-      structure),
-    * a :class:`Product` with EXACTLY ONE certified derivation whose
-      other factors are ℝ-constants (anywhere, compound constants
-      included — they commute) or AT MOST ONE single ATOM function
-      symbol placed BEFORE the derivation that is certified to commute
-      with every element of the algebra
-      (:func:`_commutes_with_generators`, needs the algebra's
-      ``generators``): ``f·D`` is again a derivation
-      because ``(fD)(ab) = f·D(a)·b + ± f·a·D(b)`` and ``f·a = a·f``;
-      ``D·f`` is the composition ``D∘(f·)``, not a derivation. A compound
-      or opaque coefficient, a second
-      function symbol anywhere in the term (nested Products included),
-      an unknown algebra, an anticommuting / noncommuting coefficient
-      or generator: refused (default-reject). Generators are plain
-      symbols only — a vector field, a musical map (``π♯``, ``♭``: they
-      type as forms in ``kind_of`` but carry an operand), an ``Act`` or
-      any other non-symbol is refused by the type allow-list.
+    if derivation_signature(expr, registry) is None:
+        return False
+    if generators is None:
+        return not function_coefficients(expr, registry)  # a coefficient needs a known algebra
 
-    A Product with two or more derivation factors is a COMPOSITION —
-    not a derivation — and is rejected; so is anything unrecognized
-    (soundness over completeness)."""
-    from jacopy.core.expr import Product
-    from jacopy.algebra.derivation import Derivation
-    from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433 - cycle
+    class _Algebra:
+        pass
 
-    if isinstance(expr, Derivation):
-        return getattr(expr, "leibniz", True) is not False
-    if isinstance(expr, Neg):
-        return _is_derivation_expr(expr.arg, registry, generators, _functions)
-    if isinstance(expr, Sum):
-        return all(
-            _is_derivation_expr(c, registry, generators, _functions)
-            for c in expr.children
-        )
-    if isinstance(expr, Product):
-        # ONE function symbol per derivation term, counted through nested
-        # Products / Sums / Negs alike (f·(g·D) and f·g·D are the
-        # same shape): the budget ``_functions`` is consumed by the outer
-        # coefficient and passed down
-        derivations = 0
-        budget = _functions
-        for c in expr.children:
-            if is_real_constant(c, registry):
-                continue  # a constant commutes: anywhere
-            if (
-                derivations == 0 and budget > 0
-                and _commutes_with_generators(c, generators, registry)
-            ):
-                budget -= 1  # the one function symbol coefficient, before the derivation
-                continue
-            if _is_derivation_expr(c, registry, generators, budget):
-                derivations += 1
-            else:
-                return False
-        return derivations == 1
-    return False
+    algebra = _Algebra()
+    algebra.generators = tuple(generators)
+    v = generators_validity(algebra, expr, expr, registry=registry)
+    return not (isinstance(v, OnDomain) and isinstance(v.domain, EmptyDomain))
 
 
 class AgreementOnGenerators(Strategy):
@@ -404,9 +396,15 @@ class AgreementOnGenerators(Strategy):
                 "'generators' property"
             )
         self._algebra = algebra
-        self._sub = sub_strategy if sub_strategy is not None else ExpandAndSimplify()
+        self._sub = check_strategy(sub_strategy, "sub_strategy") if sub_strategy is not None else ExpandAndSimplify()
 
-    @in_registry_context
+    def gate_generators(self, lhs: Expr, rhs: Expr):
+        """An operator equation on the algebra: the goal gate types
+        ``lhs(g) = rhs(g)`` for every generator (K-SAG F25 round 2,
+        F25G K1 M-1: ``L_X = X`` on functions is well typed)."""
+        return tuple(self._algebra.generators)
+
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -420,8 +418,8 @@ class AgreementOnGenerators(Strategy):
         # unique element that vanishes, so an equality against it only
         # requires the non-zero side to have a well-defined homogeneous
         # degree.
-        lhs_is_zero = lhs == Integer(0)
-        rhs_is_zero = rhs == Integer(0)
+        lhs_is_zero = same_value(lhs, Integer(0))
+        rhs_is_zero = same_value(rhs, Integer(0))
         # SOUNDNESS GUARD: agreement on
         # generators determines an operator on the whole algebra ONLY
         # for derivations (first-order Leibniz operators). A
@@ -430,32 +428,35 @@ class AgreementOnGenerators(Strategy):
         # D²(x·x) = 2 for D(x) = 1. Refuse anything not certified as
         # a derivation expression.
         # the certificate's registry reads (the coefficient's kind and
-        # commutativity, the generators' NonCommuting / AntiCommuting /
+        # commutativity, the generators' NonCommuting /
         # Graded answers) are HYPOTHESES of the step: a
         # theorem c·D = E proved with c a function must not be cited
         # where c is NonCommuting
         from jacopy.core.registry import track_reads
         from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.validity import EmptyDomain, GeneratedSubalgebra, OnDomain, generators_validity
 
-        gens = self._algebra.generators
+        # THE certificate is the kernel's (gate 3 K-2: one source): what
+        # agreement on these generators concludes for these operators. An
+        # empty conclusion — a side that is not a derivation of this algebra
+        # (a composition, a caller's operator class, a coefficient that does
+        # not commute with the algebra) — is a refusal, never a "proof" of
+        # an identity valid nowhere. Its reads are the step's hypotheses.
         with track_reads() as _cert_log:
-            certified = {
-                label: is_zero or _is_derivation_expr(side, registry, gens)
-                for side, is_zero, label in (
-                    (lhs, lhs_is_zero, "lhs"), (rhs, rhs_is_zero, "rhs"),
-                )
-            }
+            validity = generators_validity(self._algebra, lhs, rhs, registry=registry)
         cert_facts = facts_from_log(_cert_log)
-        for side, label in ((lhs, "lhs"), (rhs, "rhs")):
-            if not certified[label]:
-                raise ProofFailure(
-                    "AgreementOnGenerators applies to DERIVATIONS "
-                    f"only; {label} = {side!r} is not certified as "
-                    "one (compositions of derivations are not "
-                    "derivations — prove the identity on the whole "
-                    "algebra instead, or supply a derivation-"
-                    "certified form)"
-                )
+        if isinstance(validity, OnDomain) and isinstance(validity.domain, EmptyDomain):
+            bad = [(label, side) for side, is_zero, label in ((lhs, lhs_is_zero, "lhs"), (rhs, rhs_is_zero, "rhs"))
+                   if not is_zero and not _is_derivation_expr(side, registry, self._algebra.generators)]
+            label, side = bad[0] if bad else ("lhs", lhs)
+            raise ProofFailure(
+                "AgreementOnGenerators applies to DERIVATIONS "
+                f"only; {label} = {side!r} is not certified as "
+                "one of this algebra (compositions of derivations are not "
+                "derivations — prove the identity on the whole "
+                "algebra instead, or supply a derivation-"
+                "certified form)"
+            )
         try:
             deg_lhs = (
                 _operator_degree(lhs, registry) if not lhs_is_zero else None
@@ -493,8 +494,16 @@ class AgreementOnGenerators(Strategy):
         with track_reads() as _log:
             for g in generators:  # one pass
                 (constant if is_real_constant(g, registry) else kept).append(g)
-        drop_facts = tuple(dict.fromkeys(cert_facts + facts_from_log(_log)))
         generators = tuple(kept)
+        # WHERE the conclusion may be substituted (J-002): agreement on
+        # generators proves the APPLIED equality lhs(a) = rhs(a) for a in
+        # the subalgebra the (kept) generators produce — an object
+        # equality only for a certified generic function and two tangent
+        # vector fields (the kernel's validity above); the constants
+        # dropped above lie in every subalgebra
+        if isinstance(validity, OnDomain) and isinstance(validity.domain, GeneratedSubalgebra):
+            validity = OnDomain(GeneratedSubalgebra(generators))
+        drop_facts = tuple(dict.fromkeys(cert_facts + facts_from_log(_log)))
         if not generators:
             raise ProofFailure(
                 "AgreementOnGenerators: every generator is an ℝ-constant "
@@ -503,11 +512,13 @@ class AgreementOnGenerators(Strategy):
                 "certifies nothing; declare function generators Graded(0)"
             )
 
-        parent = _mint(ProofStep(
+        # minted AFTER its children are attached (a minted step is sealed)
+        parent = (ProofStep(
             lhs,
             rhs,
             key=("strategy", "agreement-on-generators"),
             registry_facts=drop_facts,
+            validity=validity,
             rule=self.name,
             justification=(
                 f"both of degree {deg_for_step}; agree on "
@@ -536,19 +547,33 @@ class AgreementOnGenerators(Strategy):
                     f"AgreementOnGenerators failed on generator "
                     f"{g._repr_inner()}: {exc}"
                 )
+            # the premise lhs(g) = rhs(g) is THE kernel's to judge, not the
+            # sub-strategy's word (K-SAG F25-4, K4X-A S-1): the conclusion
+            # below is minted only over a certified sub-proof
+            from jacopy.proof.result import Goal, certified_premise  # noqa: WPS433 - result imports this module
+
+            try:
+                sub_chain = certified_premise(
+                    Goal(lhs_on_g, rhs_on_g), sub_chain, registry=registry, engine=engine,
+                    what=f"the sub-proof on generator {g._repr_inner()}",
+                )
+            except ProofFailure as exc:
+                raise ProofFailure(f"AgreementOnGenerators failed on generator {g._repr_inner()}: {exc}",
+                                   residual=getattr(exc, "residual", None))
             # Attach the sub-proof under a per-generator child step so
             # the transcript tree reads as "agreement ← on g1, on g2, …".
-            gen_step = _mint(ProofStep(
+            gen_step = ProofStep(
                 lhs_on_g,
                 rhs_on_g,
                 rule="check-on-generator",
                 key=("strategy", "check-on-generator"),
                 justification=f"generator g = {g._repr_inner()}",
-            ))
+            )
             for s in sub_chain:
                 gen_step.add_child(s)
-            parent.add_child(gen_step)
+            parent.add_child(_mint(gen_step))
 
+        _mint(parent)
         chain = ProofChain([parent])
         return chain
 
@@ -567,7 +592,10 @@ class UnrollToFoundations(Strategy):
     :class:`ProofStep` carries the theorem's own sub-proof attached as
     children rather than being taken as given. Axioms still appear as
     leaves, so the transcript bottoms out exactly at the declared
-    foundations of the theory.
+    foundations of the theory — and at the library theorems CITED without
+    a mechanized general proof (:attr:`Definition.cited_theorem`), whose
+    step says "cited theorem, no derivation inlined" with its literature
+    citation instead of a derivation.
 
     This is the proof mode the plan calls "full unroll": you pay the
     construction cost of every theorem's justification, but the chain
@@ -589,7 +617,7 @@ class UnrollToFoundations(Strategy):
     def inner(self) -> Strategy:
         return self._inner
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -761,7 +789,7 @@ class DerivedBracketStrategy:
         ]
         for (x, y) in skew_pairs:
             defect = _skew_defect(x, y)
-            if defect != Integer(0):
+            if not same_value(defect, Integer(0)):
                 raise ProofFailure(
                     "DerivedBracketStrategy: the derived bracket "
                     "is not certified skew on this triple — skew "
@@ -784,11 +812,11 @@ class DerivedBracketStrategy:
         obstruction_raw = bracket.jacobi_obstruction_raw()
         obstruction = bracket.jacobi_obstruction(registry)
         from jacopy.core.registry import track_reads
-        from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.registry_facts import facts_from_log, pass_facts
 
         with track_reads() as _log:
             reduced = simplify(obstruction, registry)
-        simplify_facts = facts_from_log(_log)
+        simplify_facts = pass_facts(obstruction, reduced, facts_from_log(_log))
 
         chain = ProofChain()
         # Step 1: apply the derived bracket theorem, the triple Jacobi
@@ -809,7 +837,7 @@ class DerivedBracketStrategy:
             )
         )
         # Step 2: expand the base bracket on (Q, Q) using its own rule.
-        if obstruction != obstruction_raw:
+        if not same_value(obstruction, obstruction_raw):
             chain.append(
                 _mint(ProofStep(
                     obstruction_raw,
@@ -822,7 +850,7 @@ class DerivedBracketStrategy:
                 ))
             )
         # Step 3: canonical simplification of the obstruction.
-        if reduced != obstruction:
+        if not same_value(reduced, obstruction):
             chain.append(
                 _mint(ProofStep(
                     obstruction,
@@ -834,7 +862,7 @@ class DerivedBracketStrategy:
                 ))
             )
 
-        if reduced != Integer(0):
+        if not same_value(reduced, Integer(0)):
             raise ProofFailure(
                 f"DerivedBracketStrategy: obstruction [Q, Q]_base "
                 f"simplifies to {reduced._repr_inner()}, not 0; "
@@ -877,7 +905,7 @@ class PortfolioStrategy(Strategy):
     def strategies(self):
         return tuple(self._strategies)
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,

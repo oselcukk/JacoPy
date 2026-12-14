@@ -33,6 +33,12 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   is not expanded, and a factor of undetermined degree raises an error
   in the product rule. Scalar homogeneity of the Lie bracket is proved
   only for integer constants.
+* **Name independence holds up to a size limit.** Before it collects
+  terms, the simplifier compares the fully opened expression (every
+  slot sum distributed, every scalar pulled out). Up to 512 opened
+  terms (`EXPANDED_COMPARISON_LIMIT`) the verdict does not depend on
+  symbol names. Above it, a true identity may stay `RESIDUAL` under
+  some names; a false identity never closes.
 
 ## Limitations of the trust mechanisms
 
@@ -43,20 +49,28 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   `allow_legacy=True`, and pass the marker on to every citing result.
   The Nambu double Jacobi chain obtained through a twist is not fully
   replayed either. See [Trust model](trust-model.md).
-* **Known open issue: agreement on generators.** An identity proved by
-  `AgreementOnGenerators` can still be cited outside its own algebra.
-  The five tests that describe the correct behavior are strict expected
-  failures in the test suite until the fix lands.
+* **Agreement on generators is cited conservatively.** An identity
+  proved by `AgreementOnGenerators` rewrites only an application to an
+  element of the generated subalgebra (see [Trust model](trust-model.md)).
+  Membership is a whitelist: a product of two forms of positive degree,
+  a wedge, an operator application or an opaque atom is not a member,
+  even when it lies in the subalgebra. A chain combining two agreements
+  is valid on the subalgebra of the COMMON generators, which can be
+  smaller than the true intersection.
 * **Oracle coverage.** The model oracle has no concrete model for about
   one third of the closures (`UNSUPPORTED`); abstract structures defined
   by the user belong to this group. For those closures the correct
   statement is "not numerically tested".
-* **Research results.** `AxiomSuite` reports its own `CheckResult`
-  (`CLOSED` / `RESIDUAL` / `FAILED`), not a `ProofResult` with
-  requirements.
+* **Research results.** `AxiomSuite` returns a `SuiteReport`, not a
+  `ProofResult`. Each row of the report is a `CheckResult` whose
+  `result` is the proof kernel's `ProofResult` for that component and
+  whose `requires` are that result's requirements; a check that raised
+  is reported as `FAILED` and carries no `ProofResult`. The report
+  itself has no combined `requires`: the assumptions are read row by
+  row.
 * **Sources that could not be verified.**
-  * Some code comments cite a source referred to as "the E6 paper"
-    whose bibliographic data has not yet been identified; the equation
+  * Some code comments cite an unpublished manuscript (in
+    preparation) as "manuscript Eq. (…)"; the equation
     numbers (4.10)–(4.15) cited from it are unverified, and they are not
     the numbers of TW.
   * The equation and section numbers cited from Asakawa, Muraki, Sasa
@@ -79,7 +93,6 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
 | Core | Proof of the graded Jacobi identity for the Schouten–Nijenhuis bracket. |
 | Core | On an algebroid, $d_E^2=0$ only for $p=0,1$; $[\mathcal{L}_u,\mathcal{L}_v]=\mathcal{L}_{[u,v]}$ only in defect form. |
 | Core | The Hodge star is structural only: no $\star\star=\pm1$, no component computation, codifferential or Laplacian. |
-| Core | Wedge evaluation is not registered in the $TM$ engine: $(\alpha\wedge\beta)(X,Y)$ stays unexpanded there (the rule exists only in some package engines). |
 | Metric-affine | The projected $E$-torsion $\hat T$ and ADM Prop. 3.10–3.11; non-metricity forms $Q_{ab}$ on $E$. |
 | Metric-affine | The full form of MC Prop. 4.2 ($\mathcal{P}=\mathrm{pr}_2\circ\tau$ on an exact almost-Courant algebroid); today only the part showing that two projectors agree on coboundary values exists. |
 | Metric-affine | MC Prop. 3.5–3.6 (connection shift, $E$-contortion) and MC Prop. 4.3–4.5 (orthonormal frames). |
@@ -109,16 +122,16 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
 
 ## The code base
 
-* **Layering.** 29 deferred import statements point upward, and the
-  packages form cycles that close only through deferred imports (see
-  [Architecture](architecture.md)). There is no automated layering test
-  yet.
-* **Large modules.** Eight modules exceed 1,000 lines
-  (`generalized/courant_axioms.py` 1,789, `display/latex.py` 1,659,
-  `central/calculus/bracket_calculus.py` 1,287, `drinfeld/twist.py`
-  1,190, `central/algebroid/theorems.py` 1,081,
-  `drinfeld/tilde_calculus.py` 1,078, `poisson/tilde.py` 1,059,
-  `poisson/koszul_jacobi.py` 1,031; measured at `9a11e9b`). Splitting
-  them is planned.
+* **Layering.** At commit `0ee257a` two module-level imports point
+  upward (`proof` → `central`), 284 deferred import statements point
+  upward, and the packages form cycles that close only through deferred
+  imports (see [Architecture](architecture.md)). There is no automated
+  layering test yet.
+* **Large modules.** Twenty-three modules exceed 1,000 lines at commit
+  `0ee257a`; the largest are `central/objects/kind.py` (4,948),
+  `proof/result.py` (2,778), `core/trust.py` (2,481),
+  `proof/kernel/extensionality.py` (2,261) and
+  `central/calculus/bracket_calculus.py` (2,141). Splitting them is
+  planned.
 * **Private imports.** Some modules still import `_`-prefixed names
   from other subpackages; the example notebooks use none.

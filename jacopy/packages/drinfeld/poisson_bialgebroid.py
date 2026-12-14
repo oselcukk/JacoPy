@@ -35,6 +35,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook, cite
@@ -44,6 +45,7 @@ _AUX_COUNTER = 0
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.packages.poisson.core import PoissonStructure, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -73,6 +75,7 @@ def lie_tilde_vf(P: PoissonStructure, omega: Expr, V: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_compat_condition_two(
     P: PoissonStructure,
     eta: Expr,
@@ -81,7 +84,7 @@ def prove_compat_condition_two(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.37)]: ``ℒ_{d̃ι̃_η U} μ + [dι_U η, μ]_π = 0`` evaluated
     on ``Y`` — declaration-free."""
     from jacopy.packages.poisson.showcase import showcase_engine
@@ -91,14 +94,9 @@ def prove_compat_condition_two(
         Neg(Act(CARTAN_TM.lie(SharpVF(P.pi, d(s))), mu)),
         KoszulBracket(P.pi, d(s), mu),
     )
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=showcase_engine(
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=showcase_engine(
             P, registry=registry, declare_poisson=False
-        ),
-    )
+        ))
 
 
 def _cite_compat_instances(engine, P, U, Y, forms_, registry):
@@ -137,7 +135,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                     proof=thm.proof,
                     generality="instance",
                     source=thm.source,  # copied from the cited record
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(nm)
     bare = showcase_engine(P, registry=registry, declare_poisson=False)
@@ -165,10 +163,10 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
 
         sharp_only = _EE([SharpEvaluationDefinition(P)])
         n_compact = normalized_by(sharp_only, node, registry)
-        leg1 = ExpandAndSimplify().prove(
+        leg1 = certified_chain(ExpandAndSimplify(), 
             node, n_split, registry=registry, engine=bare
         )
-        leg2 = ExpandAndSimplify().prove(
+        leg2 = certified_chain(ExpandAndSimplify(), 
             node,
             n_compact,
             registry=registry,
@@ -221,7 +219,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                     rhs=Integer(0),
                     proof=ProofChain(steps),
                     generality="instance",
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(nm)
     # MAGIC-difference family: the residual may carry the
@@ -243,7 +241,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
         )
         core = prove_cartan_magic_on_one_forms(
             a, U, Y, registry=registry
-        )
+        ).require()
         step1 = ProofStep(
             Mdiff, Integer(0),
             rule="Cartan magic (Phase 2 theorem)",
@@ -290,7 +288,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                         rhs=Integer(0),
                         proof=ProofChain(steps),
                         generality="instance",
-                    ).with_structural_requires()
+                    ).with_structural_requires(registry)
                 )
                 names.append(nm)
     # COMBINED family: magic-defect + bridge in one seed (the 4.38
@@ -349,7 +347,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                         rhs=Integer(0),
                         proof=ProofChain([step]),
                         generality="instance",
-                    ).with_structural_requires(),
+                    ).with_structural_requires(registry),
                     # one hand-built step asserting the instance: not a
                     # proof record — kept as an
                     # explicit unverified assumption, visible in every citation
@@ -360,6 +358,9 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
         cite(engine, book, *names, allow_legacy=True)
 
 
+@prover(unverified=(
+    "cites the compatibility bridge instance records (hand-built: sharp evaluation and intrinsic-L Palais "
+    "legs combined by hand, with a congruence lift), which the replay does not accept"))
 def prove_compat_condition_one(
     P: PoissonStructure,
     eta: Expr,
@@ -368,7 +369,7 @@ def prove_compat_condition_one(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.36), the DERIVATOR condition]:
 
         𝒟^Z_{ℒ_U}(η, μ) = ℒ_{𝒦̃_η U} μ + 𝒦_{𝒦̃_μ U} η
@@ -390,15 +391,12 @@ def prove_compat_condition_one(
         P, registry=registry, declare_poisson=False
     )
     _cite_compat_instances(engine, P, U, Y, (eta, mu), registry)
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=20000,
-    )
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=20000)
 
 
+@prover(unverified=(
+    "cites the compatibility bridge instance records (hand-built: sharp evaluation and intrinsic-L Palais "
+    "legs combined by hand, with a congruence lift), which the replay does not accept"))
 def prove_compat_condition_three_p1(
     P: PoissonStructure,
     omega: Expr,
@@ -407,7 +405,7 @@ def prove_compat_condition_three_p1(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.38) at p = 1]: the ``𝔻_Z g_Z`` side vanishes by
     alternation, leaving
 
@@ -426,10 +424,4 @@ def prove_compat_condition_three_p1(
         P, registry=registry, declare_poisson=False
     )
     _cite_compat_instances(engine, P, W, Y, (omega, eta), registry)
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=20000,
-    )
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=20000)

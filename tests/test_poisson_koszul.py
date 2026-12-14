@@ -71,7 +71,7 @@ class TestKoszulTheorems:
         reg, _, _, _, alpha, beta, P = setup
         assert prove_koszul_antisymmetry(
             P, alpha, beta, registry=reg
-        ).steps
+        ).require().steps
 
     def test_self_bracket_vanishes(self, setup):
         reg, _, _, _, alpha, _, P = setup
@@ -89,7 +89,7 @@ class TestKoszulTheorems:
         reg, f, g, Y, _, _, P = setup
         assert prove_koszul_on_exact_forms(
             P, f, g, Y, registry=reg
-        ).steps
+        ).require().steps
 
     def test_wrong_sign_exact_identity_fails(self, setup):
         reg, f, g, Y, _, _, P = setup
@@ -108,7 +108,7 @@ class TestKoszulTheorems:
         P = poisson_structure("Π")
         assert prove_koszul_on_exact_forms(
             P, f, g, Z, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestDegreeGuard:
