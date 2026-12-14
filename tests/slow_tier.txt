@@ -45,6 +45,7 @@ tests/test_higher_degree_audit.py::TestTMHigherDegrees::test_d_squared_zero[3]	#
 #
 # Slow tests that stay in the fast tier: their loss check failed (lines no other fast test runs,
 # no small twin). Format: keep<TAB><ceiling s><TAB><node id><TAB># median and reason.
+keep	60	tests/test_name_permutation_verdicts.py::test_many_slot_scalars_just_above_the_limit_one_verdict	# ~22 s CPU (two 257-pair proofs, measured alone); no loss check made; runs the above-limit branch where no site is larger than one term
 keep	250	tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_under_declared_closure	# 94.3 s; no small instance; covers the r_twisted.py lines of the two moved r_twisted tests
 keep	250	tests/test_research_interface.py::test_exceptional_rotation_through_the_facade	# 88.3 s; the only fast test of AlgebroidData.transport / Bracket.twist; each half alone ~40 s
 keep	150	tests/test_research_interface.py::test_metric_invariance_needs_the_r_valued_action_on_the_exceptional_bundle	# 49.5 s; 34 lines no other fast test runs; no small instance

@@ -17,7 +17,9 @@ interior rules, so the tangent root only), with the same requirements once
 the names are carried over. Each false twin stays open under every
 permutation. Gate r12 (SA S1) added the sign families: a negation, an
 explicit −1 coefficient or a difference in a slot; gate r12 (SA S2, K1 R2)
-the shapes above the expanded comparison's size limit.
+the shapes above the expanded comparison's size limit. Gate r12b (SA S1, S2)
+and the measured limit of 512: shapes between 256 and 512 opened terms give
+one verdict; just above 512 a name dependence remains (a strict xfail).
 """
 
 from __future__ import annotations
@@ -239,22 +241,112 @@ def test_common_factor_over_the_limit_wrong_sign_stays_open(n):
         assert _over_limit(n, *names, "default", wrong_sign=True).status != "CLOSED", (n, names)
 
 
-def test_many_slot_scalars_at_the_limit_one_verdict_per_size():
-    """K1 r12 R2: n copies of ``B(X_k, f·V_k) = f·B(X_k, V_k)`` (2n terms, no
-    slot sum): CLOSED at n = 128 and, at n = 129, one verdict for both name
-    orders (a completeness cliff, not a name dependence)."""
+# gate r12b SA (S1, S2): shapes between 256 and 512 opened terms whose verdict depended on the names while the
+# limit was 256; under the limit of 512 every name order gives one verdict (CLOSED for the true goals)
+
+def _vector_sum(prefix, n):
+    return sum(vector_fields(" ".join(f"{prefix}{j}" for j in range(n))))
+
+
+def _prove(lhs, rhs, reg, root):
+    eng = None if root == "default" else tangent_engine(registry=reg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return prove(lhs, rhs, engine=eng, registry=reg)
+
+
+def _split_pairing(n, k, names, root, wrong_sign=False):
+    """r12b SA S1: ``u·b(Y) + u·b(Z) = u·b(Y + Z)``, ``u = a(X₀ + … + Xₙ₋₁)``,
+    Y six vectors, Z k − 6 (2nk opened terms)."""
+    reg = PropertyRegistry()
+    a, b = forms(names, degree=1)
+    u = Pairing(a, _vector_sum("X", n))
+    y, z = _vector_sum("Y", 6), _vector_sum("Z", k - 6)
+    lhs = u * Pairing(b, y) + (-1 if wrong_sign else 1) * u * Pairing(b, z)
+    return _prove(lhs, u * Pairing(b, y + z), reg, root)
+
+
+def _negated_pairs(n, xp, vp, root, wrong_sign=False):
+    """r12b SA S2: ``Σ B(Xⱼ, −Vⱼ) = −Σ B(Xⱼ, Vⱼ)`` (2n opened terms)."""
     from jacopy.core.expr import Sum
 
-    def run(n, xp, vp):
-        reg = PropertyRegistry()
-        f, = functions("f", registry=reg)
-        B, = forms("B", degree=2)
-        Xs = vector_fields(" ".join(f"{xp}{k:03d}" for k in range(n)))
-        Vs = vector_fields(" ".join(f"{vp}{k:03d}" for k in range(n)))
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return prove(Sum(*[m(B, X, f * V) for X, V in zip(Xs, Vs)]),
-                         Sum(*[f * m(B, X, V) for X, V in zip(Xs, Vs)]), registry=reg).status
+    reg = PropertyRegistry()
+    B, = forms("B", degree=2)
+    xs, vs = [vector_fields(" ".join(f"{pre}{j}" for j in range(n))) for pre in (xp, vp)]
+    lhs = Sum(*(m(B, x, -v) for x, v in zip(xs, vs)))
+    rhs = Sum(*(m(B, x, v) for x, v in zip(xs, vs)))
+    return _prove(lhs, rhs if wrong_sign else -rhs, reg, root)
 
-    assert {run(128, "a", "m"), run(128, "m", "a")} == {"CLOSED"}
-    assert len({run(129, "a", "m"), run(129, "m", "a")}) == 1
+
+R12B_SHAPES = ((12, 12), (11, 12), (12, 11))
+
+
+@pytest.mark.parametrize("root", ("default", "tangent"))
+@pytest.mark.parametrize("n, k", R12B_SHAPES)
+def test_r12b_split_pairing_closes_under_both_name_orders(n, k, root):
+    for names in ("a b", "b a"):
+        r = _split_pairing(n, k, names, root)
+        assert r.status == "CLOSED", (n, k, names, root, r.status)
+
+
+@pytest.mark.parametrize("n, k", R12B_SHAPES)
+def test_r12b_split_pairing_wrong_sign_stays_open(n, k):
+    for names in ("a b", "b a"):
+        assert _split_pairing(n, k, names, "default", wrong_sign=True).status != "CLOSED", (n, k, names)
+
+
+def test_r12b_129_negated_pairs_close_under_both_name_orders():
+    """The report ran this shape on the default root only."""
+    for xp, vp in (("A", "M"), ("M", "A")):
+        r = _negated_pairs(129, xp, vp, "default")
+        assert r.status == "CLOSED", (xp, vp, r.status)
+
+
+def test_r12b_129_negated_pairs_wrong_sign_stays_open():
+    for xp, vp in (("A", "M"), ("M", "A")):
+        assert _negated_pairs(129, xp, vp, "default", wrong_sign=True).status != "CLOSED", (xp, vp)
+
+
+def test_expanded_comparison_limit_is_512():
+    """The measured limit (K-SAG F26 ADBAGLI limit measurement): about 1.5 ms
+    per opened term per call, one call within about 1 s at 512."""
+    from jacopy.algorithms.simplify import EXPANDED_COMPARISON_LIMIT
+
+    assert EXPANDED_COMPARISON_LIMIT == 512
+
+
+@pytest.mark.xfail(strict=True, reason="name-dependent above EXPANDED_COMPARISON_LIMIT; root fix deferred, "
+                                       "register ad-bagli-kok")
+def test_split_pairing_just_above_the_limit_closes_under_both_name_orders():
+    """(n, k) = (16, 17): 544 opened terms. Measured on the 512 limit: CLOSED
+    for ``a b``, RESIDUAL for ``b a``. A root fix of the name dependence flips
+    this test."""
+    for names in ("a b", "b a"):
+        assert _split_pairing(16, 17, names, "default").status == "CLOSED", names
+
+
+# K1 r12 R2: n copies of ``B(X_k, f·V_k) = f·B(X_k, V_k)`` (2n opened terms, no slot sum): CLOSED up to the
+# limit (n = 256), and just above it (n = 257) one verdict for both name orders (a completeness cliff, not a
+# name dependence)
+
+def _many_slot_scalars(n, xp, vp):
+    from jacopy.core.expr import Sum
+
+    reg = PropertyRegistry()
+    f, = functions("f", registry=reg)
+    B, = forms("B", degree=2)
+    Xs = vector_fields(" ".join(f"{xp}{k:03d}" for k in range(n)))
+    Vs = vector_fields(" ".join(f"{vp}{k:03d}" for k in range(n)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return prove(Sum(*[m(B, X, f * V) for X, V in zip(Xs, Vs)]),
+                     Sum(*[f * m(B, X, V) for X, V in zip(Xs, Vs)]), registry=reg).status
+
+
+@pytest.mark.parametrize("xp, vp", (("a", "m"), ("m", "a")))
+def test_many_slot_scalars_at_the_limit_close(xp, vp):
+    assert _many_slot_scalars(256, xp, vp) == "CLOSED"
+
+
+def test_many_slot_scalars_just_above_the_limit_one_verdict():
+    assert len({_many_slot_scalars(257, "a", "m"), _many_slot_scalars(257, "m", "a")}) == 1
