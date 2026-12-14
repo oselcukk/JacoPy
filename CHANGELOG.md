@@ -11,6 +11,14 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+The second public release. It contains every change below since
+`0.1.0`: the K-SAG Phase 2.6 and F26 rounds of kernel fixes, derived
+identity instances, the new `ERROR` status and the speed work on the
+typing and the pass memo. Some changes break code written for `0.1.0`;
+they are collected under "Breaking" first.
+
 ### Breaking (K-SAG Phase 2.6 and F26 since `bbd67e6`: collected from the entries below)
 
 - **`tilde_calculus.FISharpPairingSwapDefinition` is removed.** The FI pairing swap is a derived record

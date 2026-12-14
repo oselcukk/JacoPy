@@ -20,7 +20,7 @@ not close reports the residual that is left. An optional model oracle
 checks closed identities numerically in random coordinate models.
 JacoPy is pure Python with no required dependencies.
 
-JacoPy is alpha software (version 0.1.0): the public API may still
+JacoPy is alpha software (version 0.2.0): the public API may still
 change between minor versions, and every change is recorded in the
 [changelog](CHANGELOG.md).
 
@@ -135,7 +135,7 @@ always points to the latest version. In BibTeX:
 @software{Selcuk_JacoPy,
   author  = {Sel{\c{c}}uk, O{\u{g}}uzhan},
   title   = {{JacoPy}},
-  version = {0.1.0},
+  version = {0.2.0},
   year    = {2026},
   doi     = {10.5281/zenodo.23361717},
   url     = {https://github.com/oselcukk/JacoPy},

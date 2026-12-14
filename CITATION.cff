@@ -16,7 +16,7 @@ authors:
     email: "oguzhanselcuk@gtu.edu.tr"
 # Must equal jacopy.__version__ (jacopy/__init__.py); pinned by
 # tests/test_citation_metadata.py.
-version: "0.1.0"
+version: "0.2.0"
 license: BSD-3-Clause
 repository-code: "https://github.com/oselcukk/JacoPy"
 url: "https://oselcukk.github.io/JacoPy/"
@@ -29,6 +29,6 @@ keywords:
   - poisson geometry
   - cartan calculus
   - symbolic computation
-date-released: "2026-10-14"
+date-released: "2026-12-14"
 # Concept DOI: always resolves to the latest version on Zenodo.
 doi: 10.5281/zenodo.23361717

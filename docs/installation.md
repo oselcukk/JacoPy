@@ -31,7 +31,7 @@ Check the installation:
 
 ```console
 $ python -c "import jacopy; print(jacopy.__version__)"
-0.1.0
+0.2.0
 ```
 
 The development version can be installed directly from the repository:
