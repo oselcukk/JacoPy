@@ -519,6 +519,13 @@ class _SlowTier:
         self.collected = {i.nodeid for i in items}
         return (yield)
 
+    def pytest_collectreport(self, report):
+        # a test file skipped whole at collection (a module-level ``pytest.importorskip("sympy")`` without the
+        # optional ``oracle`` extra: CI's wheel job) is not collected whole: its listed parametrizations cannot be
+        # read off the collection; its functions are still checked statically
+        if report.skipped and "::" not in report.nodeid:
+            self.whole_files.discard(report.nodeid)
+
     def pytest_runtest_logstart(self, nodeid, location):
         self._mark = _cpu_now()
 

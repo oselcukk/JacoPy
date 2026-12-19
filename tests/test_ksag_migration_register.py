@@ -630,6 +630,7 @@ def test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled():
 
 
 def _honest_oracle_trivial():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle.check import check_equal
 
     A = algebroid("A", Bundle("A"))
@@ -642,6 +643,7 @@ def _honest_oracle_trivial():
         "'lhs == rhs' shortcut asks the caller's __eq__, so a lying node is 'syntactically identical' to anything",
         kind="soundness")
 def test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle.check import check_equal
 
     _honest_oracle_trivial()
@@ -1097,6 +1099,7 @@ def _skew_option_renamed(monkeypatch):  # W3: ExteriorDerivative(skew=) renamed,
 def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text changes
     # the wrong fix brings its OWN ``lhs == rhs`` shortcut (F25G3 K4X-G A-1): wrapping today's check_equal
     # would make this patch the right fix once lane E removes the shortcut there
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as oc
     from jacopy.oracle.report import AGREE, OracleReport
 
@@ -1216,6 +1219,7 @@ def _cancel_by_construction_order(monkeypatch):  # W10: refuse only when the nam
 
 def _oracle_shortcut_same_type_only(monkeypatch):  # W11: the == shortcut kept for same-type sides only
     # its own shortcut, as W4 (A-1): independent of whether today's check_equal still has one
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as oc
     from jacopy.oracle.report import AGREE, OracleReport
 
@@ -1310,6 +1314,7 @@ def test_control_the_oracle_wrong_fixes_bring_their_own_shortcut(patch, monkeypa
     """F25G3 K4X-G A-1: W4 / W11 stay wrong fixes after the RIGHT fix. With check_equal replaced by a stub
     that has no ``==`` shortcut (what lane E's fix leaves), the patched oracle still calls two different
     nodes of one lying type equal, so the A-2 entry stays red under them."""
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as oc
     from jacopy.oracle.report import OracleReport
 

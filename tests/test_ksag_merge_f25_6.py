@@ -161,6 +161,7 @@ def test_a_form_tensor_a_value_is_the_valued_form():
 def test_a_form_tensor_a_value_evaluates_as_the_valued_form():
     """The documented slot convention (covector slots first): (a (x) X)(b, Y) and (a.X)(b, Y)
     are one scalar, <b, X>.<a, Y>."""
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.core.expr import Product
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing

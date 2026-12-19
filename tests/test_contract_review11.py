@@ -284,6 +284,7 @@ def test_a_self_containing_argument_is_snapshotted():
 
 
 def test_every_spelling_of_zero_is_the_zero_operator():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle import check_equal
 
     reg = PropertyRegistry()

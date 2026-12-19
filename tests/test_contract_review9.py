@@ -175,6 +175,7 @@ def test_a_sum_cannot_hide_a_non_section_from_the_anchor():
 
 
 def test_a_probe_never_shares_a_model_value_with_a_user_form():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.central.objects import Form
     from jacopy.oracle import check_equal
     from jacopy.proof.kernel import fresh_generic_function

@@ -290,6 +290,7 @@ def test_S3_equal_operators_are_typed_alike_over_a_corpus():
 
 
 def test_M1_the_oracle_abstains_on_same_named_owners_in_every_order():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle import check_equal
 
     reg, f, A, B, u = _setup()
@@ -309,6 +310,7 @@ def test_M1_the_oracle_abstains_on_same_named_owners_in_every_order():
 
 
 def test_wrong_fix_M1_first_owner_wins_is_seen(monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as CK
     from jacopy.oracle import check_equal
 
@@ -512,6 +514,7 @@ def _two_bivectors():
 def test_the_oracle_never_reads_a_tilde_calculus_by_name():
     """Was a false AGREE on ``d73e44d``: the tilde ``d`` of a same-named
     bivector of another bundle was modeled as P's."""
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle import check_equal
     from jacopy.packages.poisson.tilde import d_tilde
 
@@ -528,6 +531,7 @@ def test_the_oracle_never_reads_a_tilde_calculus_by_name():
 
 
 def test_the_oracle_structure_bivectors_are_one_per_name():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle.check import structure_bivector_keys
     from jacopy.oracle.values import Unsupported
     from jacopy.packages.poisson.tilde import d_tilde
@@ -539,6 +543,7 @@ def test_the_oracle_structure_bivectors_are_one_per_name():
 
 
 def test_wrong_fix_the_tilde_calculus_by_name_is_seen(monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.realize as RZ
     from jacopy.oracle import check_equal
     from jacopy.oracle.check import structure_bivector_keys as keys

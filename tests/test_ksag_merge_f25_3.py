@@ -94,6 +94,7 @@ def _verdict(lhs, rhs, reg):
 
 
 def test_a_the_oracle_refuses_a_form_in_an_sn_slot():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     reg, f, X, Y, Z, a, w, sn = _sn_setup()
     zero = Integer(0)
     for bad in (Product(zero, a), Product(zero, w), a, Sum(a, Neg(a)), Neg(Product(zero, a))):
@@ -105,6 +106,7 @@ def test_a_the_oracle_refuses_a_form_in_an_sn_slot():
 
 
 def test_a_the_oracle_still_realizes_the_sn_bracket_of_multivectors():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     reg, f, X, Y, Z, a, w, sn = _sn_setup()
     zero = Integer(0)
     assert _verdict(sn(Product(zero, X), Z), zero, reg).verdict == "AGREE"
@@ -114,6 +116,7 @@ def test_a_the_oracle_still_realizes_the_sn_bracket_of_multivectors():
 
 
 def test_a_wrong_fix_the_zero_form_read_as_the_function_zero_is_seen(monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.realize as R
 
     reg, f, X, Y, Z, a, w, sn = _sn_setup()
@@ -122,6 +125,7 @@ def test_a_wrong_fix_the_zero_form_read_as_the_function_zero_is_seen(monkeypatch
 
 
 def test_a_the_oracle_form_reading_asks_no_library_predicate():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import ast
     import inspect
 

@@ -192,6 +192,7 @@ UNDECLARED_RULES = frozenset({
 
 
 def _library_rule_classes():
+    pytest.importorskip("sympy")  # walks every module, jacopy.oracle included (sympy extra)
     import jacopy
     from jacopy.core.trust import is_library_class
 

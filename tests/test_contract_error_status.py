@@ -59,6 +59,7 @@ def test_error_is_a_status():
 
 @pytest.mark.parametrize("goal", ["one_zero", "f_h"])
 def test_a_strict_oracle_refutation_is_named_not_a_residual(setting, goal):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     reg, f, h = setting
     lhs, rhs = (j.One, j.Zero) if goal == "one_zero" else (f, h)
     r = j.prove(lhs, rhs, method=_Narrative(), registry=reg, oracle="strict")

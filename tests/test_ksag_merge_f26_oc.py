@@ -173,7 +173,9 @@ def _interior_rule_sites():
     import ast
     import pathlib
 
-    root = pathlib.Path(__file__).resolve().parents[1] / "jacopy" / "packages"
+    import jacopy
+
+    root = pathlib.Path(jacopy.__file__).resolve().parent / "packages"  # the package that runs (an installed wheel too)
     out = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -817,6 +819,7 @@ def test_g_wrong_fix_a_leibniz_split_past_the_operator_alone_is_seen(monkeypatch
 
 
 def _library_operator_classes():
+    pytest.importorskip("sympy")  # walks every module, jacopy.oracle included (sympy extra)
     import importlib
     import pkgutil
 

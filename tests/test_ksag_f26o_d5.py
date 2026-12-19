@@ -18,6 +18,7 @@ import pathlib
 
 import pytest
 
+import jacopy
 from jacopy.algebra.derivation import Act
 from jacopy.central.calculus.interior_rules import InteriorVectorLinearityDefinition
 from jacopy.central.calculus import MultiEvalArgLinearityDefinition
@@ -35,7 +36,7 @@ from jacopy.proof.judgment import admit
 from jacopy.proof.registry_facts import facts_of, unmet
 from jacopy.proof.result import prove
 
-ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
+ROOT = pathlib.Path(jacopy.__file__).resolve().parent  # the package that runs (an installed wheel too)
 
 REG = PropertyRegistry()
 f, g, h, f2 = functions("f g h f2", registry=REG)

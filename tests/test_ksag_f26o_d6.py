@@ -13,6 +13,7 @@ import pathlib
 
 import pytest
 
+import jacopy
 from jacopy.central.calculus.partial_eval_rules import PartialEvalLinearityDefinition
 from jacopy.central.calculus.scalars import order_constant, order_judgment, written_before_fixed_slot
 from jacopy.central.objects import Tensor, forms, functions, partial_eval, vector_fields
@@ -27,7 +28,7 @@ from tests.test_contract_rule_requirements import UNDECLARED_RULES
 from tests.test_ksag_f26o_d5 import (  # noqa: F401 - _calls, _name kept for the ratchet helpers below
     PULLS, _calls, _classes, _declared_passes, _declares_passes, _def_index, _definition_classes, _library_def_index,
     _module_index, _name, slot_pulls)
-ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
+ROOT = pathlib.Path(jacopy.__file__).resolve().parent  # the package that runs (an installed wheel too)
 
 
 # -------------------------------------------------------------------------------------- item 1

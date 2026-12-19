@@ -230,6 +230,7 @@ def test_the_library_with_slots_lets_the_alarm_through(alarm, monkeypatch):
 
 @pytest.mark.parametrize("where", ["check._subexprs", "select._children", "realize_e.free_index_labels"])
 def test_the_oracles_tree_scans_let_the_alarm_through(alarm, monkeypatch, where):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as C
     import jacopy.oracle.realize_e as RE
     import jacopy.oracle.select as S
@@ -247,6 +248,7 @@ def test_the_oracles_tree_scans_let_the_alarm_through(alarm, monkeypatch, where)
 
 
 def test_the_oracles_bundle_scan_lets_the_alarm_through(alarm, monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle.check import _fixed_tm_dims
 
     monkeypatch.setattr(_Slow, "bundle", property(lambda self: alarm()), raising=False)
@@ -257,6 +259,7 @@ def test_the_oracles_bundle_scan_lets_the_alarm_through(alarm, monkeypatch):
 
 
 def test_the_oracles_error_boundary_lets_the_alarm_through(alarm, monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as C
     from jacopy.oracle.hook import on_closed
 
@@ -268,6 +271,7 @@ def test_the_oracles_error_boundary_lets_the_alarm_through(alarm, monkeypatch):
 
 
 def test_the_oracles_error_report_lets_the_alarm_through(alarm, monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as C
     from jacopy.oracle.hook import on_closed
 

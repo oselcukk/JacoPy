@@ -435,6 +435,7 @@ def test_the_oracle_realizes_atoms_by_identity():
 
 
 def test_the_oracle_atom_key_carries_every_identity_field():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.central.objects import Bundle, forms, vector_fields
     from jacopy.central.objects.multivector import PVector
     from jacopy.oracle.realize import atom_key

@@ -117,6 +117,7 @@ def test_a_plain_caller_bracket_expansion_is_recorded(env):
 def test_the_oracle_realizes_sn_on_the_same_predicate(env):
     # the oracle may not import library logic (test_oracle_independence): its
     # own exact-type test answers as is_library_schouten does
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle.check import check_equal
 
     for b in (SN, SchoutenBracket(), ZeroSN(), TwinSN()):
@@ -256,6 +257,7 @@ def test_the_suite_twin_closes_the_standard_dorfman_on_a_generic_probe():
 
 
 def test_the_oracle_realizes_a_product_of_forms_as_their_wedge():
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.central.objects import forms
     from jacopy.central.tangent.exterior import d
     from jacopy.core.expr import Product

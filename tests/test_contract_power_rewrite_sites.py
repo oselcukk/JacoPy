@@ -770,6 +770,7 @@ def test_the_exchange_sign_law_is_not_stated_for_a_fractional_exponent():
     """The law the slot-order pass uses is the integer one. For a fractional exponent the two sides are not
     defined together (``(−b)^(1/2)`` at ``b = −1`` against ``b^(1/2)``), so the pass leaves such a power — and
     one with a symbolic exponent — as it is (``tests/test_contract_index_atom_names.py``)."""
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import sympy
 
     from jacopy.oracle.pointwise import real_power
@@ -785,6 +786,7 @@ def test_every_implied_definedness_law_is_sound_on_the_pointwise_oracle():
     from jacopy.proof.judgment import IMPLIED_DEFINEDNESS_LAWS
 
     assert set(IMPLIED_DEFINEDNESS_LAWS) == set(_LAW_CHECKS)
+    pytest.importorskip("sympy")  # the pointwise checks run on the model oracle (the optional ``oracle`` extra)
     for site, check in _LAW_CHECKS.items():
         assert check() > 0, site
 

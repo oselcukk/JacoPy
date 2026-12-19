@@ -439,6 +439,7 @@ def test_K60_wrong_fix_isinstance_reopens(monkeypatch):
 
 
 def test_the_oracle_refutes_the_wrong_identities_even_when_the_engine_is_wrong(reg, monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     from jacopy.oracle import check_equal
 
     _owner_by_name(monkeypatch)  # a WRONG engine: the oracle must not follow it

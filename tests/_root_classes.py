@@ -30,6 +30,8 @@ import pathlib
 import pkgutil
 import sys
 
+import pytest
+
 import jacopy
 
 ROOT = pathlib.Path(jacopy.__file__).parent
@@ -107,6 +109,7 @@ def names_in(fn):
 @functools.lru_cache(maxsize=None)
 def library_node_classes():
     """``{class name: class}`` of every library ``Expr`` subclass (internal bases excluded)."""
+    pytest.importorskip("sympy")  # walks every module, jacopy.oracle included (sympy extra)
     from jacopy.core.expr import Expr
 
     for m in pkgutil.walk_packages(jacopy.__path__, "jacopy."):

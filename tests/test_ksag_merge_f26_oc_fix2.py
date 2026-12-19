@@ -20,6 +20,7 @@ import pathlib
 
 import pytest
 
+import jacopy
 from jacopy.algebra.derivation import Act
 from jacopy.central.objects import Bundle, forms, functions, vector_fields
 from jacopy.core.expr import Neg, Product, Sum
@@ -27,7 +28,7 @@ from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.result import prove
 
-ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
+ROOT = pathlib.Path(jacopy.__file__).resolve().parent  # the package that runs (an installed wheel too)
 PULL_NAMES = ("scalar_split", "is_pullable_scalar", "slot_split")
 METHODS = [None, "search"]
 
@@ -376,6 +377,7 @@ def test_no_content_holding_value_node_enters_a_leibniz_split():
     nodes that hold content but are no derivation (a metric value, a bracket value, ``♯``, ``♭``, ``⋆`` …)
     never enter the product rule's Leibniz split: none defines ``splits_over_product`` or ``leibniz``, and a
     non-derivation is certified only as a commutator of derivations. Derived from the code, no list."""
+    pytest.importorskip("sympy")  # walks every module, jacopy.oracle included (sympy extra)
     import importlib
     import pkgutil
 

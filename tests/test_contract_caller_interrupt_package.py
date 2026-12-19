@@ -227,6 +227,7 @@ def test_a_pairings_slot_class_lets_the_interrupt_through(monkeypatch, alarm_han
 
 
 def test_the_model_oracles_error_boundary_lets_a_time_limit_through(monkeypatch):
+    pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     import jacopy.oracle.check as C
     from jacopy.oracle.hook import on_closed
 
