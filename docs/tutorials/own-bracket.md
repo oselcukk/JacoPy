@@ -123,7 +123,7 @@ CLOSED: [X,Y]_phi(h) = (-[Y,X]_phi(h))  — under the assumptions below
   via definition: slot linearity: Neg pulls out of evaluation slots ×14
   via definition: pairing slot linearity: ⟨α, f·Y⟩ = f·⟨α, Y⟩ ×28
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  budget: 86/1024 steps; jacopy 0.1.0
+  budget: 70/1024 steps; jacopy 0.2.0
 ```
 
 Note the first `requires` line. JacoPy cannot check a rule written outside the

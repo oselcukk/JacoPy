@@ -151,7 +151,7 @@ CLOSED: [X,(f * Y)]_VF(g) = ((X(f) * Y(g)) + (f * [X,Y]_VF(g)))  — under the a
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
   via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
   via canonicalization: simplify ×2
-  budget: 7/1024 steps; jacopy 0.1.0
+  budget: 5/1024 steps; jacopy 0.2.0
 ```
 
 The `requires` lines say that the proof used the registry entries "$f$ and $g$
@@ -186,7 +186,7 @@ CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — 
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
   via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×2
   via canonicalization: simplify
-  budget: 16/1024 steps; jacopy 0.1.0
+  budget: 15/1024 steps; jacopy 0.2.0
 ```
 
 ## LaTeX

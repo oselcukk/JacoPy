@@ -303,8 +303,10 @@ goal may bind the name over a range where the convention fails. The same
 goal may therefore get two verdicts with two engines: `INVALID` with the
 Poisson engine, `CLOSED` under the recorded condition with the plain
 tangent engine, which cannot see the zero. A zero no engine proves with
-`prove` (the Jacobi sum of a declared Poisson bracket, whose library proof
-combines two legs by hand) stays an assumption in `requires`.
+`prove` (the Jacobi sum of a declared Poisson bracket: `prove` leaves it
+`RESIDUAL` on the Poisson engines, and only the builder
+`prove_poisson_jacobi` closes it, by citing records) stays an assumption
+in `requires`.
 
 ## Default reject: citing a theorem elsewhere
 
