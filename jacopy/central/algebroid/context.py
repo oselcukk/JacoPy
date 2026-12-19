@@ -1232,6 +1232,8 @@ class Algebroid:
         is derived with, and the locality projector of a projected one
         (identity, :class:`AlgebroidCarrier`).
 
+    Notes
+    -----
     The identity a node records is :attr:`carrier` (name + bundle +
     anchor, and the base, connection and projector of a derived
     structure); the declarations are hypotheses, not identity.

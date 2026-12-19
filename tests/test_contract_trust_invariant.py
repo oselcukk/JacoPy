@@ -35,6 +35,8 @@ import random
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 import jacopy
 from jacopy.central.algebroid import algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine

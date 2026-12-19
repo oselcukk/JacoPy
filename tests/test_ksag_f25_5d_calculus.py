@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 from jacopy import prove
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.central.objects import Bundle, forms, functions, vector_fields

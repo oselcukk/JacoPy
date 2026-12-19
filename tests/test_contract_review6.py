@@ -14,6 +14,8 @@ from fractions import Fraction
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 import jacopy
 from jacopy.central.algebroid import algebroid
 from jacopy.central.algebroid.declarations import AntisymmetryDeclaration

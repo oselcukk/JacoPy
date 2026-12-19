@@ -8,6 +8,8 @@ import gc
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 from jacopy.algebra.commutator import Commutator
 from jacopy.algebra.derivation import Act
 from jacopy.central.algebroid import algebroid

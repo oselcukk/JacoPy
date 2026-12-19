@@ -9,6 +9,8 @@ import pickle
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 from jacopy.central.algebroid import algebroid
 from jacopy.central.algebroid.declarations import AntisymmetryDeclaration
 from jacopy.central.algebroid.operators import SectionMap

@@ -16,6 +16,8 @@ from __future__ import annotations
 from fractions import Fraction
 
 import pytest
+
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
 import sympy
 
 from jacopy.algebra.derivation import Act

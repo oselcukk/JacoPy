@@ -18,6 +18,8 @@ import pkgutil
 
 import pytest
 
+pytest.importorskip("sympy")  # this module exercises jacopy.oracle (the optional "oracle" extra)
+
 import jacopy
 import jacopy.errors as E
 from jacopy.core.expr import Symbol
